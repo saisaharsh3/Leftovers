@@ -26,4 +26,15 @@ class MoneyFormatTest {
         assertEquals("-$13", usd.formatWhole(-1_250))
         assertEquals("$12", usd.formatWhole(1_249))
     }
+
+    // #88: euros and dollars with their cents everywhere, headline numbers too.
+    @Test fun exactAmountsKeepTheirCents() {
+        Locale.setDefault(Locale.US)
+        val usd = Money("USD", exact = true)
+        assertEquals("$1,607.40", usd.formatWhole(160_740))
+        assertEquals("$12.00", usd.format(1_200))
+        assertEquals("-$12.50", usd.formatWhole(-1_250))
+        // A currency without cents stays whole.
+        assertEquals("¥1,200", Money("JPY", exact = true).format(120_000))
+    }
 }

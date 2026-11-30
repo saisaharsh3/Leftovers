@@ -67,7 +67,7 @@ class MonthBudgetWidget : GlanceAppWidget() {
     private suspend fun load(context: Context): MonthState {
         val container = (context.applicationContext as LeftoversApp).container
         val s = container.settings.settings.first()
-        val money = Money(s.currencyCode)
+        val money = Money(s.currencyCode, s.exactAmounts)
         val all = container.repository.getAllTransactions()
         val cycle = s.plan.cycleOf(LocalDate.now())
         val month = cycle.month

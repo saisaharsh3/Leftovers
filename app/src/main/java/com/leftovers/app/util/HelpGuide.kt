@@ -101,6 +101,7 @@ object HelpGuide {
         Item("Look, security and more", "Reminders and alerts", "A daily reminder to log, reminders before bills, and budget alerts.", "Settings → Reminders & alerts", Place.SETTINGS, "notification remind alert"),
         Item("Look, security and more", "Split bills as one entry", "Show a split bill as one entry with its parts under it, or every part on its own.", "Settings → General → Show a split bill as one entry", Place.SETTINGS, "split parts list"),
         Item("Look, security and more", "Currency", "The currency your amounts are shown in.", "Settings → General → Currency", Place.SETTINGS, "rupee dollar symbol"),
+        Item("Look, security and more", "Show exact amounts", "Balances, totals and Safe to spend show their cents (1,607.40) instead of being rounded to whole units.", "Settings → General → Show exact amounts", Place.SETTINGS, "decimals cents rounded round two 2 exact"),
         Item("Look, security and more", "Updates and feedback", "Check for a new version, or report a problem and suggest an idea.", "Settings → About", Place.SETTINGS, "update version bug github feedback"),
     )
 

@@ -125,7 +125,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                val money = remember(s.currencyCode) { Money(s.currencyCode) }
+                val money = remember(s.currencyCode, s.exactAmounts) { Money(s.currencyCode, s.exactAmounts) }
                 val hazeState = rememberHazeState()
                 val showLock = s.appLock && locked
                 val backdrop = com.leftovers.app.ui.theme.Backdrop.of(s.backdrop)

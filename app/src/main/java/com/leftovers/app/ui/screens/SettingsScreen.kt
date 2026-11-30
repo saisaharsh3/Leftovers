@@ -333,6 +333,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setBudgetAlerts(enabled) }
     }
 
+    fun setExactAmounts(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setExactAmounts(enabled) }
+    }
+
     fun setSplitsAsOneBill(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setSplitsAsOneBill(enabled) }
     }
@@ -1214,6 +1218,9 @@ fun SettingsScreen(
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             NavRow(Lucide.Coins, "Currency", "${money.currency.displayName} (${money.symbol})") { showCurrency = true }
+                            RowDivider()
+                            // Balances, totals and Safe to spend are rounded to whole units unless this is on (#88).
+                            ToggleRow(Lucide.Banknote, "Show exact amounts", s.exactAmounts, viewModel::setExactAmounts)
                             RowDivider()
                             ToggleRow(Lucide.Split, "Show a split bill as one entry", s.splitsAsOneBill, viewModel::setSplitsAsOneBill)
 

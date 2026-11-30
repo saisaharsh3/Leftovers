@@ -89,7 +89,7 @@ class QuickAddWidget : GlanceAppWidget() {
             val chosen = choices.firstOrNull { it.id == prefs[CATEGORY] } ?: choices.firstOrNull()
             // What was just logged; it stops showing a minute later, at the next refresh.
             val fresh = (System.currentTimeMillis() - (prefs[LOGGED_AT] ?: 0L)) < 60_000
-            val money = Money(settings.currencyCode)
+            val money = Money(settings.currencyCode, settings.exactAmounts)
             val today = LocalDate.now().toEpochDay()
             Content(
                 context,

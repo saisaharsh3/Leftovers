@@ -12,8 +12,11 @@ import java.util.Currency
 import java.util.Locale
 import kotlin.math.abs
 
-/** Formats minor-unit amounts (amount × 100) in the user's chosen currency. */
-class Money(currencyCode: String) {
+/**
+ * Formats minor-unit amounts (amount × 100) in the user's chosen currency. [exact] (#88): every amount with its
+ * cents (12.00, 1,607.40), and headline numbers too, instead of rounding them to whole units.
+ */
+class Money(currencyCode: String, val exact: Boolean = false) {
     val currency: Currency =
         runCatching { Currency.getInstance(currencyCode) }.getOrElse { Currency.getInstance("USD") }
 
@@ -25,6 +28,9 @@ class Money(currencyCode: String) {
 
     val symbol: String = currency.getSymbol(locale)
 
+    // How many decimals the currency has, for [exact]: 2 for euros and dollars, none for yen.
+    private val cents = currency.defaultFractionDigits.coerceIn(0, 2)
+
     /** "₹ INR", or just "AED" when the currency has no symbol of its own. */
     val label: String = if (symbol.equals(currency.currencyCode, ignoreCase = true)) currency.currencyCode else "$symbol ${currency.currencyCode}"
 
@@ -32,14 +38,14 @@ class Money(currencyCode: String) {
     private val wordSymbol = symbol.isNotEmpty() && symbol.last().isLetter()
 
     fun format(minor: Long): String = synchronized(formatter) {
-        formatter.minimumFractionDigits = if (minor % 100 == 0L) 0 else 2
+        formatter.minimumFractionDigits = if (exact) cents else if (minor % 100 == 0L) 0 else 2
         formatter.maximumFractionDigits = 2
         val text = formatter.format(BigDecimal.valueOf(minor, 2))
         if (wordSymbol) text.replace(Regex("^(-?)" + Regex.escape(symbol) + "(?=\\d)"), "$1$symbol ") else text
     }
 
     /** Rounded to whole units, for headline numbers like a daily allowance. Halves round away from zero, so -12.50 and 12.50 both show 13. */
-    fun formatWhole(minor: Long): String =
+    fun formatWhole(minor: Long): String = if (exact) format(minor) else
         format(BigDecimal.valueOf(minor, 2).setScale(0, java.math.RoundingMode.HALF_UP).movePointRight(2).toLong())
 
     /** Short, for the labels along a chart's side: $480, $1.2k, $15k, $2.4M. */

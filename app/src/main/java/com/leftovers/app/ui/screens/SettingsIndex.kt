@@ -80,6 +80,7 @@ object SettingsIndex {
             Entry("Add how to pay me", PAID, Lucide.Bell, "remind money owed share payment details"),
             Entry("Add app link", PAID, Lucide.Link, "link preview card whatsapp message url share"),
             Entry("Currency", GENERAL, Lucide.Coins, "rupee dollar euro symbol money"),
+            Entry("Show exact amounts", GENERAL, Lucide.Banknote, "decimals cents paise rounded round exact two 2"),
             Entry("Show a split bill as one entry", GENERAL, Lucide.Split, "split friends parts"),
             Entry("Categories", GENERAL, Lucide.Tag, "icons needs wants hide"),
             Entry("Accounts", GENERAL, Lucide.Wallet, "cash bank card balance"),

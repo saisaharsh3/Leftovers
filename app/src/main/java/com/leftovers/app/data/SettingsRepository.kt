@@ -56,6 +56,8 @@ data class AppSettings(
     val budgetAlerts: Boolean,
     /** A split bill shows as one entry with its parts under it; off, each part is listed on its own. */
     val splitsAsOneBill: Boolean = true,
+    /** Amounts with their cents everywhere, balances and totals too, instead of rounded (#88). */
+    val exactAmounts: Boolean = false,
     /** Activity shows every entry rather than one month's: the last choice, kept (#41). */
     val activityAllTime: Boolean = false,
     val defaultAccountId: Long,
@@ -180,6 +182,7 @@ class SettingsRepository(context: Context) {
             ),
             budgetAlerts = p[BUDGET_ALERTS] ?: true,
             splitsAsOneBill = p[SPLITS_ONE_BILL] ?: true,
+            exactAmounts = p[EXACT_AMOUNTS] ?: false,
             activityAllTime = p[ACTIVITY_ALL_TIME] ?: false,
             defaultAccountId = p[DEFAULT_ACCOUNT] ?: 1L,
             reminderEnabled = p[REMINDER] ?: false,
@@ -293,6 +296,7 @@ class SettingsRepository(context: Context) {
     }
     suspend fun setBudgetAlerts(enabled: Boolean) = store.edit { it[BUDGET_ALERTS] = enabled }
     suspend fun setSplitsAsOneBill(enabled: Boolean) = store.edit { it[SPLITS_ONE_BILL] = enabled }
+    suspend fun setExactAmounts(enabled: Boolean) = store.edit { it[EXACT_AMOUNTS] = enabled }
 
     /** Keeps what [accountId]'s bank said its balance was, as of [at]; only a newer figure replaces it. */
     suspend fun setBankBalance(accountId: Long, minor: Long, at: Long) = store.edit {
@@ -443,6 +447,7 @@ class SettingsRepository(context: Context) {
         val CARRY_FROM = stringPreferencesKey("carry_from")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val SPLITS_ONE_BILL = booleanPreferencesKey("splits_one_bill")
+        val EXACT_AMOUNTS = booleanPreferencesKey("exact_amounts")
         val BANK_BALANCES = stringPreferencesKey("bank_balances")
         val ACTIVITY_ALL_TIME = booleanPreferencesKey("activity_all_time")
         val SENT_ALERTS = stringSetPreferencesKey("sent_alerts")

@@ -55,7 +55,7 @@ data class AccountWithBalance(
 
     /** The balance as this account shows it: in its own currency when it has one, else in the app's. */
     fun shownBalance(appMoney: com.leftovers.app.util.Money, whole: Boolean = false): String {
-        val money = currency?.let { com.leftovers.app.util.Money(it) } ?: appMoney
+        val money = currency?.let { com.leftovers.app.util.Money(it, appMoney.exact) } ?: appMoney
         val amount = if (currency != null) nativeMinor ?: 0L else balanceMinor
         return if (whole) money.formatWhole(amount) else money.format(amount)
     }
