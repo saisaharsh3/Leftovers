@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import com.leftovers.app.data.billsOn
+import com.leftovers.app.data.spendableMoney
 import com.leftovers.app.data.AccountWithBalance
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -195,6 +196,8 @@ class HomeViewModel(
             today = dailyBudget(
                 budget, budgetItems, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
                 billsToday = if (s.plan.envelope) 0L else budgetItems.billsOn(todayDate, recurring),
+                // Never more than the accounts hold (#87).
+                available = accountList.spendableMoney(),
             ),
             // Today's bills were set aside already, so they aren't counted against today (#74).
             spentToday = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.epochDay == todayDate.toEpochDay() }.sumOf { it.amountMinor } -
@@ -881,7 +884,12 @@ fun HomeScreen(
                         // On a festival where the user lives, the greeting says so: "Happy Diwali 🪔 · Sun, 8 Nov".
                         val festival = remember(money) { com.leftovers.app.util.Festivals.on(LocalDate.now(), money.currency.currencyCode) }
                         Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1)
-                        Text(state.month.label(), style = MaterialTheme.typography.headlineLarge, color = c.textPrimary)
+                        // One line, a little smaller on a narrow phone, instead of breaking the month in two ("Novembe / r").
+                        val title = MaterialTheme.typography.headlineLarge
+                        Text(
+                            state.month.label(), style = title, color = c.textPrimary, maxLines = 1,
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = title.fontSize),
+                        )
                     }
                     // Notices: what's new, and a newer version when there is one. A red dot says one is out, until Notices is opened.
                     Box {
@@ -1258,7 +1266,10 @@ private fun TodayCard(state: HomeUiState, onClick: () -> Unit, modifier: Modifie
                         color = c.textSecondary,
                         modifier = Modifier.weight(1f),
                     )
-                    Text("${state.daysLeft} days left", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(
+                        if (budget.byBalance && !usedUp && newLimit == null) "Up to your balance"
+                        else if (state.daysLeft == 1) "Last day" else "${state.daysLeft} days left",
+                        style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
             } else {
                 Text(

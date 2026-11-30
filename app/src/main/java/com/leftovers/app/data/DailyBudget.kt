@@ -15,6 +15,8 @@ data class DailyBudget(
     val monthLeft: Long = 0,
     /** Subscriptions still to be charged before the budget month ends, already set aside from [monthLeft]. */
     val reserved: Long = 0,
+    /** Less than the budget allows, because the accounts hold less than that (#87). */
+    val byBalance: Boolean = false,
 ) {
     val leftToday: Long get() = dailyLimit - spentToday
     val usedFraction: Float get() = if (dailyLimit > 0) spentToday.toFloat() / dailyLimit else 1f
@@ -41,6 +43,11 @@ fun dailyBudget(
      * comes out of the month like that, not out of today's allowance (#74).
      */
     billsToday: Long = 0,
+    /**
+     * The money in the accounts that count toward the total, when their balances are kept ([spendableMoney]), or
+     * null. Safe to spend is never more than that, after the bills still due (#87).
+     */
+    available: Long? = null,
 ): DailyBudget? {
     if (monthlyBudget <= 0) return null
     val todayDay = today.toEpochDay()
@@ -50,8 +57,14 @@ fun dailyBudget(
     val spentTodayAll = expenses.filter { it.epochDay == todayDay }.sumOf { it.amountMinor }
     val bills = billsToday.coerceIn(0, spentTodayAll)
     val daysLeft = (periodEnd.toEpochDay() - todayDay + 1).toInt().coerceAtLeast(1)
-    val daily = (monthlyBudget - spentBefore - bills - reservedMinor).coerceAtLeast(0) / daysLeft
-    return DailyBudget(daily, spentTodayAll - bills, monthlyBudget, monthlyBudget - spentBefore - spentTodayAll - reservedMinor, reservedMinor)
+    val byBudget = (monthlyBudget - spentBefore - bills - reservedMinor).coerceAtLeast(0)
+    // What the accounts held this morning: today's own spending is still to come out of the allowance.
+    val byMoney = available?.let { (it + spentTodayAll - bills - reservedMinor).coerceAtLeast(0) }
+    val pool = if (byMoney != null && byMoney < byBudget) byMoney else byBudget
+    return DailyBudget(
+        pool / daysLeft, spentTodayAll - bills, monthlyBudget, monthlyBudget - spentBefore - spentTodayAll - reservedMinor, reservedMinor,
+        byBalance = pool < byBudget,
+    )
 }
 
 /**
@@ -65,4 +78,14 @@ fun List<TransactionItem>.billsOn(day: LocalDate, recurring: List<RecurringItem>
         t.type == TxType.EXPENSE && !t.outOfBudget && t.epochDay == day.toEpochDay() &&
             bills.any { it.logged(t.type, t.categoryId, t.note, t.categoryName) }
     }.sumOf { it.amountMinor }
+}
+
+/**
+ * The money in the accounts that count toward the total, for [dailyBudget]'s `available` (#87). Null when no such
+ * account has a starting balance: then the balances only add up entries, and say nothing about what's really there.
+ */
+fun List<AccountWithBalance>.spendableMoney(): Long? {
+    val counted = filterNot { it.outOfTotal }
+    if (counted.none { it.openingMinor != 0L || it.openingNative != null }) return null
+    return counted.sumOf { it.balanceMinor }
 }

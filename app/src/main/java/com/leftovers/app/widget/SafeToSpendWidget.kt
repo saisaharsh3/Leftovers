@@ -32,6 +32,7 @@ import androidx.glance.unit.ColorProvider
 import com.leftovers.app.LeftoversApp
 import com.leftovers.app.MainActivity
 import com.leftovers.app.data.billsOn
+import com.leftovers.app.data.spendableMoney
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.dailyBudget
 import com.leftovers.app.data.pendingExpenses
@@ -66,7 +67,7 @@ class SafeToSpendWidget : GlanceAppWidget() {
     private suspend fun load(context: Context): WidgetState {
         val container = (context.applicationContext as LeftoversApp).container
         val s = container.settings.settings.first()
-        val money = Money(s.currencyCode)
+        val money = Money(s.currencyCode, s.exactAmounts)
         val all = container.repository.getAllTransactions()
         val today = LocalDate.now()
         val cycle = s.plan.cycleOf(today)
@@ -79,6 +80,7 @@ class SafeToSpendWidget : GlanceAppWidget() {
             if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle),
             periodEnd = cycle.end,
             billsToday = if (s.plan.envelope) 0L else items.billsOn(today, recurring),
+            available = container.accounts.accounts.first().spendableMoney(),
         )
         val daysLeft = cycle.daysLeft(today)
         return when {

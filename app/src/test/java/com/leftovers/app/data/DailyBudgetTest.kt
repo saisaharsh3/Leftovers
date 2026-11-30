@@ -78,4 +78,39 @@ class DailyBudgetTest {
         assertEquals(0L, items.billsOn(today, emptyList()))
         assertEquals(dailyBudget(10_000_00, items, today = today), dailyBudget(10_000_00, items, today = today, billsToday = 0))
     }
+
+    // #87: on the last day, 2,485 left in the budget but only 1,607 in the accounts.
+    @Test
+    fun neverMoreThanTheAccountsHold() {
+        val lastDay = LocalDate.of(2026, 10, 31)
+        val b = dailyBudget(10_000_00, listOf(spend(7_515_00, lastDay.minusDays(5))), today = lastDay, available = 1_607_00)!!
+        assertEquals(1_607_00, b.dailyLimit)
+        assertTrue(b.byBalance)
+        // Bills still due come out of the money too.
+        val withBills = dailyBudget(10_000_00, listOf(spend(7_515_00, lastDay.minusDays(5))), 243_00, today = lastDay, available = 1_607_00)!!
+        assertEquals(1_364_00, withBills.dailyLimit)
+    }
+
+    @Test
+    fun spendingTodayIsntTakenTwice() {
+        // The balance is already down by today's 100; the allowance is still what the morning allowed.
+        val b = dailyBudget(10_000_00, listOf(spend(100_00, today)), today = today, available = 900_00)!!
+        assertEquals(100_00, b.dailyLimit)
+        assertEquals(0, b.leftToday)
+    }
+
+    @Test
+    fun moreMoneyThanBudgetChangesNothing() {
+        val b = dailyBudget(10_000_00, emptyList(), today = today, available = 50_000_00)!!
+        assertEquals(1_000_00, b.dailyLimit)
+        assertFalse(b.byBalance)
+    }
+
+    @Test
+    fun onlyAccountsWithAStartingBalanceCount() {
+        fun acc(opening: Long, balance: Long, outOfTotal: Boolean = false) =
+            AccountWithBalance(1, "A", "wallet", 0, opening, 0, null, balance, outOfTotal = outOfTotal)
+        assertEquals(null, listOf(acc(0, -4_000_00)).spendableMoney())
+        assertEquals(1_607_00L, listOf(acc(1_000_00, 1_607_00), acc(0, 0), acc(5_000_00, 9_000_00, outOfTotal = true)).spendableMoney())
+    }
 }
