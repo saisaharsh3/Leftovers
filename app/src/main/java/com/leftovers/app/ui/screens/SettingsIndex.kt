@@ -59,6 +59,7 @@ object SettingsIndex {
     val entries: List<Entry> by lazy {
         listOf(
             Entry("Theme", APPEARANCE, Lucide.Moon, "dark light system automatic mode night", row = false),
+            Entry("Display size", APPEARANCE, Lucide.SlidersHorizontal, "bigger smaller large small standard medium zoom text font scale"),
             Entry("Background", APPEARANCE, Lucide.Palette, "glow photo wallpaper picture plain", row = false),
             Entry("Accent from wallpaper", APPEARANCE, Lucide.Palette, "colour color dynamic material you"),
             Entry("Glass effects", APPEARANCE, Lucide.Droplet, "blur transparent liquid battery"),

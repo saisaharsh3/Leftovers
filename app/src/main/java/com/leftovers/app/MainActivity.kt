@@ -162,7 +162,11 @@ class MainActivity : FragmentActivity() {
                     // Cards are liquid glass over a photo where the phone can draw it (Android 13+), with glass on.
                     val bgBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
                     val liquidCards = photo != null && android.os.Build.VERSION.SDK_INT >= 33 && s.liquidGlass
+                    // Small, Medium or Large (Settings → Appearance): the whole app drawn smaller or bigger.
+                    val phoneDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val sized = androidx.compose.ui.unit.Density(phoneDensity.density * s.appSize.scale, phoneDensity.fontScale)
                     CompositionLocalProvider(
+                        androidx.compose.ui.platform.LocalDensity provides sized,
                         com.leftovers.app.ui.components.LocalBackgroundBackdrop provides (if (liquidCards) bgBackdrop else null),
                         com.leftovers.app.ui.screens.LocalEnvelopeTag provides s.plan.envelopeTag,
                         LocalMoney provides money,

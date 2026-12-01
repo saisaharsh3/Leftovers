@@ -33,6 +33,8 @@ data class AppSettings(
     val dynamicColor: Boolean,
     /** Frosted, see-through bars, cards and dialogs; off gives solid surfaces. */
     val glassEffects: Boolean,
+    /** How big everything in the app is drawn: text, buttons and spacing together. */
+    val appSize: AppSize = AppSize.MEDIUM,
     /** Black background for OLED screens, when the dark theme is in use. */
     val pureBlack: Boolean = false,
     /** Over a photo: liquid glass that bends the picture, or frosted glass, lighter on slower phones. */
@@ -144,6 +146,7 @@ class SettingsRepository(context: Context) {
             themeMode = ThemeMode.entries.firstOrNull { it.name == p[THEME] } ?: ThemeMode.DARK,
             dynamicColor = p[DYNAMIC_COLOR] ?: false,
             glassEffects = p[GLASS_EFFECTS] ?: true,
+            appSize = AppSize.entries.firstOrNull { it.name == p[APP_SIZE] } ?: AppSize.MEDIUM,
             pureBlack = p[PURE_BLACK] ?: false,
             liquidGlass = p[LIQUID_GLASS] ?: true,
             backdrop = p[BACKDROP] ?: "AURORA",
@@ -308,6 +311,7 @@ class SettingsRepository(context: Context) {
     suspend fun setBudgetAlerts(enabled: Boolean) = store.edit { it[BUDGET_ALERTS] = enabled }
     suspend fun setSplitsAsOneBill(enabled: Boolean) = store.edit { it[SPLITS_ONE_BILL] = enabled }
     suspend fun setExactAmounts(enabled: Boolean) = store.edit { it[EXACT_AMOUNTS] = enabled }
+    suspend fun setAppSize(size: AppSize) = store.edit { it[APP_SIZE] = size.name }
 
     /** Keeps what [accountId]'s bank said its balance was, as of [at]; only a newer figure replaces it. */
     suspend fun setBankBalance(accountId: Long, minor: Long, at: Long) = store.edit {
@@ -459,6 +463,7 @@ class SettingsRepository(context: Context) {
         val CARRY_FROM = stringPreferencesKey("carry_from")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val SPLITS_ONE_BILL = booleanPreferencesKey("splits_one_bill")
+        val APP_SIZE = stringPreferencesKey("app_size")
         val EXACT_AMOUNTS = booleanPreferencesKey("exact_amounts")
         val BANK_BALANCES = stringPreferencesKey("bank_balances")
         val ACTIVITY_ALL_TIME = booleanPreferencesKey("activity_all_time")
@@ -531,3 +536,9 @@ data class BankFigure(val minor: Long, val at: Long) {
         }.toMap()
     }
 }
+
+/**
+ * How big the app is drawn, on top of the phone's own display and font size: Small fits more on a screen, Large is
+ * easier to read and tap. [scale] multiplies everything together, so the layout keeps its shape.
+ */
+enum class AppSize(val label: String, val scale: Float) { SMALL("Small", 0.9f), MEDIUM("Standard", 1f), LARGE("Large", 1.12f) }

@@ -333,6 +333,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setBudgetAlerts(enabled) }
     }
 
+    fun setAppSize(size: com.leftovers.app.data.AppSize) {
+        viewModelScope.launch { settingsRepository.setAppSize(size) }
+    }
+
     fun setExactAmounts(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setExactAmounts(enabled) }
     }
@@ -837,6 +841,11 @@ fun SettingsScreen(
                                 viewModel::setTheme,
                                 Modifier.fillMaxWidth(),
                             )
+                            // How big everything is drawn, on its own page with a preview, like the phone's Display size.
+                            var sizing by rememberSaveable { mutableStateOf(false) }
+                            Spacer(Modifier.height(8.dp))
+                            NavRow(Lucide.SlidersHorizontal, "Display size", s.appSize.label) { sizing = true }
+                            if (sizing) DisplaySizeSheet(s.appSize, viewModel::setAppSize, onDismiss = { sizing = false })
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 Spacer(Modifier.height(8.dp))
                                 ToggleRow(Lucide.Palette, "Accent from wallpaper", s.dynamicColor, viewModel::setDynamicColor, inset = false)
@@ -2133,4 +2142,67 @@ private fun Modifier.jumpTarget(title: String): Modifier {
     return this
         .then(if (SettingsJump.row == title) Modifier.onGloballyPositioned { SettingsJump.rowTop = it.positionInRoot().y } else Modifier)
         .background(glow, RoundedCornerShape(16.dp))
+}
+
+/**
+ * Display size: Large, Standard or Small, as on the phone's own settings. The app is drawn at the new size straight
+ * away, this sheet and its preview too, so what's picked is what's seen.
+ */
+@Composable
+private fun DisplaySizeSheet(current: com.leftovers.app.data.AppSize, onPick: (com.leftovers.app.data.AppSize) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    val money = com.leftovers.app.util.LocalMoney.current
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Display size", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            // A bit of Home, as it looks at this size.
+            Glass(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Safe to spend today", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+                    Text(money.format(1_250_00), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
+                    com.leftovers.app.ui.components.ProgressLine(0.35f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        com.leftovers.app.ui.components.IconTile(Lucide.Coffee, c.textSecondary, size = 40.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Coffee", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text("Today", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        Text(money.format(180_00), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                    }
+                }
+            }
+            Glass(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    // Largest first, as on the phone.
+                    listOf(com.leftovers.app.data.AppSize.LARGE, com.leftovers.app.data.AppSize.MEDIUM, com.leftovers.app.data.AppSize.SMALL).forEachIndexed { i, size ->
+                        if (i > 0) RowDivider(inset = 16.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .pressable({ onPick(size) }, pressedScale = 0.985f)
+                                .padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(size.label, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, modifier = Modifier.weight(1f))
+                            androidx.compose.material3.RadioButton(
+                                selected = size == current,
+                                onClick = { onPick(size) },
+                                colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.textTertiary),
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "Changes how big everything in Leftovers is: text, icons, buttons and spacing together. Small fits more on the screen; Large is easier to read and tap. Your phone's own display and font size still apply.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+        }
+    }
 }
