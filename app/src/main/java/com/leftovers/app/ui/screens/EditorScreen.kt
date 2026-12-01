@@ -446,7 +446,7 @@ class EditorViewModel(
     /** The amount set in one go ("Pay off" on a transfer): replaces what's typed, and any sum. */
     fun setAmount(minor: Long) {
         sumPrefix = ""
-        amountText = AmountInput.fromMinor(minor)
+        amountText = if (minor > 0) AmountInput.fromMinor(minor) else ""
     }
 
     /**
@@ -1499,14 +1499,15 @@ fun EditorScreen(
                     if (payOff != null) {
                         val on = viewModel.totalMinor == payOff
                         NamedRound(
-                            Lucide.CreditCard, "Pay off", "Pay off ${money.format(payOff)}", { viewModel.setAmount(payOff) },
+                            // Tapped again, it's off: the amount clears.
+                            Lucide.CreditCard, "Pay off", if (on) "Clear amount" else "Pay off ${money.format(payOff)}", { viewModel.setAmount(if (on) 0 else payOff) },
                             tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
                         )
                     }
                     if (all != null) {
                         val on = viewModel.totalMinor == all
                         NamedRound(
-                            Lucide.Wallet, "All of it", "Move all ${money.format(all)}", { viewModel.setAmount(all) },
+                            Lucide.Wallet, "All of it", if (on) "Clear amount" else "Move all ${money.format(all)}", { viewModel.setAmount(if (on) 0 else all) },
                             tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
                         )
                     }
