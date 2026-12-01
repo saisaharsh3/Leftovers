@@ -40,6 +40,11 @@ data class BudgetPlan(
     /** In [CarryMode.ASK], the user's answer for each finished month: true = carry into the next. */
     val carryChoices: Map<YearMonth, Boolean> = emptyMap(),
     /**
+     * What finished months were planned at, kept when the budget changes: a new amount is for this month on, so
+     * the months before keep theirs, and what they left to carry over stays what it really was.
+     */
+    val pastBase: Map<YearMonth, Long> = emptyMap(),
+    /**
      * Whether income from categories marked "adds to budget" (gifts, bonuses...) raises that month's budget.
      * Off: the budget is the amount set, whatever comes in (#26).
      */
@@ -183,7 +188,7 @@ data class BudgetPlan(
     }
 
     /** The planned amount for [month] alone, before income and carry-over. */
-    fun baseFor(month: YearMonth, items: List<TransactionItem>): Long = when (mode) {
+    fun baseFor(month: YearMonth, items: List<TransactionItem>): Long = pastBase[month] ?: when (mode) {
         BudgetMode.MONTHLY -> monthlyMinor
         BudgetMode.RANGE -> rangeMinor
         BudgetMode.PERIOD -> periodMinor
@@ -201,7 +206,34 @@ data class BudgetPlan(
         }
     }
 
+    /**
+     * [pastBase] with every finished month from [carryFrom] up to [now] filled in at what this plan gives it, for
+     * keeping before the plan changes. Months already kept stay as they were.
+     */
+    fun keptBases(now: YearMonth): Map<YearMonth, Long> {
+        val start = carryFrom ?: return pastBase
+        if (!isSet || !supportsCarry) return pastBase
+        val kept = pastBase.toMutableMap()
+        var m = start
+        while (m < now) {
+            // Smart yearly, the one split that needs the entries, never carries; so none are needed here.
+            if (m !in kept) kept[m] = baseFor(m, emptyList())
+            m = m.plusMonths(1)
+        }
+        return kept
+    }
+
     companion object {
+        fun encodeBases(bases: Map<YearMonth, Long>): String =
+            bases.entries.sortedBy { it.key }.joinToString(";") { "${it.key}:${it.value}" }
+
+        fun decodeBases(raw: String?): Map<YearMonth, Long> =
+            raw.orEmpty().split(';').mapNotNull { part ->
+                val (k, v) = part.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+                val month = runCatching { YearMonth.parse(k) }.getOrNull() ?: return@mapNotNull null
+                month to (v.toLongOrNull() ?: return@mapNotNull null)
+            }.toMap()
+
         fun encodeChoices(choices: Map<YearMonth, Boolean>): String =
             choices.entries.sortedBy { it.key }.joinToString(";") { "${it.key}:${if (it.value) 1 else 0}" }
 

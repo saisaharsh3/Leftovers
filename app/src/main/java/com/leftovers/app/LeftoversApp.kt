@@ -138,7 +138,8 @@ class AppContainer(private val context: Context) {
         }
         // Keep the home-screen widget in step with the data.
         scope.launch {
-            combine(repository.allTransactions, settings.settings, planning.recurring) { _, _, _ -> Unit }
+            // Accounts too: Safe to spend is never more than they hold (#87).
+            combine(repository.allTransactions, settings.settings, planning.recurring, accounts.accounts) { _, _, _, _ -> Unit }
                 // Not at launch: nothing has changed yet, and the widgets already show the last values.
                 .drop(1)
                 .collectLatest {

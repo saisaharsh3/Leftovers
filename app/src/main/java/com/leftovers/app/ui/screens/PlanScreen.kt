@@ -304,7 +304,7 @@ private fun BudgetHero(state: PlanUiState, onOpen: () -> Unit, modifier: Modifie
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("Daily allowance", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                    Text(money.formatWhole(state.dailyLimit), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(money.formatWhole(state.dailyLimit), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleMedium), color = c.textPrimary)
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     Text("Used", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)

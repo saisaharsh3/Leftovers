@@ -389,7 +389,10 @@ fun RollingText(
         val fitted = remember(text, style, maxWidth) {
             var s = style
             if (constraints.hasBoundedWidth && s.fontSize.isSp) {
-                while (measurer.measure(text, s).size.width > maxWidth && s.fontSize.value > 14f) {
+                // Each character is its own Text below (so digits can roll), and apart they're wider than the
+                // string measured whole: no kerning, and letter spacing after every one. Measure them that way.
+                fun width(st: TextStyle) = text.sumOf { measurer.measure(it.toString(), st).size.width }
+                while (width(s) > maxWidth && s.fontSize.value > 14f) {
                     s = s.copy(
                         fontSize = s.fontSize * 0.92f,
                         lineHeight = if (s.lineHeight.isSp) s.lineHeight * 0.92f else s.lineHeight,
@@ -564,7 +567,15 @@ fun StatTile(
                 Text(label, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, maxLines = 1)
             }
             Spacer(Modifier.height(10.dp))
-            Text(value, style = MaterialTheme.typography.titleLarge, color = c.textPrimary, maxLines = 1, modifier = if (private) Modifier.privateAmount() else Modifier)
+            // A long amount in a narrow tile ("₹32,25,806.45") shrinks to fit instead of being cut off.
+            val big = MaterialTheme.typography.titleLarge
+            Text(
+                value, style = big, color = c.textPrimary, maxLines = 1, softWrap = false,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = big.fontSize,
+                ),
+                modifier = if (private) Modifier.privateAmount() else Modifier,
+            )
             if (footnote != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(footnote, style = MaterialTheme.typography.bodySmall, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -624,3 +635,13 @@ fun RowDivider(inset: Dp = 74.dp) {
 
 /** Helper for content that should clear the floating tab bar. */
 val DockClearance = 120.dp
+
+/**
+ * For an amount on one line: it shrinks to fit the room instead of being cut off ("₹10,00,00,000.0"), and is never
+ * bigger than [style]. Long amounts come with exact amounts on (#88) or big budgets.
+ */
+fun fitTo(style: TextStyle): androidx.compose.foundation.text.TextAutoSize =
+    androidx.compose.foundation.text.TextAutoSize.StepBased(
+        minFontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp),
+        maxFontSize = style.fontSize,
+    )

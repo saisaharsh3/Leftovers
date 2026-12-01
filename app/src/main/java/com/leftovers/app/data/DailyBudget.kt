@@ -44,7 +44,7 @@ fun dailyBudget(
      */
     billsToday: Long = 0,
     /**
-     * The money in the accounts that count toward the total, when their balances are kept ([spendableMoney]), or
+     * The money in the accounts that count in Safe to spend, when their balances are kept ([spendableMoney]), or
      * null. Safe to spend is never more than that, after the bills still due (#87).
      */
     available: Long? = null,
@@ -81,11 +81,12 @@ fun List<TransactionItem>.billsOn(day: LocalDate, recurring: List<RecurringItem>
 }
 
 /**
- * The money in the accounts that count toward the total, for [dailyBudget]'s `available` (#87). Null when no such
- * account has a starting balance: then the balances only add up entries, and say nothing about what's really there.
+ * The money in the accounts that count in Safe to spend, for [dailyBudget]'s `available` (#87). A savings account
+ * left out of the budget isn't money to spend, so it doesn't lift the limit. Null when none of them has a starting
+ * balance: then the balances only add up entries, and say nothing about what's really there.
  */
 fun List<AccountWithBalance>.spendableMoney(): Long? {
-    val counted = filterNot { it.outOfTotal }
+    val counted = filterNot { it.outOfBudget }
     if (counted.none { it.openingMinor != 0L || it.openingNative != null }) return null
     return counted.sumOf { it.balanceMinor }
 }

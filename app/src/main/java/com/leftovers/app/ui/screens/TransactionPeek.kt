@@ -272,7 +272,7 @@ fun TransactionPeekCard(
         ) {
             Text(if (income) "Received" else "Spent", style = MaterialTheme.typography.labelLarge, color = if (income) c.positive else c.textSecondary)
             // "Spent" already says which way it went, so no minus sign.
-            Text(if (income) "+" + money.format(item.amountMinor) else money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, color = tone)
+            Text(if (income) "+" + money.format(item.amountMinor) else money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = tone)
             val foreign = item.foreignMinor
             val code = item.foreignCurrency
             Text(
@@ -492,7 +492,7 @@ private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewMo
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
             Text("Moved", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-            Text(money.format(transfer.amountMinor), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
+            Text(money.format(transfer.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
             Text(
                 java.time.LocalDate.ofEpochDay(transfer.epochDay).friendlyLabel() + " · not spending or income",
                 style = MaterialTheme.typography.bodySmall,

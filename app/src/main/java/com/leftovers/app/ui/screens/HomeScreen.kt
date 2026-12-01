@@ -142,6 +142,8 @@ data class HomeUiState(
     val updateSeen: String? = null,
     /** Last month's leftover, while the user hasn't decided whether to carry it over. */
     val carryPrompt: Long? = null,
+    /** The budget month [carryPrompt] would carry into: with a payday start it isn't always the calendar month. */
+    val carryInto: YearMonth? = null,
     /** Sum of every account's balance; null until accounts load. */
     val balance: Long? = null,
     val accountCount: Int = 0,
@@ -223,6 +225,7 @@ class HomeViewModel(
                 todayDate.dayOfMonth <= 10 && s.recapSeen != prev.toString() && all.any { YearMonth.from(it.date) == prev }
             },
             carryPrompt = s.plan.pendingCarry(cycle.month, all),
+            carryInto = cycle.month,
             whatsNewSeen = s.whatsNewSeen,
             updateFound = s.updateAvailable,
             updateSeen = s.updateSeen,
@@ -241,8 +244,9 @@ class HomeViewModel(
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    fun answerCarry(carry: Boolean) {
-        viewModelScope.launch { settings.setCarryChoice(YearMonth.now().minusMonths(1), carry) }
+    /** The answer is for the month the card asked about: the one before [into], the budget month now. */
+    fun answerCarry(into: YearMonth, carry: Boolean) {
+        viewModelScope.launch { settings.setCarryChoice(into.minusMonths(1), carry) }
     }
 
     /** A one-off scheduled for later (#68), added today instead; Undo puts it back as scheduled. */
@@ -568,7 +572,7 @@ fun HomeScreen(
             ) {
                 Text("Balance", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                 val own = state.selectedAccount?.takeIf { it.currency != null }
-                Text(own?.shownBalance(money) ?: money.format(balance), style = MaterialTheme.typography.displaySmall, color = if (own?.shownNegative ?: (balance < 0)) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
+                Text(own?.shownBalance(money) ?: money.format(balance), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = if (own?.shownNegative ?: (balance < 0)) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
                 state.forecast?.let { f ->
                     val end = state.month.atEndOfMonth().format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
                     Text(
@@ -710,7 +714,7 @@ fun HomeScreen(
                     ) {
                         Text(if (theyOwe) "Owes you" else "You owe", style = MaterialTheme.typography.labelLarge, color = tone)
                         if (b.pendingOnly) Text("Amount pending", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-                        else Text(money.format(abs(b.netMinor)), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
+                        else Text(money.format(abs(b.netMinor)), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
                         if (parts.size > 1) {
                             Text(
                                 parts.joinToString(" · "),
@@ -923,8 +927,9 @@ fun HomeScreen(
 
             state.carryPrompt?.let { left ->
                 item {
-                    val prev = state.month.minusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-                    val next = state.month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                    val into = state.carryInto ?: state.month
+                    val prev = into.minusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                    val next = into.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
                     Glass(Modifier.fillMaxWidth().padding(bottom = 12.dp).appear(1), strong = true) {
                         Column(Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -937,8 +942,8 @@ fun HomeScreen(
                             }
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SecondaryButton("No thanks", { viewModel.answerCarry(false) }, Modifier.weight(1f))
-                                PrimaryButton("Carry over", { viewModel.answerCarry(true) }, Modifier.weight(1f))
+                                SecondaryButton("No thanks", { viewModel.answerCarry(into, false) }, Modifier.weight(1f))
+                                PrimaryButton("Carry over", { viewModel.answerCarry(into, true) }, Modifier.weight(1f))
                             }
                         }
                     }
@@ -1364,11 +1369,11 @@ private fun OwedSummary(
             Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("You're owed", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                    Text(money.format(owedToYou), style = MaterialTheme.typography.titleLarge, color = if (owedToYou > 0) c.positive else c.textPrimary)
+                    Text(money.format(owedToYou), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = if (owedToYou > 0) c.positive else c.textPrimary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("You owe", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                    Text(money.format(youOwe), style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                    Text(money.format(youOwe), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = c.textPrimary)
                 }
             }
             shown.forEach { b ->
@@ -1423,7 +1428,7 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                        Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = c.textPrimary)
                         Text("of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     }
                 }
@@ -1438,7 +1443,7 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                     Text(g.name, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(14.dp))
-                Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleMedium), color = c.textPrimary)
                 Text("of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 Spacer(Modifier.height(10.dp))
                 ProgressLine(g.fraction, color = Color(g.color), height = 5.dp)

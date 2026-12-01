@@ -166,6 +166,7 @@ class SettingsRepository(context: Context) {
                 carry = CarryMode.entries.firstOrNull { it.name == p[CARRY_MODE] } ?: CarryMode.ASK,
                 carryFrom = p[CARRY_FROM]?.let { runCatching { YearMonth.parse(it) }.getOrNull() },
                 carryChoices = BudgetPlan.decodeChoices(p[CARRY_CHOICES]),
+                pastBase = BudgetPlan.decodeBases(p[PAST_BASE]),
                 extraIncome = p[EXTRA_INCOME] ?: false,
                 startDay = p[BUDGET_START_DAY] ?: 1,
                 rangeMinor = p[RANGE_BUDGET] ?: 0L,
@@ -259,7 +260,17 @@ class SettingsRepository(context: Context) {
     }
     suspend fun setMonthlyBudget(minor: Long) = store.edit { it[MONTHLY_BUDGET] = minor }
 
-    suspend fun savePlan(plan: BudgetPlan) = store.edit {
+    suspend fun savePlan(plan: BudgetPlan) {
+        // The months already over keep the budget they had: a change is from this month on, and what they left
+        // to carry over doesn't change with it. One given here, as a backup restores them, comes first.
+        val old = settings.first().plan
+        val now = old.cycleOf(java.time.LocalDate.now()).month
+        val kept = if (plan.isSet) old.keptBases(now) + plan.pastBase else emptyMap()
+        writePlan(plan, kept)
+    }
+
+    private suspend fun writePlan(plan: BudgetPlan, kept: Map<YearMonth, Long>) = store.edit {
+        if (kept.isEmpty()) it.remove(PAST_BASE) else it[PAST_BASE] = BudgetPlan.encodeBases(kept)
         it[BUDGET_MODE] = plan.mode.name
         it[MONTHLY_BUDGET] = plan.monthlyMinor
         it[YEARLY_BUDGET] = plan.yearlyMinor
@@ -444,6 +455,7 @@ class SettingsRepository(context: Context) {
         val RANGE_FROM = stringPreferencesKey("range_from")
         val RANGE_TO = stringPreferencesKey("range_to")
         val CARRY_CHOICES = stringPreferencesKey("carry_choices")
+        val PAST_BASE = stringPreferencesKey("past_base")
         val CARRY_FROM = stringPreferencesKey("carry_from")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val SPLITS_ONE_BILL = booleanPreferencesKey("splits_one_bill")

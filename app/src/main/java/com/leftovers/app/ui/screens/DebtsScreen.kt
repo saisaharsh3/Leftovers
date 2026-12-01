@@ -167,11 +167,11 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                     Row(Modifier.padding(22.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text("You're owed", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                            Text(money.format(owedToYou), style = MaterialTheme.typography.headlineSmall, color = c.positive)
+                            Text(money.format(owedToYou), style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.headlineSmall), color = c.positive)
                         }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                             Text("You owe", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                            Text(money.format(youOwe), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                            Text(money.format(youOwe), style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.headlineSmall), color = c.textPrimary)
                         }
                     }
                 }

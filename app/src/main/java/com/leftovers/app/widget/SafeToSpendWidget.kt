@@ -83,10 +83,14 @@ class SafeToSpendWidget : GlanceAppWidget() {
             available = container.accounts.accounts.first().spendableMoney(),
         )
         val daysLeft = cycle.daysLeft(today)
+        val left = if (daysLeft == 1) "Last day" else "$daysLeft days left this month"
+        // Over today, with "show the new daily limit" on: what each day after today can be, like on Home (#61).
+        val newLimit = if (budget != null && s.showNewDailyLimit && !budget.monthUsedUp && budget.leftToday < 0) budget.newDailyLimit(daysLeft) else null
         return when {
             budget == null -> WidgetState("Spent today", money.formatWhole(spentToday), "Tap + to log a spend", false)
-            budget.monthUsedUp -> WidgetState("Over budget", money.formatWhole(abs(budget.monthLeft)), "$daysLeft days left this month", true, 1f)
-            budget.leftToday < 0 -> WidgetState("Over today", money.formatWhole(abs(budget.leftToday)), "$daysLeft days left this month", true, 1f)
+            budget.monthUsedUp -> WidgetState("Over budget", money.formatWhole(abs(budget.monthLeft)), left, true, 1f)
+            newLimit != null -> WidgetState("New daily limit", money.formatWhole(newLimit), "${money.formatWhole(abs(budget.leftToday))} over today · from tomorrow", false, 1f)
+            budget.leftToday < 0 -> WidgetState("Over today", money.formatWhole(abs(budget.leftToday)), left, true, 1f)
             else -> WidgetState(
                 "Safe to spend today",
                 money.formatWhole(budget.leftToday),

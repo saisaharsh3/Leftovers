@@ -404,7 +404,7 @@ fun AccountsScreen(
                     .padding(horizontal = 18.dp, vertical = 16.dp),
             ) {
                 Text("Balance", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                Text(a.shownBalance(money), style = MaterialTheme.typography.displaySmall, color = if (a.shownNegative) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
+                Text(a.shownBalance(money), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = if (a.shownNegative) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
                 if (a.currency != null) {
                     Text("About ${money.formatWhole(a.balanceMinor)} converted. In and out below are in ${money.symbol}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.privateAmount())
                 }

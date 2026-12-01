@@ -123,6 +123,8 @@ class BudgetPlanViewModel(
     var rangeTo by mutableStateOf<java.time.LocalDate>(java.time.LocalDate.now().plusDays(13))
     private var carryFrom: YearMonth? = null
     private var carryChoices: Map<YearMonth, Boolean> = emptyMap()
+    /** The months already over, at the budget they had: a new amount doesn't change what they carried. */
+    private var pastBase: Map<YearMonth, Long> = emptyMap()
 
     val transactions: StateFlow<List<TransactionItem>> =
         repository.allTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -153,6 +155,7 @@ class BudgetPlanViewModel(
             plan.rangeTo?.let { rangeTo = it }
             carryFrom = plan.carryFrom
             carryChoices = plan.carryChoices
+            pastBase = plan.keptBases(plan.cycleOf(java.time.LocalDate.now()).month)
             loaded = true
         }
     }
@@ -166,6 +169,7 @@ class BudgetPlanViewModel(
         carry = carry,
         carryFrom = carryFrom,
         carryChoices = carryChoices,
+        pastBase = pastBase,
         extraIncome = extraIncome,
         startDay = startDay,
         rangeMinor = AmountInput.toMinor(rangeText) ?: 0,

@@ -95,6 +95,7 @@ class BackupManager(
                     s.plan.rangeFrom?.let { put("rangeFrom", it.toString()) }
                     s.plan.rangeTo?.let { put("rangeTo", it.toString()) }
                     put("carryChoices", BudgetPlan.encodeChoices(s.plan.carryChoices))
+                    put("pastBase", BudgetPlan.encodeBases(s.plan.pastBase))
                     s.plan.carryFrom?.let { put("carryFrom", it.toString()) }
                 })
                 put("categories", JSONArray(dao.categories().map { c ->
@@ -369,6 +370,7 @@ class BackupManager(
                         rangeFrom = s.optString("rangeFrom").takeIf { it.isNotEmpty() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
                         rangeTo = s.optString("rangeTo").takeIf { it.isNotEmpty() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
                         carryChoices = BudgetPlan.decodeChoices(s.optString("carryChoices")),
+                        pastBase = BudgetPlan.decodeBases(s.optString("pastBase")),
                         carryFrom = s.optString("carryFrom").takeIf { it.isNotEmpty() }?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() },
                     ),
                 )

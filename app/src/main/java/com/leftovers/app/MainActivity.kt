@@ -97,10 +97,12 @@ class MainActivity : FragmentActivity() {
             shortcutScreen = intent.getStringExtra(com.leftovers.app.util.AppShortcuts.EXTRA_SCREEN)
             com.leftovers.app.util.AppShortcuts.publish(applicationContext)
         }
+        // The eye on Home as it was left, before the first frame, so hidden amounts never flash on screen.
+        com.leftovers.app.util.PrivacyMode.load(this)
         lifecycleScope.launch {
             val first = container.settings.settings.first()
             // Privacy mode on at the start, when asked for (#73); not again on rotating or coming back.
-            if (savedInstanceState == null && first.hideAmountsOnOpen) com.leftovers.app.util.PrivacyMode.hidden = true
+            if (savedInstanceState == null && first.hideAmountsOnOpen) com.leftovers.app.util.PrivacyMode.set(true)
             locked = first.appLock
             lockChecked = true
         }

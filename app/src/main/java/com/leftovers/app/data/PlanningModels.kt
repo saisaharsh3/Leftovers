@@ -89,7 +89,9 @@ data class Recurring(
 
     /** The next date this will be charged, from [today] on. */
     fun nextChargeDate(today: LocalDate = LocalDate.now()): LocalDate {
-        var month = maxOf(YearMonth.from(today), YearMonth.parse(startMonth))
+        // From the month after the last one logged: one paid early, maybe several times over (#85), is done.
+        val afterLogged = lastPostedMonth?.let { runCatching { YearMonth.parse(it).plusMonths(1) }.getOrNull() }
+        var month = listOfNotNull(YearMonth.from(today), YearMonth.parse(startMonth), afterLogged).max()
         // At most one cycle ahead (12 months for yearly) plus the current month.
         repeat(everyMonths.coerceAtLeast(1) + 1) {
             if (isPendingIn(month)) return chargeDate(month)

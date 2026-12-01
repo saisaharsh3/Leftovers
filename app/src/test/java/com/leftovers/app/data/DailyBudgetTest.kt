@@ -108,9 +108,21 @@ class DailyBudgetTest {
 
     @Test
     fun onlyAccountsWithAStartingBalanceCount() {
-        fun acc(opening: Long, balance: Long, outOfTotal: Boolean = false) =
-            AccountWithBalance(1, "A", "wallet", 0, opening, 0, null, balance, outOfTotal = outOfTotal)
+        fun acc(opening: Long, balance: Long, outOfBudget: Boolean = false) =
+            AccountWithBalance(1, "A", "wallet", 0, opening, 0, null, balance, outOfBudget = outOfBudget)
         assertEquals(null, listOf(acc(0, -4_000_00)).spendableMoney())
-        assertEquals(1_607_00L, listOf(acc(1_000_00, 1_607_00), acc(0, 0), acc(5_000_00, 9_000_00, outOfTotal = true)).spendableMoney())
+        assertEquals(1_607_00L, listOf(acc(1_000_00, 1_607_00), acc(0, 0), acc(5_000_00, 9_000_00, outOfBudget = true)).spendableMoney())
+    }
+
+    // #87, again: the checking account is below zero, and the savings left out of the budget doesn't make up for it.
+    @Test
+    fun savingsLeftOutOfTheBudgetDontCount() {
+        fun acc(balance: Long, outOfBudget: Boolean) =
+            AccountWithBalance(1, "A", "wallet", 0, 1_000_00, 0, null, balance, outOfBudget = outOfBudget)
+        val money = listOf(acc(-500_00, outOfBudget = false), acc(20_000_00, outOfBudget = true)).spendableMoney()
+        assertEquals(-500_00L, money)
+        val b = dailyBudget(10_000_00, emptyList(), today = LocalDate.of(2026, 10, 31), available = money)!!
+        assertEquals(0, b.dailyLimit)
+        assertTrue(b.byBalance)
     }
 }

@@ -1022,7 +1022,7 @@ internal fun SubscriptionCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = tone,
                     )
-                    Text((if (income) "+" else "") + money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
+                    Text((if (income) "+" else "") + money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
                     Text(
                         if (next == null) "Not logged until you resume it"
                         else next.friendlyLabel() + when (days) {
