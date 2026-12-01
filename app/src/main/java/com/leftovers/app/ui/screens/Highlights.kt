@@ -93,6 +93,9 @@ private val greyLight = Color(0xFF9A9AA2)
 private val lime = Color(0xFFCDF46F)
 private val onLime = Color(0xFF151A04)
 
+/** The page shows its amounts in US dollars, whatever currency the app is set to. */
+private val usd by lazy { com.leftovers.app.util.Money("USD") }
+
 /** Each section's glow, in turn: lime, sky, violet, amber, mint, coral, iris, rose, ice. */
 private val glows = listOf(
     Color(0xFFCDF46F), Color(0xFF5AB8FF), Color(0xFF9B7BFF), Color(0xFFFFB547), Color(0xFF4FE0B0),
@@ -330,9 +333,9 @@ private fun PhotoStatement(list: LazyListState, index: Int, @DrawableRes photo: 
 /** A transfer that repeats, and when it goes next. */
 @Composable
 private fun RepeatPills() {
-    val m = com.leftovers.app.util.LocalMoney.current
+    val m = usd
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Pill("${m.formatWhole(500_000)} to Savings, every month", Lucide.Repeat, filled = true)
+        Pill("${m.formatWhole(50_000)} to Savings, every month", Lucide.Repeat, filled = true)
         Pill("Next on the 1st", Lucide.Calendar, filled = false)
     }
 }
@@ -354,8 +357,8 @@ private fun Pill(text: String, icon: ImageVector, filled: Boolean) {
 @Composable
 private fun Basket(list: LazyListState, index: Int) {
     val p = arrival(list, index)
-    val m = com.leftovers.app.util.LocalMoney.current
-    val items = listOf(Triple("Milk", "2 L", 12_000L), Triple("Rice", "5 kg", 45_000L), Triple("Eggs", "12", 8_400L))
+    val m = usd
+    val items = listOf(Triple("Milk", "1 gal", 400L), Triple("Rice", "5 lb", 900L), Triple("Eggs", "12", 500L))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1C1C1E)).padding(18.dp)) {
         items.forEachIndexed { i, (name, much, price) ->
             val k = ease((p - 0.66f - i * 0.08f) / 0.18f)
@@ -384,7 +387,7 @@ private fun Basket(list: LazyListState, index: Int) {
 @Composable
 private fun MessageToEntry(list: LazyListState, index: Int) {
     val p = arrival(list, index)
-    val m = com.leftovers.app.util.LocalMoney.current
+    val m = usd
     val a = ease((p - 0.62f) / 0.16f)
     val b = ease((p - 0.82f) / 0.18f)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -393,7 +396,7 @@ private fun MessageToEntry(list: LazyListState, index: Int) {
                 .background(Color(0xFFE9E9EB)).padding(horizontal = 15.dp, vertical = 12.dp),
         ) {
             Text(
-                "${m.formatWhole(45_000)} debited from your a/c XX1234 to SWIGGY on 02 Dec.",
+                "Card ending 1234: ${m.format(645)} purchase at STARBUCKS on Dec 2.",
                 style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp), color = inkDark,
             )
         }
@@ -403,14 +406,14 @@ private fun MessageToEntry(list: LazyListState, index: Int) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFE9DE)), contentAlignment = Alignment.Center) {
-                Icon(Lucide.Utensils, contentDescription = null, tint = Color(0xFFE2703A), modifier = Modifier.size(18.dp))
+                Icon(Lucide.Coffee, contentDescription = null, tint = Color(0xFFE2703A), modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Swiggy", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = inkDark)
+                Text("Starbucks", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = inkDark)
                 Text("Food & Dining · today", style = TextStyle(fontSize = 13.sp), color = greyDark)
             }
-            Text("−${m.formatWhole(45_000)}", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = inkDark)
+            Text("−${m.format(645)}", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = inkDark)
         }
     }
 }
@@ -421,8 +424,8 @@ private fun CountUp(list: LazyListState, index: Int) {
     val p = arrival(list, index)
     val n = remember { Animatable(0f) }
     val shown = p > 0.7f
-    LaunchedEffect(shown) { if (shown) n.animateTo(1450f, tween(1100, easing = FastOutSlowInEasing)) }
-    val m = com.leftovers.app.util.LocalMoney.current
+    LaunchedEffect(shown) { if (shown) n.animateTo(145f, tween(1100, easing = FastOutSlowInEasing)) }
+    val m = usd
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Safe to spend today", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = greyLight)
         Text(m.formatWhole(n.value.toLong() * 100), style = TextStyle(fontSize = 80.sp, lineHeight = 86.sp, letterSpacing = (-3).sp, fontWeight = FontWeight.Bold), color = inkLight)
@@ -434,7 +437,7 @@ private fun CountUp(list: LazyListState, index: Int) {
 @Composable
 private fun Hidden(list: LazyListState, index: Int) {
     val p = arrival(list, index)
-    val m = com.leftovers.app.util.LocalMoney.current
+    val m = usd
     val k = ease((p - 0.72f) / 0.2f)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -444,10 +447,10 @@ private fun Hidden(list: LazyListState, index: Int) {
         Spacer(Modifier.height(6.dp))
         val sharp = Modifier.graphicsLayer { alpha = 1f - 0.55f * k }
         val soft = if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur((14 * k).dp) else Modifier
-        Text(m.formatWhole(24_788_400), style = TextStyle(fontSize = 40.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold), color = inkDark, modifier = sharp.then(soft))
+        Text(m.formatWhole(2_478_800), style = TextStyle(fontSize = 40.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold), color = inkDark, modifier = sharp.then(soft))
         Spacer(Modifier.height(12.dp))
         Row {
-            listOf("Spent" to 2_840_000L, "Income" to 7_500_000L).forEach { (label, v) ->
+            listOf("Spent" to 284_000L, "Income" to 750_000L).forEach { (label, v) ->
                 Column(Modifier.weight(1f)) {
                     Text(label, style = TextStyle(fontSize = 13.sp), color = greyDark)
                     Text(m.formatWhole(v), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), color = inkDark, modifier = sharp.then(soft))
@@ -482,8 +485,8 @@ private fun Chat(list: LazyListState, index: Int) {
         Bubble("Chart my food spending, and make it an Excel file", mine = true, Modifier.graphicsLayer {
             alpha = a; translationY = (1f - a) * 20f; transformOrigin = TransformOrigin(1f, 1f); scaleX = 0.9f + 0.1f * a; scaleY = 0.9f + 0.1f * a
         })
-        val m = com.leftovers.app.util.LocalMoney.current
-        Bubble("Here it is: ${m.formatWhole(624_000)} on food this month, ${m.formatWhole(110_000)} less than last. The chart and Food.xlsx are below, to save.", mine = false, Modifier.graphicsLayer {
+        val m = usd
+        Bubble("Here it is: ${m.formatWhole(31_200)} on food this month, ${m.formatWhole(5_500)} less than last. The chart and Food.xlsx are below, to save.", mine = false, Modifier.graphicsLayer {
             alpha = b; translationY = (1f - b) * 20f; transformOrigin = TransformOrigin(0f, 1f); scaleX = 0.9f + 0.1f * b; scaleY = 0.9f + 0.1f * b
         })
     }
