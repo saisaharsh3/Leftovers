@@ -428,18 +428,47 @@ class EditorViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private fun ordinal(day: Int): String = day.toString() + when {
-        day in 11..13 -> "th"
-        day % 10 == 1 -> "st"
-        day % 10 == 2 -> "nd"
-        day % 10 == 3 -> "rd"
-        else -> "th"
+    /** The last few transfers, one per pair of accounts, newest first, for doing one again with a tap. */
+    val recentTransfers: StateFlow<List<com.leftovers.app.data.Transfer>> = accountRepository.transfers
+        .map { list -> list.sortedWith(compareByDescending<com.leftovers.app.data.Transfer> { it.epochDay }.thenByDescending { it.createdAt }).distinctBy { it.fromAccountId to it.toAccountId }.take(3) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** [t] again: its accounts, amount and note; the day stays today. */
+    fun useAgain(t: com.leftovers.app.data.Transfer) {
+        chooseAccount(t.fromAccountId)
+        transferTo = t.toAccountId
+        setAmount(t.amountMinor)
+        note = t.note
+        // What arrived in an account in its own currency last time, as a start for this time.
+        arrivesText = t.toNativeMinor?.let(AmountInput::fromMinor).orEmpty()
     }
 
     /** The amount set in one go ("Pay off" on a transfer): replaces what's typed, and any sum. */
     fun setAmount(minor: Long) {
         sumPrefix = ""
         amountText = AmountInput.fromMinor(minor)
+    }
+
+    /**
+     * Opens on the Transfer page from an account's Transfer button. Most money moves out of an account; a card or
+     * account below zero is usually being paid off, so it's where the money goes instead. 0: no account in particular.
+     */
+    private suspend fun startTransfer(account: Long) {
+        val list = accountRepository.accounts.first()
+        if (list.size < 2) return
+        val tapped = list.firstOrNull { it.id == account }
+        selectKind(EntryKind.TRANSFER)
+        when {
+            tapped == null -> Unit
+            tapped.balanceMinor < 0 -> {
+                transferTo = tapped.id
+                if (accountId == tapped.id) chooseAccount(list.first { it.id != tapped.id }.id)
+            }
+            else -> {
+                chooseAccount(tapped.id)
+                if (transferTo == tapped.id || transferTo == null) transferTo = list.first { it.id != tapped.id }.id
+            }
+        }
     }
 
     /** From and To change places. */
@@ -512,6 +541,8 @@ class EditorViewModel(
                     if (foreignCurrency == null) useForeign(code, lastRate(code))
                 }
             }
+            // From an account's Transfer button: the Transfer page, with that account filled in.
+            savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
             // A detected payment to somewhere filed before opens under the same category again.
             if (smsId > 0 && categoryId == null && note.isNotBlank()) {
                 val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
@@ -725,7 +756,7 @@ class EditorViewModel(
                     ),
                 )
                 accountRepository.postDueTransfers()
-                onDone("$moved every month on the ${ordinal(day.dayOfMonth)}")
+                onDone("$moved every month on the ${day.dayOfMonth.ordinalText()}")
             } else {
                 accountRepository.saveTransfer(
                     com.leftovers.app.data.Transfer(
@@ -1447,33 +1478,64 @@ fun EditorScreen(
                         symbol = com.leftovers.app.util.Money(toCode).symbol,
                     )
                 }
-                // Quick picks: repeating it every month, paying off a card (or an account below zero), and notes from
-                // earlier transfers.
+                // Buttons like the Spending page's: Repeat every month; Pay off a card (or an account below zero) in
+                // full; or move All of what's in the From account.
+                val payOff = to?.balanceMinor?.takeIf { it < 0 && viewModel.foreignCurrency == null }?.let { -it }
+                val all = from?.balanceMinor?.takeIf { it > 0 && from.currency == null && viewModel.foreignCurrency == null }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    NamedRound(
+                        Lucide.Repeat,
+                        "Repeat",
+                        if (viewModel.repeatTransfer) "Don't repeat" else "Repeat every month",
+                        { viewModel.repeatTransfer = !viewModel.repeatTransfer },
+                        tint = if (viewModel.repeatTransfer) c.onAccent else c.textSecondary,
+                        container = if (viewModel.repeatTransfer) c.accent else null,
+                    )
+                    if (payOff != null) {
+                        val on = viewModel.totalMinor == payOff
+                        NamedRound(
+                            Lucide.CreditCard, "Pay off", "Pay off ${money.format(payOff)}", { viewModel.setAmount(payOff) },
+                            tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
+                        )
+                    }
+                    if (all != null) {
+                        val on = viewModel.totalMinor == all
+                        NamedRound(
+                            Lucide.Wallet, "All of it", "Move all ${money.format(all)}", { viewModel.setAmount(all) },
+                            tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
+                        )
+                    }
+                }
+                if (viewModel.repeatTransfer) {
+                    Text(
+                        "Every month on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.textSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                }
+                // Again: a recent transfer in one tap (its accounts, amount and note); and notes used before.
+                val recent by viewModel.recentTransfers.collectAsStateWithLifecycle()
                 val notes by viewModel.transferNotes.collectAsStateWithLifecycle()
-                val payOff = to?.balanceMinor?.takeIf { it < 0 }?.let { -it }
-                val noteChips = if (viewModel.note.isBlank()) notes else emptyList()
-                run {
-                    Spacer(Modifier.height(10.dp))
+                val again = if (viewModel.amountMinor <= 0) recent.filter { r -> accounts.any { it.id == r.fromAccountId } && accounts.any { it.id == r.toAccountId } } else emptyList()
+                val noteChips = if (viewModel.note.isBlank() && again.isEmpty()) notes else emptyList()
+                if (again.isNotEmpty() || noteChips.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        item(key = "repeat") {
-                            Chip(
-                                "Every month",
-                                onClick = { viewModel.repeatTransfer = !viewModel.repeatTransfer },
-                                icon = if (viewModel.repeatTransfer) Lucide.Check else Lucide.Repeat,
-                                selected = viewModel.repeatTransfer,
-                            )
-                        }
-                        if (payOff != null && viewModel.foreignCurrency == null) item(key = "payoff") {
-                            Chip(
-                                "Pay off ${money.format(payOff)}",
-                                onClick = { viewModel.setAmount(payOff) },
-                                icon = Lucide.CreditCard,
-                                selected = viewModel.totalMinor == payOff,
-                            )
+                        items(again, key = { "again:${it.id}" }) { r ->
+                            val f = accounts.first { it.id == r.fromAccountId }.name
+                            val t = accounts.first { it.id == r.toAccountId }.name
+                            Chip("$f → $t  ${money.format(r.amountMinor)}", onClick = { viewModel.useAgain(r) }, icon = Lucide.History)
                         }
                         items(noteChips, key = { "note:$it" }) { n -> Chip(n, onClick = { viewModel.note = n }) }
                     }
@@ -2684,4 +2746,13 @@ internal fun settleAccount(picked: Long?, known: List<Long>, home: Long?, defaul
     picked != null && picked in known -> picked
     picked != null -> known.firstOrNull()
     else -> home?.takeIf { it in known } ?: default.takeIf { it in known } ?: known.firstOrNull()
+}
+
+/** 1st, 2nd, 3rd, 11th, 21st... */
+internal fun Int.ordinalText(): String = toString() + when {
+    this % 100 in 11..13 -> "th"
+    this % 10 == 1 -> "st"
+    this % 10 == 2 -> "nd"
+    this % 10 == 3 -> "rd"
+    else -> "th"
 }

@@ -486,6 +486,8 @@ fun HomeScreen(
     onReviewSms: (SmsSuggestion) -> Unit,
     onOpenRecap: (YearMonth) -> Unit,
     onOpenAccounts: () -> Unit,
+    /** Opens the add screen's Transfer page, from (or to) the account shown; null for all accounts. */
+    onTransfer: (Long?) -> Unit = {},
     onOpenAssistant: () -> Unit,
     onOpenNotices: () -> Unit,
     onOpenDebts: () -> Unit = {},
@@ -532,18 +534,6 @@ fun HomeScreen(
     val upcomingBounds = remember { mutableMapOf<Long, androidx.compose.ui.geometry.Rect>() }
     // Tapping the balance opens a card with every account, to switch which one Home shows.
     var balanceOpen by remember { mutableStateOf(false) }
-    // Moving money between accounts, straight from the balance card.
-    var transferring by remember { mutableStateOf(false) }
-    val transferScope = androidx.compose.runtime.rememberCoroutineScope()
-    if (transferring && state.accounts.size >= 2) {
-        TransferSheet(state.accounts, onDismiss = { transferring = false }) { from, to, amount, note, day ->
-            val accounts = (versionContext.applicationContext as com.leftovers.app.LeftoversApp).container.accounts
-            transferScope.launch {
-                accounts.saveTransfer(com.leftovers.app.data.Transfer(fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = note))
-            }
-            transferring = false
-        }
-    }
     var balanceHidden by remember { mutableStateOf(false) }
     var balanceFrom by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var balanceBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -620,7 +610,7 @@ fun HomeScreen(
                 val tight = maxWidth < (300 * density.fontScale).dp
                 val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { close(onOpenAccounts) }, m) }
                 val transfer: @Composable () -> Unit = {
-                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { transferring = true } }, size = 56.dp)
+                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { onTransfer(selected?.id) } }, size = 56.dp)
                 }
                 val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { close { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
                 if (tight) {

@@ -219,12 +219,6 @@ class AccountsViewModel(
         viewModelScope.launch { repository.setAccount(ids, backTo) }
     }
 
-    fun transfer(from: Long, to: Long, amount: Long, note: String, day: LocalDate = LocalDate.now()) {
-        viewModelScope.launch {
-            repository.saveTransfer(Transfer(fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = note))
-        }
-    }
-
     fun deleteTransfer(transfer: Transfer) {
         viewModelScope.launch { repository.deleteTransfer(transfer) }
     }
@@ -251,6 +245,8 @@ fun AccountsScreen(
     onBack: () -> Unit,
     /** Opens an entry to change it. */
     onOpenTransaction: (Long) -> Unit = {},
+    /** Opens the add screen's Transfer page, from (or to) this account; null for none in particular. */
+    onTransfer: (Long?) -> Unit = {},
     viewModel: AccountsViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
@@ -292,7 +288,7 @@ fun AccountsScreen(
                 Modifier.frosted(fadeTop = true).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                SecondaryButton("Transfer", { transferring = true }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
+                SecondaryButton("Transfer", { if (accounts.size >= 2) onTransfer(null) else transferring = true }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
                 PrimaryButton(
                     "New account",
                     { editing = Account(name = "", icon = "wallet", color = Palette.IRIS) },
@@ -504,7 +500,7 @@ fun AccountsScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (accounts.size >= 2) SecondaryButton("Transfer", { close { transferring = true } }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
+                if (accounts.size >= 2) SecondaryButton("Transfer", { close { onTransfer(a.id) } }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
                 PrimaryButton("Edit", { close { editing = a.toAccount() } }, Modifier.weight(1.4f), icon = Lucide.Pencil)
             }
         }
@@ -572,12 +568,6 @@ fun AccountsScreen(
         }
     }
 
-    if (transferring && accounts.size >= 2) {
-        TransferSheet(accounts, onDismiss = { transferring = false }) { from, to, amount, note, day ->
-            viewModel.transfer(from, to, amount, note, day)
-            transferring = false
-        }
-    }
     androidx.compose.runtime.LaunchedEffect(transferring, accounts.size) {
         if (transferring && accounts.size < 2) {
             transferring = false
