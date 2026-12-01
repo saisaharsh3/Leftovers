@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.leftovers.app.ui.components.CategoryIcon
 import com.leftovers.app.ui.components.PrimaryButton
@@ -633,6 +634,18 @@ class EditorViewModel(
         else -> EntryKind.EXPENSE
     }
 
+    /**
+     * Money moved between two of the user's own accounts, from the add screen (#52, #83): saved as a transfer,
+     * the same as the ⇄ button makes, so it isn't spending or income.
+     */
+    fun saveTransfer(from: Long, to: Long, amountMinor: Long, note: String, day: LocalDate, onDone: (String) -> Unit, describe: (Long) -> String) {
+        viewModelScope.launch {
+            accountRepository.saveTransfer(com.leftovers.app.data.Transfer(fromAccountId = from, toAccountId = to, amountMinor = amountMinor, epochDay = day.toEpochDay(), note = note))
+            val names = accounts.value.associate { it.id to it.name }
+            onDone("${describe(amountMinor)} moved from ${names[from].orEmpty()} to ${names[to].orEmpty()}")
+        }
+    }
+
     fun selectKind(next: EntryKind) {
         owed = next == EntryKind.OWED
         if (owed) {
@@ -952,6 +965,25 @@ fun EditorScreen(
     var showCalendar by rememberSaveable { mutableStateOf(false) }
     var showNote by rememberSaveable { mutableStateOf(false) }
     var showSplit by rememberSaveable { mutableStateOf(false) }
+    // The transfer sheet, with what's typed here: the amount, the account it comes from, and the day.
+    var transferring by rememberSaveable { mutableStateOf(false) }
+    if (transferring && accounts.size >= 2) {
+        val from = viewModel.accountId?.takeIf { id -> accounts.any { it.id == id } } ?: accounts[0].id
+        TransferSheet(
+            accounts,
+            onDismiss = { transferring = false },
+            prefill = com.leftovers.app.data.Transfer(
+                fromAccountId = from,
+                toAccountId = accounts.first { it.id != from }.id,
+                amountMinor = viewModel.amountMinor.coerceAtLeast(0),
+                epochDay = viewModel.date.toEpochDay(),
+                note = viewModel.note.trim(),
+            ),
+        ) { f, t, amount, note, day ->
+            transferring = false
+            viewModel.saveTransfer(f, t, amount, note, day, onSaved, money::format)
+        }
+    }
     var showForeign by rememberSaveable { mutableStateOf(false) }
     var showOwedAmounts by rememberSaveable { mutableStateOf(false) }
     // Back leaves lent or borrowed before it closes the screen.
@@ -1239,7 +1271,12 @@ fun EditorScreen(
             }
             Spacer(Modifier.height(10.dp))
             // Top-aligned outside lent or borrowed, so the account chip lines up with the buttons, their names below.
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = if (viewModel.owed) Alignment.CenterVertically else Alignment.Top) {
+            // Slides sideways on a narrow phone, where the account and every button don't fit across.
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = if (viewModel.owed) Alignment.CenterVertically else Alignment.Top,
+            ) {
                 if (viewModel.owed) {
                     RoundButton(
                         Lucide.HandCoins,
@@ -1290,6 +1327,10 @@ fun EditorScreen(
                         )
                     }
                     NamedRound(Lucide.HandCoins, "Lent", "Lent or borrowed", { viewModel.selectKind(EntryKind.OWED) }, tint = c.textSecondary)
+                    // Moving money between your own accounts, without leaving the add screen (#52, #83).
+                    if (!viewModel.isEditing && accounts.size >= 2) {
+                        NamedRound(Lucide.ArrowRightLeft, "Transfer", "Transfer between accounts", { transferring = true }, tint = c.textSecondary)
+                    }
                 }
                 }
                 val path = viewModel.receiptPath

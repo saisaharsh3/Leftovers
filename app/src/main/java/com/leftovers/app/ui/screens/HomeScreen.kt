@@ -620,7 +620,7 @@ fun HomeScreen(
                 val tight = maxWidth < (300 * density.fontScale).dp
                 val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { close(onOpenAccounts) }, m) }
                 val transfer: @Composable () -> Unit = {
-                    if (state.accounts.size >= 2) RoundButton(Lucide.Repeat, "Transfer between accounts", { close { transferring = true } }, size = 56.dp)
+                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { transferring = true } }, size = 56.dp)
                 }
                 val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { close { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
                 if (tight) {

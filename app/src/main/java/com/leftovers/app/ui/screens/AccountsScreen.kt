@@ -274,7 +274,7 @@ fun AccountsScreen(
                 Modifier.frosted(fadeTop = true).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                SecondaryButton("Transfer", { transferring = true }, Modifier.weight(1f), icon = Lucide.Repeat)
+                SecondaryButton("Transfer", { transferring = true }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
                 PrimaryButton(
                     "New account",
                     { editing = Account(name = "", icon = "wallet", color = Palette.IRIS) },
@@ -465,7 +465,7 @@ fun AccountsScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (accounts.size >= 2) SecondaryButton("Transfer", { close { transferring = true } }, Modifier.weight(1f), icon = Lucide.Repeat)
+                if (accounts.size >= 2) SecondaryButton("Transfer", { close { transferring = true } }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
                 PrimaryButton("Edit", { close { editing = a.toAccount() } }, Modifier.weight(1.4f), icon = Lucide.Pencil)
             }
         }
@@ -757,16 +757,19 @@ internal fun TransferSheet(
     onDismiss: () -> Unit,
     /** A transfer being changed; null for a new one. */
     initial: Transfer? = null,
+    /** A new one's starting values, from the add screen: the amount, account and day already chosen there. */
+    prefill: Transfer? = null,
     onSave: (Long, Long, Long, String, LocalDate) -> Unit,
 ) {
     val c = LocalAppColors.current
-    var from by rememberSaveable { mutableStateOf(initial?.fromAccountId ?: accounts[0].id) }
+    val start = initial ?: prefill
+    var from by rememberSaveable { mutableStateOf(start?.fromAccountId ?: accounts[0].id) }
     // The day it happened: today unless it's being caught up on later (#54).
-    var day by rememberSaveable { mutableStateOf(initial?.epochDay ?: LocalDate.now().toEpochDay()) }
+    var day by rememberSaveable { mutableStateOf(start?.epochDay ?: LocalDate.now().toEpochDay()) }
     var picking by remember { mutableStateOf(false) }
-    var to by rememberSaveable { mutableStateOf(initial?.toAccountId ?: accounts[1].id) }
-    var amount by rememberSaveable { mutableStateOf(initial?.let { AmountInput.fromMinor(it.amountMinor) } ?: "") }
-    var note by rememberSaveable { mutableStateOf(initial?.note.orEmpty()) }
+    var to by rememberSaveable { mutableStateOf(start?.toAccountId ?: accounts[1].id) }
+    var amount by rememberSaveable { mutableStateOf(start?.amountMinor?.takeIf { it > 0 }?.let(AmountInput::fromMinor) ?: "") }
+    var note by rememberSaveable { mutableStateOf(start?.note.orEmpty()) }
     val minor = AmountInput.toMinor(amount) ?: 0L
 
     GlassSheet(onDismiss) {
