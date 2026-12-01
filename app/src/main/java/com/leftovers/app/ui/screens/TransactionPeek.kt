@@ -179,6 +179,8 @@ fun Modifier.peekSource(peek: TransactionPeek, id: Long): Modifier =
 fun TransactionPeekCard(
     peek: TransactionPeek,
     onEdit: (Long) -> Unit,
+    /** A transfer's Edit opens the Transfer page; without it, the small sheet. */
+    onEditTransfer: ((Long) -> Unit)? = null,
     viewModel: TransactionPeekViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     // A person's share, on its own: the same editor as on Money owed.
@@ -200,7 +202,7 @@ fun TransactionPeekCard(
             onSettle = { viewModel.settleShare(it); peek.share = null },
         )
     }
-    TransferPeek(peek, viewModel)
+    TransferPeek(peek, viewModel, onEditTransfer)
     val item = peek.open ?: return
     val c = LocalAppColors.current
     val money = LocalMoney.current
@@ -421,7 +423,10 @@ fun TransactionPeekCard(
                 }, Modifier.weight(1f), icon = Lucide.Trash2)
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // On a narrow phone the round buttons are a little smaller and Edit has no pencil, so "Edit bill" fits.
+            val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400
+            val round = if (narrow) 50.dp else 56.dp
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 10.dp)) {
                 // Round, like Add again, so the three fit side by side.
                 com.leftovers.app.ui.components.RoundButton(Lucide.Trash2, "Delete", {
                     if (isBill) askDelete = true
@@ -429,22 +434,22 @@ fun TransactionPeekCard(
                         viewModel.delete(listOf(item))
                         undo.show("Entry deleted") { viewModel.restore(listOf(item)) }
                     }
-                }, size = 56.dp)
+                }, size = round)
                 // As text and a link a friend's Leftovers can add it from.
                 val shareContext = androidx.compose.ui.platform.LocalContext.current
                 val shareMoney = com.leftovers.app.util.LocalMoney.current
                 com.leftovers.app.ui.components.RoundButton(Lucide.Share2, "Share", {
                     com.leftovers.app.util.ShareEntries.open(shareContext, listOf(item), shareMoney)
-                }, size = 56.dp)
+                }, size = round)
                 // The same again, for today.
                 com.leftovers.app.ui.components.RoundButton(Lucide.Repeat, "Add again for today", {
                     close { viewModel.addAgain(item) { id -> undo.show("Added again for today") { viewModel.removeAgain(id) } } }
-                }, size = 56.dp)
+                }, size = round)
                 PrimaryButton(
                     if (isBill && oneBill) "Edit bill" else "Edit",
                     { close { onEdit(if (isBill && oneBill) main.id else item.id) } },
                     Modifier.weight(1f),
-                    icon = Lucide.Pencil,
+                    icon = if (narrow) null else Lucide.Pencil,
                 )
             }
         }
@@ -453,7 +458,7 @@ fun TransactionPeekCard(
 
 /** Tapping a transfer in Activity: a card with where the money went, how much and when, to change or delete it. */
 @Composable
-private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewModel) {
+private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewModel, onEditTransfer: ((Long) -> Unit)?) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val undo = LocalUndo.current
@@ -506,7 +511,7 @@ private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewMo
                     undo.show("Transfer deleted") { viewModel.restoreTransfer(transfer) }
                 }
             }, size = 56.dp)
-            PrimaryButton("Edit", { close { editing = transfer } }, Modifier.weight(1f), icon = Lucide.Pencil)
+            PrimaryButton("Edit", { close { if (onEditTransfer != null) onEditTransfer(transfer.id) else editing = transfer } }, Modifier.weight(1f), icon = Lucide.Pencil)
         }
     }
 }

@@ -318,6 +318,8 @@ private enum class ActivityView { LIST, CALENDAR }
 @Composable
 fun HistoryScreen(
     onOpenTransaction: (Long) -> Unit,
+    /** A transfer, opened on the Transfer page to change or delete it. */
+    onEditTransfer: (Long) -> Unit = {},
     onAddForDay: (LocalDate) -> Unit,
     onOpenSubscriptions: (income: Boolean) -> Unit = {},
     /** Opens on this month with this filter (e.g. from Home's Spent or Income); null when not asked. */
@@ -340,7 +342,7 @@ fun HistoryScreen(
     var filterSheet by rememberSaveable { mutableStateOf(false) }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
     LaunchedEffect(requestedFilter) {
         requestedFilter?.let {
             mode = ActivityView.LIST

@@ -161,7 +161,9 @@ fun PrimaryButton(
                 Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Shrinks a little in a tight row ("Edit bill" beside three round buttons) before it's cut short.
+            Text(text, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = MaterialTheme.typography.titleMedium.fontSize))
         }
     }
 }
@@ -175,7 +177,9 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
                 Icon(icon, contentDescription = null, tint = c.textPrimary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Shrinks a little in a tight row ("Edit bill" beside three round buttons) before it's cut short.
+            Text(text, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = MaterialTheme.typography.titleMedium.fontSize))
         }
     }
 }

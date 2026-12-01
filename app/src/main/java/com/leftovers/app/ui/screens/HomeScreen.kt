@@ -483,6 +483,8 @@ fun HomeScreen(
     onOpenGoals: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTransaction: (Long) -> Unit,
+    /** A transfer, opened on the Transfer page to change or delete it. */
+    onEditTransfer: (Long) -> Unit = {},
     onReviewSms: (SmsSuggestion) -> Unit,
     onOpenRecap: (YearMonth) -> Unit,
     onOpenAccounts: () -> Unit,
@@ -633,7 +635,7 @@ fun HomeScreen(
     }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
     val scheduledUndo = LocalUndo.current
     state.upcoming.firstOrNull { it.id == viewingSubscription }?.let { r ->
         SubscriptionCard(
@@ -874,7 +876,8 @@ fun HomeScreen(
                         .appear(0),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    // A gap before the buttons: on a narrow phone the month shrinks rather than touching the bell.
+                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
                         // On a festival where the user lives, the greeting says so: "Happy Diwali 🪔 · Sun, 8 Nov".
                         val festival = remember(money) { com.leftovers.app.util.Festivals.on(LocalDate.now(), money.currency.currencyCode) }
                         Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1)

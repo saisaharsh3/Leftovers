@@ -488,6 +488,42 @@ class EditorViewModel(
         }
     }
 
+    /** A saved transfer being changed on the Transfer page; null for a new one. */
+    var editingTransfer by mutableStateOf<com.leftovers.app.data.Transfer?>(null)
+        private set
+
+    private suspend fun loadTransfer(id: Long) {
+        val t = accountRepository.transfers.first().firstOrNull { it.id == id } ?: return
+        val list = accountRepository.accounts.first()
+        transfer = true
+        owed = false
+        accountId = t.fromAccountId
+        transferTo = t.toAccountId
+        // Out of an account in its own currency, it opens in that currency, as it left.
+        val fromCode = list.firstOrNull { it.id == t.fromAccountId }?.currency
+        val fromNative = t.fromNativeMinor
+        if (fromCode != null && fromNative != null) {
+            useForeign(fromCode, lastRate(fromCode))
+            amountText = AmountInput.fromMinor(fromNative)
+        } else {
+            useForeign(null, "")
+            amountText = AmountInput.fromMinor(t.amountMinor)
+        }
+        arrivesText = t.toNativeMinor?.let(AmountInput::fromMinor).orEmpty()
+        date = LocalDate.ofEpochDay(t.epochDay)
+        note = t.note
+        editingTransfer = t
+    }
+
+    /** The saved transfer gone: both balances back as they were. */
+    fun deleteTransfer(onDone: () -> Unit) {
+        val t = editingTransfer ?: return
+        viewModelScope.launch {
+            accountRepository.deleteTransfer(t)
+            onDone()
+        }
+    }
+
     /** From and To change places. */
     fun swapTransfer() {
         val from = accountId ?: return
@@ -560,6 +596,8 @@ class EditorViewModel(
             }
             // From an account's Transfer button: the Transfer page, with that account filled in.
             savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
+            // A saved transfer, to change or delete.
+            savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
             // A detected payment to somewhere filed before opens under the same category again.
             if (smsId > 0 && categoryId == null && note.isNotBlank()) {
                 val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
@@ -761,7 +799,14 @@ class EditorViewModel(
             else -> AmountInput.toMinor(arrivesText)?.takeIf { it > 0 } ?: inCurrency(amount, toCode)
         }
         val day = date
-        val repeat = repeatTransfer
+        val editing = editingTransfer
+        val repeat = repeatTransfer && editing == null
+        // A one-off transfer moves both balances on the day it's saved, so not one that hasn't happened yet; one
+        // that repeats can start on a later day.
+        if (!repeat && day > LocalDate.now()) {
+            messageHint = "A transfer can't be in the future. Pick today or earlier, or turn on Repeat to start it then."
+            return false
+        }
         val text = note.trim()
         viewModelScope.launch {
             val names = accounts.value.associate { it.id to it.name }
@@ -776,6 +821,14 @@ class EditorViewModel(
                 )
                 accountRepository.postDueTransfers()
                 onDone("$moved every month on the ${day.dayOfMonth.ordinalText()}")
+            } else if (editing != null) {
+                accountRepository.saveTransfer(
+                    editing.copy(
+                        fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = text,
+                        fromNativeMinor = fromNative, toNativeMinor = toNative,
+                    ),
+                )
+                onDone("Transfer saved")
             } else {
                 accountRepository.saveTransfer(
                     com.leftovers.app.data.Transfer(
@@ -1133,7 +1186,8 @@ fun EditorScreen(
 
     // Swiping across the amount moves between Expense and Income; the new one slides in from its side.
     // Transfer, its own page (#52, #83): for a new entry, with two accounts to move money between.
-    val kinds = listOf(EntryKind.EXPENSE, EntryKind.INCOME) + (if (!viewModel.isEditing && accounts.size >= 2) listOf(EntryKind.TRANSFER) else emptyList())
+    val kinds = if (viewModel.editingTransfer != null) listOf(EntryKind.TRANSFER)
+    else listOf(EntryKind.EXPENSE, EntryKind.INCOME) + (if (!viewModel.isEditing && accounts.size >= 2) listOf(EntryKind.TRANSFER) else emptyList())
     val density = LocalDensity.current
     val swipeIn = with(density) { 56.dp.toPx() }
     val swipeAt = with(density) { 44.dp.toPx() }
@@ -1197,7 +1251,7 @@ fun EditorScreen(
                     if (!ok) view.performHapticFeedback(HapticFeedbackConstants.REJECT)
                 },
                 confirmEnabled = viewModel.amountMinor > 0,
-                confirmLabel = if (viewModel.isEditing) "Save" else if (viewModel.scheduled) "Schedule" else "Add",
+                confirmLabel = if (viewModel.isEditing || viewModel.editingTransfer != null) "Save" else if (viewModel.transfer && viewModel.repeatTransfer) "Repeat" else if (viewModel.scheduled) "Schedule" else "Add",
                 modifier = Modifier
                     .navigationBarsPadding()
                     .padding(16.dp),
@@ -1233,6 +1287,8 @@ fun EditorScreen(
             Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
             if (viewModel.owed) {
                 Text("Lent or borrowed", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+            } else if (viewModel.editingTransfer != null) {
+                Text("Edit transfer", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
             } else if (kinds.size > 2) {
                 // Three take all the room between the buttons, so a small phone isn't squeezed; a big one keeps
                 // them a sensible width, in the middle.
@@ -1255,7 +1311,7 @@ fun EditorScreen(
                 )
             }
             Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
-            if (viewModel.isEditing) {
+            if (viewModel.isEditing || viewModel.editingTransfer != null) {
                 RoundButton(Lucide.Trash2, "Delete", { confirmDelete = true }, tint = c.negative)
             } else {
                 if (kinds.size <= 2) Spacer(Modifier.size(44.dp))
@@ -1463,13 +1519,23 @@ fun EditorScreen(
                         if (incoming) com.leftovers.app.util.AmountInput.toMinor(viewModel.arrivesText)?.takeIf { it > 0 }?.let { return it }
                         return viewModel.inCurrency(moving, code)
                     }
+                    // A saved transfer being changed is already in both balances: take it out first, so the "after"
+                    // is with the changed one instead of on top of it.
+                    fun savedEffect(a: AccountWithBalance): Long {
+                        val t = viewModel.editingTransfer ?: return 0
+                        val native = a.currency != null
+                        var effect = 0L
+                        if (t.toAccountId == a.id) effect += if (native) t.toNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
+                        if (t.fromAccountId == a.id) effect -= if (native) t.fromNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
+                        return effect
+                    }
                     @Composable
                     fun line(a: AccountWithBalance, incoming: Boolean) {
                         val code = a.currency
                         val m = if (code != null) com.leftovers.app.util.Money(code) else money
                         val now = if (code != null) a.nativeMinor ?: 0L else a.balanceMinor
                         val change = (if (code != null) nativeChange(a, incoming) else moving)?.let { if (incoming) it else -it }
-                        val after = change?.let { now + it }
+                        val after = change?.let { now - savedEffect(a) + it }
                         Text(
                             if (moving > 0 && after != null) "${a.name}  ${m.format(now)} → ${m.format(after)}" else "${a.name}  ${m.format(now)}",
                             style = MaterialTheme.typography.labelMedium,
@@ -1497,6 +1563,13 @@ fun EditorScreen(
                         symbol = com.leftovers.app.util.Money(toCode).symbol,
                     )
                 }
+                Text(
+                    "Moving money between your own accounts isn't spending or income.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textTertiary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 24.dp, end = 24.dp),
+                )
                 // Buttons like the Spending page's: Repeat every month; Pay off a card (or an account below zero) in
                 // full; or move All of what's in the From account.
                 val payOff = to?.balanceMinor?.takeIf { it < 0 && viewModel.foreignCurrency == null }?.let { -it }
@@ -1507,7 +1580,7 @@ fun EditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    NamedRound(
+                    if (viewModel.editingTransfer == null) NamedRound(
                         Lucide.Repeat,
                         "Repeat",
                         if (viewModel.repeatTransfer) "Don't repeat" else "Repeat every month",
@@ -1543,7 +1616,7 @@ fun EditorScreen(
                 // Again: a recent transfer in one tap (its accounts, amount and note); and notes used before.
                 val recent by viewModel.recentTransfers.collectAsStateWithLifecycle()
                 val notes by viewModel.transferNotes.collectAsStateWithLifecycle()
-                val again = if (viewModel.amountMinor <= 0) recent.filter { r -> accounts.any { it.id == r.fromAccountId } && accounts.any { it.id == r.toAccountId } } else emptyList()
+                val again = if (viewModel.amountMinor <= 0 && viewModel.editingTransfer == null) recent.filter { r -> accounts.any { it.id == r.fromAccountId } && accounts.any { it.id == r.toAccountId } } else emptyList()
                 val noteChips = if (viewModel.note.isBlank() && again.isEmpty()) notes else emptyList()
                 if (again.isNotEmpty() || noteChips.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -2050,7 +2123,21 @@ fun EditorScreen(
         )
     }
 
-    if (confirmDelete) {
+    if (confirmDelete && viewModel.editingTransfer != null) {
+        GlassAlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this transfer?") },
+            text = { Text("Both accounts go back to their balances without it.", color = c.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    Haptics.confirm(view)
+                    viewModel.deleteTransfer { onSaved("Transfer deleted") }
+                }) { Text("Delete", color = c.negative) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = c.textSecondary) } },
+        )
+    } else if (confirmDelete) {
         val linked by produceState<RecurringItem?>(null) { value = viewModel.linkedSubscription() }
         var stopRepeating by remember { mutableStateOf(true) }
         GlassAlertDialog(

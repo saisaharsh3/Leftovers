@@ -307,6 +307,8 @@ fun StatsScreen(
     onOpenRecap: (YearMonth) -> Unit,
     onOpenYear: (Int) -> Unit = {},
     onOpenTransaction: (Long) -> Unit,
+    /** A transfer, opened on the Transfer page to change or delete it. */
+    onEditTransfer: (Long) -> Unit = {},
     /** Opens the assistant with this question; the row only shows when an AI is connected. */
     onAskAi: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -322,7 +324,7 @@ fun StatsScreen(
     val aiConnected = aiConfig != null
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
     var showStatement by rememberSaveable { mutableStateOf(false) }
     if (showStatement) {
         StatementSheet(

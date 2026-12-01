@@ -118,7 +118,7 @@ private object Routes {
     const val PLAN = "plan"
     const val DEBTS = "debts"
     const val DELETED = "deleted"
-    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}"
+    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}"
     const val EDIT = "edit/{id}"
     const val BUDGET = "budget"
     const val BUDGET_PLAN = "budget/plan"
@@ -140,8 +140,11 @@ private object Routes {
     fun assistant(ask: String = "") = "assistant?ask=" + android.net.Uri.encode(ask)
 
     /** [transfer]: opens on the Transfer page, from (or to) that account; 0 for no account in particular. */
-    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L) =
-        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer"
+    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L) =
+        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer"
+
+    /** A saved transfer, opened on the Transfer page to change or delete it. */
+    fun editTransfer(id: Long) = add(editTransfer = id)
     fun edit(id: Long) = "edit/$id"
     fun goal(id: Long) = "goals/$id"
     fun recap(month: String) = "recap/$month"
@@ -350,6 +353,7 @@ fun LeftoversNavHost(
                             onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                             onOpenNotices = { nav.navigate(Routes.NOTICES) },
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
+                            onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onReviewSms = { s -> nav.navigate(Routes.add(s.epochDay, s.amountMinor, s.merchant, s.id)) },
                             onOpenDetected = { nav.navigate(Routes.DETECTED) },
                             onOpenRecap = { nav.navigate(Routes.recap(it.toString())) },
@@ -367,6 +371,7 @@ fun LeftoversNavHost(
                     screen(Routes.ACTIVITY) {
                         HistoryScreen(
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
+                            onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onAddForDay = { nav.navigate(Routes.add(day = it.toEpochDay())) },
                             onOpenSubscriptions = { income -> nav.navigate(Routes.subscriptions(income)) },
                             requestedFilter = activityRequest,
@@ -379,6 +384,7 @@ fun LeftoversNavHost(
                             onOpenRecap = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenYear = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
+                            onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onAskAi = { nav.navigate(Routes.assistant(it)) },
                         )
                     }
@@ -409,6 +415,7 @@ fun LeftoversNavHost(
                             navArgument("text") { type = NavType.StringType; defaultValue = "" },
                             navArgument("income") { type = NavType.BoolType; defaultValue = false },
                             navArgument("transfer") { type = NavType.LongType; defaultValue = -1L },
+                            navArgument("editTransfer") { type = NavType.LongType; defaultValue = -1L },
                         ),
                     ) {
                         EditorScreen(
