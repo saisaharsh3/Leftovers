@@ -428,6 +428,14 @@ class EditorViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private fun ordinal(day: Int): String = day.toString() + when {
+        day in 11..13 -> "th"
+        day % 10 == 1 -> "st"
+        day % 10 == 2 -> "nd"
+        day % 10 == 3 -> "rd"
+        else -> "th"
+    }
+
     /** The amount set in one go ("Pay off" on a transfer): replaces what's typed, and any sum. */
     fun setAmount(minor: Long) {
         sumPrefix = ""
@@ -668,6 +676,20 @@ class EditorViewModel(
     /** Where a transfer goes; [accountId] is where it comes from. */
     var transferTo by mutableStateOf<Long?>(null)
 
+    /** The transfer happens again every month on its day, like savings on payday. */
+    var repeatTransfer by mutableStateOf(false)
+    /** What arrives in a To account that has its own currency ("119.50"), as the bank did it; empty = today's rate. */
+    var arrivesText by mutableStateOf("")
+    val rates: StateFlow<Map<String, String>> = settings.settings.map { it.foreignRates }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** [appMinor] in [code] at the rate set for it ("1 USD = 84"), or null without one. */
+    fun inCurrency(appMinor: Long, code: String): Long? {
+        // The rate set for [code], or the one last used for it on this screen.
+        val r = (rates.value[code] ?: rateText.takeIf { foreignCurrency == code })?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: return null
+        return java.math.BigDecimal.valueOf(appMinor).divide(r, 0, java.math.RoundingMode.HALF_UP).toLong()
+    }
+
     /** A transfer needs two different accounts and an amount. */
     val transferReady: Boolean get() = accountId != null && transferTo != null && accountId != transferTo && totalMinor > 0
 
@@ -677,10 +699,42 @@ class EditorViewModel(
         // Transfers are kept in the app's currency: typed in another one, it's the converted amount (≈ shown).
         val amount = totalMinor
         if (from == to || amount <= 0) return false
+        // An account in its own currency keeps what really left or reached it, so its balance doesn't drift with
+        // the rate later: typed in the From account's currency, that's the typed amount; for the To account, what
+        // the user says arrived, or the amount at today's rate.
+        val fromCode = accounts.value.firstOrNull { it.id == from }?.currency
+        val toCode = accounts.value.firstOrNull { it.id == to }?.currency
+        val fromNative = if (fromCode != null && foreignCurrency == fromCode) amountMinor else null
+        val toNative = when {
+            toCode == null -> null
+            foreignCurrency == toCode -> amountMinor
+            else -> AmountInput.toMinor(arrivesText)?.takeIf { it > 0 } ?: inCurrency(amount, toCode)
+        }
+        val day = date
+        val repeat = repeatTransfer
+        val text = note.trim()
         viewModelScope.launch {
-            accountRepository.saveTransfer(com.leftovers.app.data.Transfer(fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = date.toEpochDay(), note = note.trim()))
             val names = accounts.value.associate { it.id to it.name }
-            onDone("${describe(amount)} moved from ${names[from].orEmpty()} to ${names[to].orEmpty()}")
+            val moved = "${describe(amount)} from ${names[from].orEmpty()} to ${names[to].orEmpty()}"
+            if (repeat) {
+                // Every month on its day from this one: this month's goes now if its day has come.
+                accountRepository.saveRepeating(
+                    com.leftovers.app.data.RepeatingTransfer(
+                        fromAccountId = from, toAccountId = to, amountMinor = amount, dayOfMonth = day.dayOfMonth,
+                        startMonth = java.time.YearMonth.from(day).toString(), note = text,
+                    ),
+                )
+                accountRepository.postDueTransfers()
+                onDone("$moved every month on the ${ordinal(day.dayOfMonth)}")
+            } else {
+                accountRepository.saveTransfer(
+                    com.leftovers.app.data.Transfer(
+                        fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = text,
+                        fromNativeMinor = fromNative, toNativeMinor = toNative,
+                    ),
+                )
+                onDone("$moved")
+            }
         }
         return true
     }
@@ -1328,7 +1382,18 @@ fun EditorScreen(
                         // Picking where it goes as where it comes from swaps them round.
                         if (id == viewModel.transferTo) viewModel.swapTransfer() else viewModel.chooseAccount(id)
                     }
-                    RoundButton(Lucide.ArrowRightLeft, "Swap from and to", viewModel::swapTransfer, size = 40.dp, tint = c.textSecondary)
+                    // The same flat glass as the account pills beside it, so the row reads as one piece.
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .pressable(viewModel::swapTransfer, pressedScale = 0.9f)
+                            .clip(CircleShape)
+                            .background(c.glass)
+                            .border(1.dp, c.borderBottom, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Lucide.ArrowRightLeft, contentDescription = "Swap from and to", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                    }
                     AccountPicker(accounts, viewModel.transferTo) { id ->
                         if (id == viewModel.accountId) viewModel.swapTransfer() else viewModel.transferTo = id
                     }
@@ -1337,33 +1402,71 @@ fun EditorScreen(
                 val from = accounts.firstOrNull { it.id == viewModel.accountId }
                 val to = accounts.firstOrNull { it.id == viewModel.transferTo }
                 val moving = viewModel.totalMinor.coerceAtLeast(0)
+                // Kept live while this page is open: the estimates below, and the save, read today's rates.
+                val rates by viewModel.rates.collectAsStateWithLifecycle()
                 if (from != null && to != null) {
+                    // An account in its own currency shows in it ($100.00 → $219.50), with what really leaves or
+                    // arrives there: typed in that currency, what's typed in "Arrives as", or today's rate.
+                    fun nativeChange(a: AccountWithBalance, incoming: Boolean): Long? {
+                        val code = a.currency ?: return null
+                        if (viewModel.foreignCurrency == code) return viewModel.amountMinor
+                        if (incoming) com.leftovers.app.util.AmountInput.toMinor(viewModel.arrivesText)?.takeIf { it > 0 }?.let { return it }
+                        return viewModel.inCurrency(moving, code)
+                    }
                     @Composable
-                    fun line(a: AccountWithBalance, change: Long) = Text(
-                        if (moving > 0) "${a.name}  ${money.format(a.balanceMinor)} → ${money.format(a.balanceMinor + change)}"
-                        else "${a.name}  ${money.format(a.balanceMinor)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (moving > 0 && a.balanceMinor + change < 0) c.negative else c.textSecondary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).privateAmount(),
-                    )
+                    fun line(a: AccountWithBalance, incoming: Boolean) {
+                        val code = a.currency
+                        val m = if (code != null) com.leftovers.app.util.Money(code) else money
+                        val now = if (code != null) a.nativeMinor ?: 0L else a.balanceMinor
+                        val change = (if (code != null) nativeChange(a, incoming) else moving)?.let { if (incoming) it else -it }
+                        val after = change?.let { now + it }
+                        Text(
+                            if (moving > 0 && after != null) "${a.name}  ${m.format(now)} → ${m.format(after)}" else "${a.name}  ${m.format(now)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (moving > 0 && after != null && after < 0) c.negative else c.textSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).privateAmount(),
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
-                    line(from, -moving)
-                    line(to, moving)
+                    line(from, incoming = false)
+                    line(to, incoming = true)
                 }
-                // Quick picks: paying off a card (or an account below zero), and notes from earlier transfers.
+                // Into an account in its own currency: what arrived there, as the bank did it (filled in at today's rate).
+                val toCode = to?.currency
+                if (toCode != null && viewModel.foreignCurrency != toCode && moving > 0) {
+                    val estimate = viewModel.inCurrency(moving, toCode)
+                    Spacer(Modifier.height(10.dp))
+                    MoneyField(
+                        viewModel.arrivesText,
+                        { viewModel.arrivesText = it },
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                        label = "Arrives in ${to.name} as" + (estimate?.let { " (about ${com.leftovers.app.util.Money(toCode).format(it)} today)" } ?: ""),
+                        symbol = com.leftovers.app.util.Money(toCode).symbol,
+                    )
+                }
+                // Quick picks: repeating it every month, paying off a card (or an account below zero), and notes from
+                // earlier transfers.
                 val notes by viewModel.transferNotes.collectAsStateWithLifecycle()
                 val payOff = to?.balanceMinor?.takeIf { it < 0 }?.let { -it }
                 val noteChips = if (viewModel.note.isBlank()) notes else emptyList()
-                if ((payOff != null && viewModel.foreignCurrency == null) || noteChips.isNotEmpty()) {
+                run {
                     Spacer(Modifier.height(10.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        item(key = "repeat") {
+                            Chip(
+                                "Every month",
+                                onClick = { viewModel.repeatTransfer = !viewModel.repeatTransfer },
+                                icon = if (viewModel.repeatTransfer) Lucide.Check else Lucide.Repeat,
+                                selected = viewModel.repeatTransfer,
+                            )
+                        }
                         if (payOff != null && viewModel.foreignCurrency == null) item(key = "payoff") {
                             Chip(
                                 "Pay off ${money.format(payOff)}",

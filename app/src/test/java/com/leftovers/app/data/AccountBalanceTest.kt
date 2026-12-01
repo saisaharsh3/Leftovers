@@ -111,4 +111,65 @@ class AccountBalanceTest {
         assertEquals(50_000_00L, balance(1))
         assertEquals(-700_00L, balance(2))
     }
+
+    // --- Transfers that repeat ---
+
+    @Test fun aRepeatingTransferCatchesUpOnEveryMonthItWasDue() = runBlocking {
+        val r = RepeatingTransfer(fromAccountId = 1, toAccountId = 2, amountMinor = 5_000_00, dayOfMonth = 31, startMonth = "2026-01", note = "Savings")
+        val id = accounts.saveRepeating(r)
+        // On 1 Apr: January, February (the 28th) and March are due; April's 31st (the 30th) isn't yet.
+        assertEquals(3, accounts.postDueTransfers(java.time.LocalDate.of(2026, 4, 1)))
+        assertEquals(50_000_00L - 15_000_00, balance(1))
+        assertEquals(15_000_00L, balance(2))
+        val days = db.transferDao().getAll().map { java.time.LocalDate.ofEpochDay(it.epochDay) }.sorted()
+        assertEquals(listOf(java.time.LocalDate.of(2026, 1, 31), java.time.LocalDate.of(2026, 2, 28), java.time.LocalDate.of(2026, 3, 31)), days)
+        // Run again the same day: nothing new, so nothing is moved twice.
+        assertEquals(0, accounts.postDueTransfers(java.time.LocalDate.of(2026, 4, 1)))
+        assertEquals(15_000_00L, balance(2))
+        assertEquals(java.time.LocalDate.of(2026, 4, 30), db.transferDao().getRepeating().single { it.id == id }.nextDate(java.time.LocalDate.of(2026, 4, 1)))
+    }
+
+    @Test fun aRepeatingTransferMovesMoneyButNotTheTotal() = runBlocking {
+        val before = total()
+        accounts.saveRepeating(RepeatingTransfer(fromAccountId = 1, toAccountId = 3, amountMinor = 2_000_00, dayOfMonth = 5, startMonth = "2026-11"))
+        accounts.postDueTransfers(java.time.LocalDate.of(2026, 12, 10))
+        assertEquals(before, total())
+        assertEquals(-12_345_67L + 4_000_00, balance(3))
+    }
+
+    @Test fun stoppingARepeatingTransferKeepsWhatItAlreadyMoved() = runBlocking {
+        val id = accounts.saveRepeating(RepeatingTransfer(fromAccountId = 1, toAccountId = 2, amountMinor = 1_000_00, dayOfMonth = 1, startMonth = "2026-12"))
+        accounts.postDueTransfers(java.time.LocalDate.of(2026, 12, 1))
+        accounts.deleteRepeating(db.transferDao().getRepeating().single { it.id == id })
+        assertEquals(0, accounts.postDueTransfers(java.time.LocalDate.of(2027, 3, 1)))
+        assertEquals(1_000_00L, balance(2))
+    }
+
+    @Test fun everyThreeMonthsOnlyOnItsCycle() = runBlocking {
+        accounts.saveRepeating(RepeatingTransfer(fromAccountId = 1, toAccountId = 2, amountMinor = 1_000_00, dayOfMonth = 10, startMonth = "2026-01", everyMonths = 3))
+        assertEquals(4, accounts.postDueTransfers(java.time.LocalDate.of(2026, 12, 31))) // Jan, Apr, Jul, Oct
+    }
+
+    // --- Accounts in another currency ---
+
+    @Test fun aTransferIntoADollarAccountCountsWhatTheBankGave() = runBlocking {
+        val usd = AccountRepository(db.accountDao(), db.transferDao(), db.transactionDao(), db.debtDao(), kotlinx.coroutines.flow.flowOf(mapOf("USD" to "84")))
+        db.accountDao().upsert(Account(4, "Dollars", "globe", 0, openingMinor = 0, currency = "USD", openingNative = 100_00))
+        // ₹10,000 left the bank and $119.50 arrived (the bank's rate, not today's 84).
+        usd.saveTransfer(Transfer(fromAccountId = 1, toAccountId = 4, amountMinor = 10_000_00, epochDay = 20_000, toNativeMinor = 119_50))
+        val dollars = usd.accounts.first().first { it.id == 4L }
+        assertEquals(100_00L + 119_50, dollars.nativeMinor)
+        assertEquals(40_000_00L, usd.accounts.first().first { it.id == 1L }.balanceMinor)
+        // An older transfer with no dollar amount is still turned back at today's rate: ₹8,400 is $100.
+        usd.saveTransfer(Transfer(fromAccountId = 1, toAccountId = 4, amountMinor = 8_400_00, epochDay = 20_001))
+        assertEquals(100_00L + 119_50 + 100_00, usd.accounts.first().first { it.id == 4L }.nativeMinor)
+    }
+
+    @Test fun aTransferOutOfADollarAccountTakesWhatLeftIt() = runBlocking {
+        val usd = AccountRepository(db.accountDao(), db.transferDao(), db.transactionDao(), db.debtDao(), kotlinx.coroutines.flow.flowOf(mapOf("USD" to "84")))
+        db.accountDao().upsert(Account(4, "Dollars", "globe", 0, openingMinor = 0, currency = "USD", openingNative = 500_00))
+        usd.saveTransfer(Transfer(fromAccountId = 4, toAccountId = 1, amountMinor = 16_500_00, epochDay = 20_000, fromNativeMinor = 200_00))
+        assertEquals(300_00L, usd.accounts.first().first { it.id == 4L }.nativeMinor)
+        assertEquals(66_500_00L, usd.accounts.first().first { it.id == 1L }.balanceMinor)
+    }
 }

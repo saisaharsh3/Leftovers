@@ -133,7 +133,69 @@ data class Transfer(
     val epochDay: Long,
     val note: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * For an account in its own currency: what left it, or reached it, in that currency, as the bank did it
+     * ($119.50 for ₹10,000), so its balance doesn't drift with later rates. Null for accounts in the app's currency.
+     */
+    val fromNativeMinor: Long? = null,
+    val toNativeMinor: Long? = null,
 )
+
+/**
+ * A transfer that happens again every [everyMonths] months on [dayOfMonth] (the last day in a shorter month), such
+ * as savings put aside on payday. Each time it's due it's logged as an ordinary [Transfer], from [startMonth] on.
+ */
+@Entity(
+    tableName = "repeating_transfers",
+    foreignKeys = [
+        ForeignKey(entity = Account::class, parentColumns = ["id"], childColumns = ["fromAccountId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Account::class, parentColumns = ["id"], childColumns = ["toAccountId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("fromAccountId"), Index("toAccountId")],
+)
+data class RepeatingTransfer(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromAccountId: Long,
+    val toAccountId: Long,
+    val amountMinor: Long,
+    val dayOfMonth: Int,
+    val startMonth: String,
+    val lastPostedMonth: String? = null,
+    val everyMonths: Int = 1,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    fun chargeDate(month: java.time.YearMonth): java.time.LocalDate = month.atDay(dayOfMonth.coerceIn(1, month.lengthOfMonth()))
+
+    fun isDueIn(month: java.time.YearMonth): Boolean {
+        val start = java.time.YearMonth.parse(startMonth)
+        if (month < start) return false
+        val months = (month.year - start.year) * 12 + (month.monthValue - start.monthValue)
+        return months % everyMonths.coerceAtLeast(1) == 0
+    }
+
+    /** Every date it's due from the month after the last one logged up to [today], oldest first. */
+    fun dueDates(today: java.time.LocalDate): List<Pair<java.time.YearMonth, java.time.LocalDate>> {
+        var month = lastPostedMonth?.let { java.time.YearMonth.parse(it).plusMonths(1) } ?: java.time.YearMonth.parse(startMonth)
+        val out = mutableListOf<Pair<java.time.YearMonth, java.time.LocalDate>>()
+        while (month <= java.time.YearMonth.from(today)) {
+            if (isDueIn(month)) chargeDate(month).takeIf { it <= today }?.let { out += month to it }
+            month = month.plusMonths(1)
+        }
+        return out
+    }
+
+    /** The next date it will move money, from [today] on. */
+    fun nextDate(today: java.time.LocalDate = java.time.LocalDate.now()): java.time.LocalDate {
+        val afterLogged = lastPostedMonth?.let { java.time.YearMonth.parse(it).plusMonths(1) }
+        var month = listOfNotNull(java.time.YearMonth.from(today), java.time.YearMonth.parse(startMonth), afterLogged).max()
+        repeat(everyMonths.coerceAtLeast(1) + 1) {
+            if (isDueIn(month)) return chargeDate(month)
+            month = month.plusMonths(1)
+        }
+        return chargeDate(month)
+    }
+}
 
 /** A payment spotted in a bank SMS or an email, waiting for the user to confirm or dismiss it. */
 @Entity(tableName = "sms_suggestions")

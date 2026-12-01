@@ -148,6 +148,13 @@ class AccountsViewModel(
         repository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val transfers: StateFlow<List<Transfer>> =
         repository.transfers.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val repeating: StateFlow<List<com.leftovers.app.data.RepeatingTransfer>> =
+        repository.repeatingTransfers.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Stops it repeating; what it already moved stays. */
+    fun stopRepeating(r: com.leftovers.app.data.RepeatingTransfer) {
+        viewModelScope.launch { repository.deleteRepeating(r) }
+    }
     /** The app's currency and the rates set for others, for accounts in their own currency. */
     val appCurrency: StateFlow<String> =
         settings.settings.map { it.currencyCode }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "INR")
@@ -248,6 +255,17 @@ fun AccountsScreen(
 ) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val transfers by viewModel.transfers.collectAsStateWithLifecycle()
+    val repeating by viewModel.repeating.collectAsStateWithLifecycle()
+    var stopping by remember { mutableStateOf<com.leftovers.app.data.RepeatingTransfer?>(null) }
+    stopping?.let { r ->
+        GlassAlertDialog(
+            onDismissRequest = { stopping = null },
+            title = { Text("Stop this transfer?") },
+            text = { Text("It won't happen again. The transfers it already made stay as they are.", color = LocalAppColors.current.textSecondary) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { viewModel.stopRepeating(r); stopping = null }) { Text("Stop", color = LocalAppColors.current.negative) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { stopping = null }) { Text("Keep", color = LocalAppColors.current.textSecondary) } },
+        )
+    }
     val bank by viewModel.bankBalances.collectAsStateWithLifecycle()
     val defaultId by viewModel.defaultAccountId.collectAsStateWithLifecycle()
     val c = LocalAppColors.current
@@ -335,6 +353,27 @@ fun AccountsScreen(
                                 },
                                 onClick = if (arranging) null else ({ viewingFrom = rowBounds[a.id]; viewing = a.id }),
                             )
+                        }
+                    }
+                }
+            }
+            // Transfers that happen every month (savings on payday), with when each goes next; tap one to stop it.
+            if (repeating.isNotEmpty()) {
+                item { SectionHeader("Repeating transfers", Modifier.appear(2)) }
+                item {
+                    Glass(Modifier.fillMaxWidth().appear(2)) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            repeating.forEachIndexed { i, r ->
+                                if (i > 0) RowDivider(inset = 16.dp)
+                                val from = accounts.find { it.id == r.fromAccountId }?.name ?: "?"
+                                val to = accounts.find { it.id == r.toAccountId }?.name ?: "?"
+                                ListRow(
+                                    title = "$from → $to",
+                                    subtitle = listOf("Every month · next ${r.nextDate().friendlyLabel()}", r.note).filter { it.isNotBlank() }.joinToString(" · "),
+                                    onClick = { stopping = r },
+                                    trailing = { Text(money.format(r.amountMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary) },
+                                )
+                            }
                         }
                     }
                 }

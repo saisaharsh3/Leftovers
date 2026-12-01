@@ -259,5 +259,7 @@ class AppContainer(private val context: Context) {
         planning.postDueRecurring(account)
             .filter { it.type == TxType.EXPENSE }
             .forEach { budgetAlerts.checkAfterExpense(LocalDate.ofEpochDay(it.epochDay), it.categoryId) }
+        // Transfers that repeat, such as savings on payday: they move money, so no budget to check.
+        accounts.postDueTransfers()
     }
 }

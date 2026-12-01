@@ -114,4 +114,24 @@ class MigrationTest {
             assertTrue(it.isNull(1)) // still on the list
         }
     }
+
+    @Test fun version33KeepsTransfersAndAddsRepeatingOnes() {
+        helper.createDatabase(name, 32).apply {
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (1, 'Bank', 'landmark', 0, 0, 0, NULL, NULL, NULL, 0, 0, 0)")
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (2, 'Savings', 'piggy', 0, 0, 0, NULL, NULL, NULL, 0, 0, 1)")
+            execSQL("INSERT INTO transfers (id, fromAccountId, toAccountId, amountMinor, epochDay, note, createdAt) VALUES (1, 1, 2, 500000, 20000, 'Savings', 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 33, true, *ALL_MIGRATIONS)
+        db.query("SELECT amountMinor, fromNativeMinor, toNativeMinor FROM transfers WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(500000L, it.getLong(0))
+            assertTrue(it.isNull(1))
+            assertTrue(it.isNull(2))
+        }
+        db.query("SELECT COUNT(*) FROM repeating_transfers").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+    }
 }
