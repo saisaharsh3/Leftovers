@@ -2071,15 +2071,34 @@ private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?,
             Spacer(Modifier.width(4.dp))
             Icon(Lucide.ChevronDown, contentDescription = "Change account", tint = c.textTertiary, modifier = Modifier.size(14.dp))
         }
+        // A long list (more than six) opens as a sheet with a search, rather than a menu to scroll through.
+        if (open && accounts.size > ACCOUNTS_IN_MENU) {
+            AccountSheet(accounts, current.id, onDismiss = { open = false }) {
+                onSelect(it)
+                open = false
+            }
+        }
         DropdownMenu(
-            expanded = open,
+            expanded = open && accounts.size <= ACCOUNTS_IN_MENU,
             onDismissRequest = { open = false },
             shape = RoundedCornerShape(20.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             accounts.forEach { a ->
                 DropdownMenuItem(
-                    text = { Text(a.name, color = c.textPrimary) },
+                    // Each with its balance, to see where money can come from.
+                    text = {
+                        Column {
+                            Text(a.name, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                a.shownBalance(LocalMoney.current),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (a.shownNegative) c.negative else c.textSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.privateAmount(),
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(18.dp)) },
                     trailingIcon = if (a.id == current.id) {
                         { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
@@ -2581,6 +2600,59 @@ private fun AllCategoriesSheet(categories: List<Category>, selected: Long?, onDi
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 found.forEach { cat ->
                     Chip(cat.name, onClick = { onPick(cat.id) }, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = cat.id == selected)
+                }
+            }
+        }
+    }
+}
+
+/** More accounts than this, and choosing one opens [AccountSheet] instead of a menu. */
+private const val ACCOUNTS_IN_MENU = 6
+
+/** Every account, with its balance and a search, for someone with many of them. */
+@Composable
+private fun AccountSheet(accounts: List<AccountWithBalance>, selected: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = accounts.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Accounts", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            GlassTextField(query, { query = it.take(30) }, placeholder = "Search")
+            if (found.isEmpty()) {
+                Text("No account called that", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+            }
+            Glass(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    found.forEachIndexed { i, a ->
+                        if (i > 0) com.leftovers.app.ui.components.RowDivider(inset = 16.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .pressable({ onPick(a.id) }, pressedScale = 0.985f)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(a.name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(
+                                a.shownBalance(money),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (a.shownNegative) c.negative else c.textSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(start = 8.dp).privateAmount(),
+                            )
+                            if (a.id == selected) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
                 }
             }
         }
