@@ -629,6 +629,7 @@ class EditorViewModel(
     fun leaveOwed() = selectKind(if (type == TxType.INCOME) EntryKind.INCOME else EntryKind.EXPENSE)
 
     val kind: EntryKind get() = when {
+        transfer -> EntryKind.TRANSFER
         owed -> EntryKind.OWED
         type == TxType.INCOME -> EntryKind.INCOME
         else -> EntryKind.EXPENSE
@@ -638,15 +639,40 @@ class EditorViewModel(
      * Money moved between two of the user's own accounts, from the add screen (#52, #83): saved as a transfer,
      * the same as the ⇄ button makes, so it isn't spending or income.
      */
-    fun saveTransfer(from: Long, to: Long, amountMinor: Long, note: String, day: LocalDate, onDone: (String) -> Unit, describe: (Long) -> String) {
+    var transfer by mutableStateOf(false)
+        private set
+    /** Where a transfer goes; [accountId] is where it comes from. */
+    var transferTo by mutableStateOf<Long?>(null)
+
+    /** A transfer needs two different accounts and an amount. */
+    val transferReady: Boolean get() = accountId != null && transferTo != null && accountId != transferTo && amountMinor > 0
+
+    private fun saveTransfer(onDone: (String) -> Unit, describe: (Long) -> String): Boolean {
+        val from = accountId ?: return false
+        val to = transferTo ?: return false
+        val amount = amountMinor
+        if (from == to || amount <= 0) return false
         viewModelScope.launch {
-            accountRepository.saveTransfer(com.leftovers.app.data.Transfer(fromAccountId = from, toAccountId = to, amountMinor = amountMinor, epochDay = day.toEpochDay(), note = note))
+            accountRepository.saveTransfer(com.leftovers.app.data.Transfer(fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = date.toEpochDay(), note = note.trim()))
             val names = accounts.value.associate { it.id to it.name }
-            onDone("${describe(amountMinor)} moved from ${names[from].orEmpty()} to ${names[to].orEmpty()}")
+            onDone("${describe(amount)} moved from ${names[from].orEmpty()} to ${names[to].orEmpty()}")
         }
+        return true
     }
 
     fun selectKind(next: EntryKind) {
+        transfer = next == EntryKind.TRANSFER
+        if (transfer) {
+            // Money between your own accounts: not spending or income, so nothing repeats, splits or is owed.
+            owed = false
+            repeatMonthly = false
+            splits.clear()
+            clearPeople()
+            val ids = accounts.value.map { it.id }
+            if (accountId !in ids) accountId = ids.firstOrNull()
+            if (transferTo == null || transferTo == accountId || transferTo !in ids) transferTo = ids.firstOrNull { it != accountId }
+            return
+        }
         owed = next == EntryKind.OWED
         if (owed) {
             // Lending isn't spending, so nothing repeats or splits.
@@ -806,6 +832,7 @@ class EditorViewModel(
     }
 
     fun save(onDone: (String) -> Unit, describe: (Long) -> String): Boolean {
+        if (transfer) return saveTransfer(onDone, describe)
         if (owed) return saveOwed(onDone, describe)
         if (scheduled) return saveScheduled(onDone, describe)
         if (amountMinor <= 0 || totalMinor <= 0) return false
@@ -944,7 +971,7 @@ private val stripDay = DateTimeFormatter.ofPattern("EEE")
 enum class OwedSplit(val label: String) { EACH("Each"), SPLIT("Split"), BY_AMOUNT("By amount") }
 
 /** What the add screen is logging. Swiping across the amount moves between expense and income; the lent or borrowed button sets owed. */
-enum class EntryKind(val label: String) { EXPENSE("Spending"), INCOME("Income"), OWED("Lent or borrowed") }
+enum class EntryKind(val label: String) { EXPENSE("Spending"), INCOME("Income"), TRANSFER("Transfer"), OWED("Lent or borrowed") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -965,25 +992,6 @@ fun EditorScreen(
     var showCalendar by rememberSaveable { mutableStateOf(false) }
     var showNote by rememberSaveable { mutableStateOf(false) }
     var showSplit by rememberSaveable { mutableStateOf(false) }
-    // The transfer sheet, with what's typed here: the amount, the account it comes from, and the day.
-    var transferring by rememberSaveable { mutableStateOf(false) }
-    if (transferring && accounts.size >= 2) {
-        val from = viewModel.accountId?.takeIf { id -> accounts.any { it.id == id } } ?: accounts[0].id
-        TransferSheet(
-            accounts,
-            onDismiss = { transferring = false },
-            prefill = com.leftovers.app.data.Transfer(
-                fromAccountId = from,
-                toAccountId = accounts.first { it.id != from }.id,
-                amountMinor = viewModel.amountMinor.coerceAtLeast(0),
-                epochDay = viewModel.date.toEpochDay(),
-                note = viewModel.note.trim(),
-            ),
-        ) { f, t, amount, note, day ->
-            transferring = false
-            viewModel.saveTransfer(f, t, amount, note, day, onSaved, money::format)
-        }
-    }
     var showForeign by rememberSaveable { mutableStateOf(false) }
     var showOwedAmounts by rememberSaveable { mutableStateOf(false) }
     // Back leaves lent or borrowed before it closes the screen.
@@ -995,7 +1003,8 @@ fun EditorScreen(
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
     // Swiping across the amount moves between Expense and Income; the new one slides in from its side.
-    val kinds = listOf(EntryKind.EXPENSE, EntryKind.INCOME)
+    // Transfer, its own page (#52, #83): for a new entry, with two accounts to move money between.
+    val kinds = listOf(EntryKind.EXPENSE, EntryKind.INCOME) + (if (!viewModel.isEditing && accounts.size >= 2) listOf(EntryKind.TRANSFER) else emptyList())
     val density = LocalDensity.current
     val swipeIn = with(density) { 56.dp.toPx() }
     val swipeAt = with(density) { 44.dp.toPx() }
@@ -1092,9 +1101,21 @@ fun EditorScreen(
         ) {
             // In lent or borrowed, this goes back to the expense or income it came from.
             if (viewModel.owed) RoundButton(Lucide.ChevronLeft, "Back", viewModel::leaveOwed) else RoundButton(Lucide.X, "Close", onClose)
-            Spacer(Modifier.weight(1f))
+            Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
             if (viewModel.owed) {
                 Text("Lent or borrowed", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+            } else if (kinds.size > 2) {
+                // Three take all the room between the buttons, so a small phone isn't squeezed; a big one keeps
+                // them a sensible width, in the middle.
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    SegmentedToggle(
+                        options = kinds,
+                        selected = viewModel.kind,
+                        label = { it.label },
+                        onSelect = viewModel::selectKind,
+                        modifier = Modifier.widthIn(max = 330.dp).fillMaxWidth(),
+                    )
+                }
             } else {
                 SegmentedToggle(
                     options = kinds,
@@ -1104,11 +1125,11 @@ fun EditorScreen(
                     modifier = Modifier.width(210.dp),
                 )
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
             if (viewModel.isEditing) {
                 RoundButton(Lucide.Trash2, "Delete", { confirmDelete = true }, tint = c.negative)
             } else {
-                Spacer(Modifier.size(44.dp))
+                if (kinds.size <= 2) Spacer(Modifier.size(44.dp))
             }
         }
 
@@ -1233,7 +1254,7 @@ fun EditorScreen(
             // Someone paying you back, typed as income (or you paying them, as spending): one tap records it in
             // Money owed instead, so it isn't counted twice. Only for a new entry, by the note's name or the amount.
             val owedNow by viewModel.openOwed.collectAsStateWithLifecycle()
-            val payback = if (viewModel.isEditing || viewModel.owed || viewModel.amountMinor <= 0) null
+            val payback = if (viewModel.isEditing || viewModel.owed || viewModel.transfer || viewModel.amountMinor <= 0) null
             else remember(owedNow, viewModel.note, viewModel.amountMinor, viewModel.type) {
                 com.leftovers.app.util.Payback.find(com.leftovers.app.data.noteText(viewModel.note), viewModel.amountMinor, viewModel.type == TxType.INCOME, owedNow)
             }
@@ -1258,7 +1279,7 @@ fun EditorScreen(
             // An envelope budget by #tag: one tap counts this entry in it, instead of typing the tag (#57).
             val envelope by viewModel.envelope.collectAsStateWithLifecycle()
             val envelopeTag = envelope?.envelopeTag
-            if (envelopeTag != null && envelope?.envelopeCovers(viewModel.date) == true && viewModel.type == TxType.EXPENSE && !viewModel.owed) {
+            if (envelopeTag != null && envelope?.envelopeCovers(viewModel.date) == true && viewModel.type == TxType.EXPENSE && !viewModel.owed && !viewModel.transfer) {
                 val on = viewModel.inEnvelope(envelopeTag)
                 Spacer(Modifier.height(10.dp))
                 Chip(
@@ -1270,6 +1291,33 @@ fun EditorScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
+            if (viewModel.transfer) {
+                // A transfer: the account it comes from and the one it goes to, in place of the buttons.
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("From", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                    AccountPicker(accounts, viewModel.accountId) { id ->
+                        // Picking where it goes as where it comes from swaps them round.
+                        if (id == viewModel.transferTo) viewModel.transferTo = viewModel.accountId
+                        viewModel.chooseAccount(id)
+                    }
+                    Icon(Lucide.ChevronRight, contentDescription = "to", tint = c.textTertiary, modifier = Modifier.size(18.dp))
+                    AccountPicker(accounts, viewModel.transferTo) { id ->
+                        if (id == viewModel.accountId) viewModel.accountId?.let { from -> viewModel.chooseAccount(viewModel.transferTo ?: from) }
+                        viewModel.transferTo = id
+                    }
+                }
+                Text(
+                    "Moving your own money isn't spending or income.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textTertiary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 24.dp, end = 24.dp),
+                )
+            } else
             // Top-aligned outside lent or borrowed, so the account chip lines up with the buttons, their names below.
             // Slides sideways on a narrow phone, where the account and every button don't fit across.
             Row(
@@ -1327,10 +1375,6 @@ fun EditorScreen(
                         )
                     }
                     NamedRound(Lucide.HandCoins, "Lent", "Lent or borrowed", { viewModel.selectKind(EntryKind.OWED) }, tint = c.textSecondary)
-                    // Moving money between your own accounts, without leaving the add screen (#52, #83).
-                    if (!viewModel.isEditing && accounts.size >= 2) {
-                        NamedRound(Lucide.ArrowRightLeft, "Transfer", "Transfer between accounts", { transferring = true }, tint = c.textSecondary)
-                    }
                 }
                 }
                 val path = viewModel.receiptPath
@@ -1357,7 +1401,7 @@ fun EditorScreen(
                 )
             }
             val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
-            if (aiConfig != null && viewModel.receiptPath != null && !viewModel.owed) {
+            if (aiConfig != null && viewModel.receiptPath != null && !viewModel.owed && !viewModel.transfer) {
                 val message = viewModel.receiptMessage
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1439,7 +1483,9 @@ fun EditorScreen(
         )
         Spacer(Modifier.height(12.dp))
 
-        if (viewModel.owed) {
+        if (viewModel.transfer) {
+            // No category: a transfer isn't spending or income.
+        } else if (viewModel.owed) {
             AnimatedVisibility(viewModel.needPerson, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Text(
                     if (viewModel.lent) "Add who you lent it to" else "Add who you borrowed it from",

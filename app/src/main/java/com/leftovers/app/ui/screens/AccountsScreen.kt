@@ -757,12 +757,10 @@ internal fun TransferSheet(
     onDismiss: () -> Unit,
     /** A transfer being changed; null for a new one. */
     initial: Transfer? = null,
-    /** A new one's starting values, from the add screen: the amount, account and day already chosen there. */
-    prefill: Transfer? = null,
     onSave: (Long, Long, Long, String, LocalDate) -> Unit,
 ) {
     val c = LocalAppColors.current
-    val start = initial ?: prefill
+    val start = initial
     var from by rememberSaveable { mutableStateOf(start?.fromAccountId ?: accounts[0].id) }
     // The day it happened: today unless it's being caught up on later (#54).
     var day by rememberSaveable { mutableStateOf(start?.epochDay ?: LocalDate.now().toEpochDay()) }

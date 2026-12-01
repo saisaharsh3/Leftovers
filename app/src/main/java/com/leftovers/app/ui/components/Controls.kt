@@ -317,7 +317,7 @@ fun <T> SegmentedToggle(
                         .pressable({ if (option != selected) Haptics.select(view); onSelect(option) }, pressedScale = 0.94f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label(option), style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
+                    Text(label(option), style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1, softWrap = false, autoSize = fitTo(MaterialTheme.typography.labelLarge))
                 }
             }
         }
