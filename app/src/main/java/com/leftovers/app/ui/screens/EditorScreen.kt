@@ -449,6 +449,23 @@ class EditorViewModel(
         amountText = if (minor > 0) AmountInput.fromMinor(minor) else ""
     }
 
+    /** What was typed before Pay off or All of it filled the amount in, to put back when it's turned off. */
+    private var beforeQuick: Pair<String, String>? = null
+
+    /** Pay off or All of it: on, it fills in [minor], keeping what was typed; off again, that comes back. */
+    fun toggleQuickAmount(minor: Long, on: Boolean) {
+        if (on) {
+            val (text, prefix) = beforeQuick ?: ("" to "")
+            amountText = text
+            sumPrefix = prefix
+            beforeQuick = null
+        } else {
+            // Switching from one to the other keeps what was typed before the first.
+            if (beforeQuick == null) beforeQuick = amountText to sumPrefix
+            setAmount(minor)
+        }
+    }
+
     /**
      * Opens on the Transfer page from an account's Transfer button. Most money moves out of an account; a card or
      * account below zero is usually being paid off, so it's where the money goes instead. 0: no account in particular.
@@ -607,6 +624,8 @@ class EditorViewModel(
     }
 
     fun onKey(key: KeypadKey) {
+        // Typing takes over from Pay off or All of it: turning one off later doesn't bring back an older amount.
+        beforeQuick = null
         // Erasing past the start of a number goes back into the sum: the operator goes, the number before comes back.
         if (key == KeypadKey.Erase && amountText.isEmpty() && sumPrefix.isNotEmpty()) {
             val before = sumPrefix.dropLast(1)
@@ -1500,14 +1519,14 @@ fun EditorScreen(
                         val on = viewModel.totalMinor == payOff
                         NamedRound(
                             // Tapped again, it's off: the amount clears.
-                            Lucide.CreditCard, "Pay off", if (on) "Clear amount" else "Pay off ${money.format(payOff)}", { viewModel.setAmount(if (on) 0 else payOff) },
+                            Lucide.CreditCard, "Pay off", if (on) "Clear amount" else "Pay off ${money.format(payOff)}", { viewModel.toggleQuickAmount(payOff, on) },
                             tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
                         )
                     }
                     if (all != null) {
                         val on = viewModel.totalMinor == all
                         NamedRound(
-                            Lucide.Wallet, "All of it", if (on) "Clear amount" else "Move all ${money.format(all)}", { viewModel.setAmount(if (on) 0 else all) },
+                            Lucide.Wallet, "All of it", if (on) "Clear amount" else "Move all ${money.format(all)}", { viewModel.toggleQuickAmount(all, on) },
                             tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
                         )
                     }
