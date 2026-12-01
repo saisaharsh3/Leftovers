@@ -105,6 +105,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
+import com.leftovers.app.ui.components.privateAmount
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -417,6 +418,29 @@ class EditorViewModel(
         accountRepository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val history: StateFlow<List<TransactionItem>> =
         repository.allTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Notes from recent transfers ("Card bill", "ATM"), most used first, to pick again with a tap. */
+    val transferNotes: StateFlow<List<String>> = accountRepository.transfers
+        .map { list ->
+            list.sortedByDescending { it.epochDay }.take(50).map { it.note.trim() }.filter { it.isNotEmpty() }
+                .groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }
+                .mapNotNull { e -> list.firstOrNull { it.note.trim().lowercase() == e.key }?.note?.trim() }.take(4)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The amount set in one go ("Pay off" on a transfer): replaces what's typed, and any sum. */
+    fun setAmount(minor: Long) {
+        sumPrefix = ""
+        amountText = AmountInput.fromMinor(minor)
+    }
+
+    /** From and To change places. */
+    fun swapTransfer() {
+        val from = accountId ?: return
+        val to = transferTo ?: return
+        chooseAccount(to)
+        transferTo = from
+    }
     /** Names from Money owed, most recent first, to pick from when splitting. */
     val knownPeople: StateFlow<List<String>> = planning.debts
         .map { debts -> debts.sortedByDescending { it.createdAt }.map { it.person.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() } }
@@ -645,12 +669,13 @@ class EditorViewModel(
     var transferTo by mutableStateOf<Long?>(null)
 
     /** A transfer needs two different accounts and an amount. */
-    val transferReady: Boolean get() = accountId != null && transferTo != null && accountId != transferTo && amountMinor > 0
+    val transferReady: Boolean get() = accountId != null && transferTo != null && accountId != transferTo && totalMinor > 0
 
     private fun saveTransfer(onDone: (String) -> Unit, describe: (Long) -> String): Boolean {
         val from = accountId ?: return false
         val to = transferTo ?: return false
-        val amount = amountMinor
+        // Transfers are kept in the app's currency: typed in another one, it's the converted amount (≈ shown).
+        val amount = totalMinor
         if (from == to || amount <= 0) return false
         viewModelScope.launch {
             accountRepository.saveTransfer(com.leftovers.app.data.Transfer(fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = date.toEpochDay(), note = note.trim()))
@@ -1292,31 +1317,64 @@ fun EditorScreen(
             }
             Spacer(Modifier.height(10.dp))
             if (viewModel.transfer) {
-                // A transfer: the account it comes from and the one it goes to, in place of the buttons.
+                // A transfer: the account it comes from and the one it goes to, in place of the buttons, with a
+                // swap between them (as in most money apps).
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("From", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                     AccountPicker(accounts, viewModel.accountId) { id ->
                         // Picking where it goes as where it comes from swaps them round.
-                        if (id == viewModel.transferTo) viewModel.transferTo = viewModel.accountId
-                        viewModel.chooseAccount(id)
+                        if (id == viewModel.transferTo) viewModel.swapTransfer() else viewModel.chooseAccount(id)
                     }
-                    Icon(Lucide.ChevronRight, contentDescription = "to", tint = c.textTertiary, modifier = Modifier.size(18.dp))
+                    RoundButton(Lucide.ArrowRightLeft, "Swap from and to", viewModel::swapTransfer, size = 40.dp, tint = c.textSecondary)
                     AccountPicker(accounts, viewModel.transferTo) { id ->
-                        if (id == viewModel.accountId) viewModel.accountId?.let { from -> viewModel.chooseAccount(viewModel.transferTo ?: from) }
-                        viewModel.transferTo = id
+                        if (id == viewModel.accountId) viewModel.swapTransfer() else viewModel.transferTo = id
                     }
                 }
-                Text(
-                    "Moving your own money isn't spending or income.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textTertiary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 24.dp, end = 24.dp),
-                )
+                // Each account now, and after this: what you'd see on its card once it's moved.
+                val from = accounts.firstOrNull { it.id == viewModel.accountId }
+                val to = accounts.firstOrNull { it.id == viewModel.transferTo }
+                val moving = viewModel.totalMinor.coerceAtLeast(0)
+                if (from != null && to != null) {
+                    @Composable
+                    fun line(a: AccountWithBalance, change: Long) = Text(
+                        if (moving > 0) "${a.name}  ${money.format(a.balanceMinor)} → ${money.format(a.balanceMinor + change)}"
+                        else "${a.name}  ${money.format(a.balanceMinor)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (moving > 0 && a.balanceMinor + change < 0) c.negative else c.textSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).privateAmount(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    line(from, -moving)
+                    line(to, moving)
+                }
+                // Quick picks: paying off a card (or an account below zero), and notes from earlier transfers.
+                val notes by viewModel.transferNotes.collectAsStateWithLifecycle()
+                val payOff = to?.balanceMinor?.takeIf { it < 0 }?.let { -it }
+                val noteChips = if (viewModel.note.isBlank()) notes else emptyList()
+                if ((payOff != null && viewModel.foreignCurrency == null) || noteChips.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (payOff != null && viewModel.foreignCurrency == null) item(key = "payoff") {
+                            Chip(
+                                "Pay off ${money.format(payOff)}",
+                                onClick = { viewModel.setAmount(payOff) },
+                                icon = Lucide.CreditCard,
+                                selected = viewModel.totalMinor == payOff,
+                            )
+                        }
+                        items(noteChips, key = { "note:$it" }) { n -> Chip(n, onClick = { viewModel.note = n }) }
+                    }
+                }
             } else
             // Top-aligned outside lent or borrowed, so the account chip lines up with the buttons, their names below.
             // Slides sideways on a narrow phone, where the account and every button don't fit across.
