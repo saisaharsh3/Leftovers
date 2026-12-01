@@ -14,30 +14,33 @@ object WhatsNew {
      * The version the Highlights page is about. It opens by itself once for it; a smaller update after it (1.10.1)
      * doesn't open it again, and a new page means changing this along with the page.
      */
-    const val HIGHLIGHTS = "1.10"
+    const val HIGHLIGHTS = "1.11"
 
     /** The big changes, each a section of Highlights: its kicker, title and line. */
     data class Headline(val kicker: String, val title: String, val text: String)
 
     val headlines = listOf(
-        Headline("Money owed, settled by itself", "A friend paying you back isn't income.", "The bank text is recognised as theirs, however the bank writes the name, and one tap settles it in Money owed instead of counting it as money in."),
-        Headline("Getting paid", "Pay me back, in one tap.", "Add your UPI ID, or for friends where UPI isn't used, a payment link or bank details. Reminders carry them, and Pay with UPI opens their UPI app with the amount filled in. Never a PIN."),
-        Headline("Group splits", "One message for the whole group.", "Share a split bill with the group chat: everyone's share in one message, and a link where each taps their own name to pay you or add it to their Leftovers."),
-        Headline("Subscriptions", "Logged when you really pay.", "A subscription can wait for its bank text: it's logged that day, for that amount. A salary a few days late, or the gym paid at the end of the month, moves the entry instead of adding a second. No message? It waits under Due."),
-        Headline("Balances from SMS", "The balance your bank sees.", "When a bank text gives your balance, the account shows it next to its own, with Match when they differ. Small payments up to an amount you choose can be added for you."),
-        Headline("Budgets", "A fresh start after a big day.", "Over today? Show the new daily limit for the days left. The budget's own spending sits on its screen, and budgets of any length are set with a tap."),
-        Headline("The assistant", "Chats that remember.", "Chats are kept on the phone to come back to, switching AI keeps the whole conversation, and you can attach a statement, a CSV or a PDF to ask about. The phone's own AI answers better too."),
-        Headline("Settings", "Arranged like your phone's.", "Search any setting by name or a word for it, or open a category to see just its own."),
-        Headline("Looks", "Any picture, under liquid glass.", "Your own photo or a wallpaper behind the app, liquid or frosted glass, an accent colour, your own icons, and categories you can hide."),
+        Headline("Transfers", "Moving money, its own page.", "Spending, Income or Transfer on the add screen. Swap the accounts, see both balances before and after, pay off a card in one tap, or do a recent one again."),
+        Headline("Repeating transfers", "Savings on payday, by themselves.", "Turn on Repeat and a transfer happens every month on its day, catching up if the app wasn't opened. Into a dollar or euro account, say what the bank really gave."),
+        Headline("Insights", "Your money, at a glance.", "Your balance over time, money in and out by month, any period, account or category, and a financial health score with one thing that would lift it."),
+        Headline("Shopping list", "From list to spending.", "What to buy, how much and where, last time's prices, a limit for the shop, and the basket added to your spending in one go."),
+        Headline("Bank messages", "Paste it, or share it in.", "Share a bank message into Leftovers, or long-press the amount to paste one, and the entry fills itself in. Detected payments: add all the plain ones at once."),
+        Headline("Safe to spend", "Never more than you have.", "It's capped at what's really in your accounts, a bill paid today doesn't eat today's allowance, and a bill paid early isn't counted again on its day."),
+        Headline("Privacy", "Hide the big numbers.", "The eye on Home blurs your balances and the month's totals, for screenshots or when someone's looking, and it stays hidden until you show them."),
+        Headline("The assistant", "Charts and reports.", "It draws charts from your entries and makes PDF, Excel and Word files, in a side panel of chats like other AI apps."),
+        Headline("Your size", "Large, Standard or Small.", "Make the whole app bigger or smaller, like your phone's display size, and show amounts with their cents if you like."),
     )
 
     /** The smaller changes, listed after the big ones. */
     val items = listOf(
-        Note("receipt", "Details on an entry", "The note is its name; details hold the rest, shown when it's opened. Imports read a statement's purpose line into them."),
-        Note("link", "Shorter links", "Links for money owed are about half as long, and say what each share is part of."),
-        Note("bot", "The assistant, smoother", "Messages glide in, Try again after a failure, and hold a reply to copy it."),
-        Note("search", "Help & features first", "At the top of Settings, where it's easy to find."),
-        Note("palette", "Fits larger text", "Buttons stay on one line with bigger text and display sizes."),
+        Note("coins", "Sums on the keypad", "Add up a bill as you type it: + − × ÷, with the total shown."),
+        Note("search", "Search that understands", "Search Activity for \"food >500 last month\"."),
+        Note("share", "Share entries", "Send one, or a whole list, to a friend's Leftovers."),
+        Note("calendar", "No-spend days", "Marked on the calendar, to keep the streak going."),
+        Note("smartphone", "App icon shortcuts", "Hold the icon for Add spending, Add income or the shopping list."),
+        Note("globe", "More countries", "Bank messages in more currencies and languages."),
+        Note("wallet", "Many accounts", "With more than six, choosing one opens a list with a search."),
+        Note("palette", "Nothing cut off", "Long amounts and labels shrink to fit on smaller phones."),
     )
 
     /** The changes in a line each, for the AI assistant. */

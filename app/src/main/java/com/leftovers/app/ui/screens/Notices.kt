@@ -152,6 +152,12 @@ internal fun whatsNewIcon(name: String) = when (name) {
     "link" -> Lucide.Link
     "zap" -> Lucide.Zap
     "landmark" -> Lucide.Landmark
+    "coins" -> Lucide.Coins
+    "share" -> Lucide.Share2
+    "calendar" -> Lucide.Calendar
+    "smartphone" -> Lucide.Smartphone
+    "globe" -> Lucide.Globe
+    "wallet" -> Lucide.Wallet
     else -> Lucide.Sparkles
 }
 

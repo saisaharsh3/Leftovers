@@ -5,6 +5,35 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc1
+
+A pre-release before 1.11.0: transfers made easy, Insights, a shopping list and a lot more. It installs over 1.10.1 and keeps your data.
+
+**The big ones**
+
+- **Transfers have their own page** (#52, #83): Spending | Income | Transfer on the add screen, with swap, both balances before and after, Pay off, All of it, and recent transfers to do again. Every Transfer button opens it, and saved transfers are changed and deleted there too
+- **Repeating transfers:** every month on their day, caught up on missed months, stopped from Accounts
+- **Transfers between currencies** keep what the bank really gave, so a dollar account's balance doesn't drift with the rate
+- **Insights redesigned:** balance over time (#72), money in and out, any period, account or category, and a financial health score (#73)
+- **A shopping list** with prices, aisles and a spend limit, added to your spending in one go
+- **Add from a bank message:** share one into Leftovers or paste it on the add screen (#76)
+- **Safe to spend is never more than your accounts hold** (#87), today's bills don't come out of today (#74), and a bill can be paid early (#85)
+- **Privacy mode** hides the big totals, and stays hidden after the app closes (#73)
+- **Display size:** Large, Standard or Small, and exact amounts with cents (#88)
+
+**Everything new since 1.10.1**
+
+- Keypad sums (+ − × ÷ =) on the add screen (#79), and long-press the amount to paste a number or a bank message
+- Search Activity with filters like "food >500 last month"
+- Detected payments: the newest five on Home, See all for every one, and Add all with one Undo
+- Share entries with a friend's Leftovers; app icon shortcuts; no-spend days on the calendar
+- The assistant draws charts, makes PDF, CSV, Excel and Word files, keeps chats in a side panel and can read the financial health score
+- Bank messages in more countries, currencies and languages
+- Before asking for SMS access, a note says what's read and kept; a privacy policy (PRIVACY.md)
+- The widget shows the new daily limit when that's on
+- Choosing an account shows balances, with a search when there are many
+- Fixed: carry-over with a payday start, changing a budget no longer changes what past months carried, long amounts no longer cut off, and a bill paid early several times shows the right next charge
+
 ## 1.10.1
 
 Plan ahead, split fairly. It installs over 1.10.0 and keeps your data.

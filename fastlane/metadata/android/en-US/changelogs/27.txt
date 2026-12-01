@@ -1,8 +1,8 @@
 Know what's safe to spend today. No account, no ads: your money stays on your phone.
 
 New in this version:
-• Insights: your balance over time, money in and out, any period or category
-• A shopping list with prices and aisles that adds to your spending
-• Share entries with friends, or add one from a bank message
-• Bills paid today no longer eat into today's allowance
-• The assistant draws charts and makes Excel and Word reports
+• Transfers get their own page, can repeat every month, and work between currencies
+• Insights: balance over time, money in and out, and a financial health score
+• A shopping list that adds to your spending
+• Add an entry from a bank message, and sums on the keypad
+• Hide the big numbers, and choose Large, Standard or Small
