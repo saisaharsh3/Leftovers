@@ -114,14 +114,14 @@ fun HighlightsScreen(onClose: () -> Unit) {
             LazyColumn(Modifier.fillMaxSize(), state = list) {
                 item { Opening(list) }
                 item { Statement(list, 1, h[0].title, h[0].text, dark = true) { Shot(R.drawable.hl_shot_transfer, Modifier.width(250.dp)) } }
-                item { PhotoStatement(list, 2, R.drawable.hl_photo_mountain, h[1].title, h[1].text) { RepeatPills() } }
+                item { PhotoStatement(list, 2, R.drawable.hl_photo_moon, h[1].title, h[1].text) { RepeatPills() } }
                 item { Statement(list, 3, h[2].title, h[2].text, dark = false) { Shot(R.drawable.hl_shot_insights, Modifier.width(250.dp)) } }
                 item { Statement(list, 4, h[3].title, h[3].text, dark = true) { Basket(list, 4) } }
                 item { Statement(list, 5, h[4].title, h[4].text, dark = false) { MessageToEntry(list, 5) } }
                 item { Statement(list, 6, h[5].title, h[5].text, dark = true) { CountUp(list, 6) } }
                 item { Statement(list, 7, h[6].title, h[6].text, dark = false) { Hidden(list, 7) } }
                 item { Statement(list, 8, h[7].title, h[7].text, dark = true) { Chat(list, 8) } }
-                item { PhotoStatement(list, 9, R.drawable.hl_photo_clouds, h[8].title, h[8].text) { SizePills() } }
+                item { PhotoStatement(list, 9, R.drawable.hl_photo_paper, h[8].title, h[8].text) { SizePills() } }
                 item { TheRest(onClose) }
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(12.dp).align(Alignment.TopEnd)) {
