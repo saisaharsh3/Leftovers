@@ -168,9 +168,12 @@ import java.time.format.DateTimeFormatter
  */
 data class SplitPart(val categoryId: Long, val amountMinor: Long, val note: String = "", val id: Long = 0)
 
+/** Where the add screen keeps its draft, in case Android closes the app in the background. */
+private const val DRAFT = "editorDraft"
+
 /** Drives the keypad editor for adding a new entry or editing an existing one. */
 class EditorViewModel(
-    savedState: SavedStateHandle,
+    private val savedState: SavedStateHandle,
     private val app: Application,
     private val repository: TransactionRepository,
     private val accountRepository: AccountRepository,
@@ -618,7 +621,54 @@ class EditorViewModel(
             if (sharedText.isNotBlank() && !isEditing) {
                 messageHint = fillFromMessage(sharedText)?.let { "Couldn't read that message. $it" }
             }
+            // Back after Android closed the app in the background: the screen as it was left, not a fresh one.
+            savedState.get<String>(DRAFT)?.let { restoreDraft(it) }
+            // From now on, what's on the screen is kept as it changes, for that.
+            androidx.compose.runtime.snapshotFlow { draft() }.collect { savedState[DRAFT] = it }
         }
+    }
+
+    /** Everything typed and picked on this screen, to put back if Android closes the app in the background. */
+    private fun draft(): String = org.json.JSONObject()
+        .put("kind", kind.name)
+        .put("amount", amountText)
+        .put("sum", sumPrefix)
+        .put("note", note)
+        .put("day", date.toEpochDay())
+        .put("account", accountId ?: -1L)
+        .put("to", transferTo ?: -1L)
+        .put("category", categoryId ?: -1L)
+        .put("repeat", repeatMonthly)
+        .put("repeatTransfer", repeatTransfer)
+        .put("arrives", arrivesText)
+        .put("currency", foreignCurrency ?: "")
+        .put("rate", rateText)
+        .put("lent", lent)
+        .put("people", org.json.JSONArray(owedPeople.toList()))
+        .put("receipt", receiptPath ?: "")
+        .toString()
+
+    private fun restoreDraft(raw: String) {
+        val d = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
+        val known = accounts.value.map { it.id }.ifEmpty { null }
+        fun id(key: String) = d.optLong(key, -1L).takeIf { it > 0 }
+        val k = runCatching { EntryKind.valueOf(d.optString("kind")) }.getOrNull() ?: return
+        // The page first, as it resets what doesn't belong on it; then what was on it.
+        if (k != kind) selectKind(k)
+        accountId = id("account")?.takeIf { known == null || it in known } ?: accountId
+        transferTo = id("to")?.takeIf { known == null || it in known } ?: transferTo
+        d.optString("currency").takeIf { it.isNotEmpty() }.let { code -> useForeign(code, d.optString("rate")) }
+        amountText = d.optString("amount")
+        sumPrefix = d.optString("sum")
+        note = d.optString("note")
+        date = LocalDate.ofEpochDay(d.optLong("day", date.toEpochDay()))
+        categoryId = id("category") ?: categoryId
+        repeatMonthly = d.optBoolean("repeat")
+        repeatTransfer = d.optBoolean("repeatTransfer")
+        arrivesText = d.optString("arrives")
+        lent = d.optBoolean("lent", true)
+        d.optJSONArray("people")?.let { a -> owedPeople.clear(); for (i in 0 until a.length()) owedPeople += a.getString(i) }
+        d.optString("receipt").takeIf { it.isNotEmpty() && java.io.File(it).exists() }?.let { receiptPath = it }
     }
 
     /**
