@@ -5,6 +5,17 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc2
+
+A second pre-release before 1.11.0, with fixes from trying rc1. It installs over rc1 or 1.10.1 and keeps your data.
+
+- The Transfer page fits above the dates on any phone: nothing hidden or cut off at the edge
+- The swap button between From and To stays in place, whatever the accounts are called
+- Swiping between Spending, Income and Transfer works again
+- Sliding across Insights' bar charts shows a line at the bar you're on
+- The monthly recap button is back at the top of Insights
+- The Calendar card's line no longer loses its first letter
+
 ## 1.11.0-rc1
 
 A pre-release before 1.11.0: transfers made easy, Insights, a shopping list and a lot more. It installs over 1.10.1 and keeps your data.
