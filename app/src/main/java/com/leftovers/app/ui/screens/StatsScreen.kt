@@ -1018,7 +1018,7 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
     Glass(Modifier.fillMaxWidth().appear(3)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).pressable({ open = !open }, pressedScale = 0.98f),
+                Modifier.fillMaxWidth().pressable({ open = !open }, pressedScale = 0.98f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
