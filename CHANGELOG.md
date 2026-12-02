@@ -5,6 +5,12 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc3
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- The add screen comes back as you left it when Android closes the app in the background: Spending, Income or Transfer, the amount, note, day, accounts, category and Repeat
+
 ## 1.11.0-rc2
 
 A second pre-release before 1.11.0, with fixes from trying rc1. It installs over rc1 or 1.10.1 and keeps your data.
