@@ -41,6 +41,9 @@ import com.leftovers.app.ui.screens.LockScreen
 import com.leftovers.app.ui.screens.WelcomeScreen
 import com.leftovers.app.ui.theme.LeftoversTheme
 import com.leftovers.app.ui.theme.LocalAppColors
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.background
 import com.leftovers.app.util.LocalMoney
 import com.leftovers.app.util.Money
 import dev.chrisbanes.haze.hazeSource
@@ -185,7 +188,9 @@ class MainActivity : FragmentActivity() {
                                 !s.onboarded -> WelcomeScreen(defaultCurrency = s.currencyCode) { code ->
                                     scope.launch { container.settings.completeOnboarding(code) }
                                 }
-                                !showLock -> LeftoversNavHost(
+                                // The app keeps running under the lock, so unlocking goes back to the very screen it was
+                                // on (an entry half typed included); while locked it's hidden from screen readers too.
+                                else -> Box(if (showLock) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) { LeftoversNavHost(
                                     openAdd = openAddRequest,
                                     onOpenAddHandled = { openAddRequest = false },
                                     shortcutScreen = shortcutScreen,
@@ -196,7 +201,7 @@ class MainActivity : FragmentActivity() {
                                     onSharedEntriesHandled = { sharedEntries = null },
                                     sharedText = sharedText,
                                     onSharedTextHandled = { sharedText = null },
-                                )
+                                ) }
                             }
                             // After a crash: offer to report it. Nothing leaves the phone unless the user sends it.
                             var crash by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.leftovers.app.util.CrashReports.pending(this@MainActivity)) }
@@ -223,6 +228,15 @@ class MainActivity : FragmentActivity() {
                                             }
                                             androidx.compose.material3.TextButton(onClick = done) { androidx.compose.material3.Text("Not now") }
                                         }
+                                    },
+                                )
+                            }
+                            // Under the lock screen: a solid cover, there at once (no fade), so nothing of the app shows
+                            // through, and every touch stops at it.
+                            if (showLock) {
+                                Box(
+                                    Modifier.fillMaxSize().background(LocalAppColors.current.background).pointerInput(Unit) {
+                                        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                                     },
                                 )
                             }
