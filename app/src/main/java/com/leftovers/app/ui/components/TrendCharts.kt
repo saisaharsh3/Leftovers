@@ -289,6 +289,12 @@ fun ColumnChart(
         grid(f, ticks, measurer, st.axis, st.line, scale)
         val slot = (f.right - f.left) / values.size
         val w = (slot * 0.62f).coerceIn(2.dp.toPx(), 12.dp.toPx())
+        // The touched day's line, behind the bars, as on the balance line: it shows where the finger is, even on a
+        // day with nothing spent.
+        touched.value?.let { i ->
+            val cx = f.left + slot * i + slot / 2
+            drawLine(st.guide, Offset(cx, TipHeight.toPx() - 6.dp.toPx()), Offset(cx, f.bottom), 1.dp.toPx())
+        }
         values.forEachIndexed { i, v ->
             val local = ((grow.value * values.size * 1.5f) - i * 0.5f).coerceIn(0f, 1f)
             val h = (f.bottom - f.y(v)) * local
@@ -338,6 +344,10 @@ fun PairBars(
         val gap = 3.dp.toPx()
         // Labels thin out when there are many months.
         val every = ((pairs.size + 5) / 6).coerceAtLeast(1)
+        touched.value?.let { i ->
+            val cx = f.left + slot * i + slot / 2
+            drawLine(st.guide, Offset(cx, TipHeight.toPx() - 6.dp.toPx()), Offset(cx, f.bottom), 1.dp.toPx())
+        }
         pairs.forEachIndexed { i, (a, b) ->
             val dim = touched.value != null && touched.value != i
             val local = ((grow.value * pairs.size * 1.5f) - i * 0.5f).coerceIn(0f, 1f)

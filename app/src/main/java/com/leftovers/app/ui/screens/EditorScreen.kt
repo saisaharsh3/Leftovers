@@ -1476,17 +1476,22 @@ fun EditorScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
+            val buttonsScroll = rememberScrollState()
             if (viewModel.transfer) {
                 // A transfer: the account it comes from and the one it goes to, in place of the buttons, with a
                 // swap between them (as in most money apps).
+                // The swap button stays in the middle, whatever the accounts are called: From fills the left half from
+                // the middle out, To the right half.
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    AccountPicker(accounts, viewModel.accountId) { id ->
-                        // Picking where it goes as where it comes from swaps them round.
-                        if (id == viewModel.transferTo) viewModel.swapTransfer() else viewModel.chooseAccount(id)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        AccountPicker(accounts, viewModel.accountId) { id ->
+                            // Picking where it goes as where it comes from swaps them round.
+                            if (id == viewModel.transferTo) viewModel.swapTransfer() else viewModel.chooseAccount(id)
+                        }
                     }
                     // The same flat glass as the account pills beside it, so the row reads as one piece.
                     Box(
@@ -1500,8 +1505,10 @@ fun EditorScreen(
                     ) {
                         Icon(Lucide.ArrowRightLeft, contentDescription = "Swap from and to", tint = c.textSecondary, modifier = Modifier.size(18.dp))
                     }
-                    AccountPicker(accounts, viewModel.transferTo) { id ->
-                        if (id == viewModel.accountId) viewModel.swapTransfer() else viewModel.transferTo = id
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        AccountPicker(accounts, viewModel.transferTo) { id ->
+                            if (id == viewModel.accountId) viewModel.swapTransfer() else viewModel.transferTo = id
+                        }
                     }
                 }
                 // Each account now, and after this: what you'd see on its card once it's moved.
@@ -1563,21 +1570,21 @@ fun EditorScreen(
                         symbol = com.leftovers.app.util.Money(toCode).symbol,
                     )
                 }
-                Text(
-                    "Moving money between your own accounts isn't spending or income.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textTertiary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 24.dp, end = 24.dp),
-                )
                 // Buttons like the Spending page's: Repeat every month; Pay off a card (or an account below zero) in
                 // full; or move All of what's in the From account.
                 val payOff = to?.balanceMinor?.takeIf { it < 0 && viewModel.foreignCurrency == null }?.let { -it }
                 val all = from?.balanceMinor?.takeIf { it > 0 && from.currency == null && viewModel.foreignCurrency == null }
-                Spacer(Modifier.height(12.dp))
+                // Again: a recent transfer in one tap (its accounts, amount and note), or a note used before. In the
+                // same row as the buttons, so the page fits above the dates on any phone.
+                val recent by viewModel.recentTransfers.collectAsStateWithLifecycle()
+                val notes by viewModel.transferNotes.collectAsStateWithLifecycle()
+                val again = if (viewModel.amountMinor <= 0 && viewModel.editingTransfer == null) recent.filter { r -> accounts.any { it.id == r.fromAccountId } && accounts.any { it.id == r.toAccountId } } else emptyList()
+                val noteChips = if (viewModel.note.isBlank() && again.isEmpty()) notes else emptyList()
+                Spacer(Modifier.height(10.dp))
+                val quickScroll = rememberScrollState()
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                    Modifier.fillMaxWidth().horizontalScroll(quickScroll, enabled = quickScroll.maxValue > 0).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.Top,
                 ) {
                     if (viewModel.editingTransfer == null) NamedRound(
@@ -1603,6 +1610,13 @@ fun EditorScreen(
                             tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
                         )
                     }
+                    // Just the latest, so nothing hangs off the edge of the screen.
+                    again.take(1).forEach { r ->
+                        val f = accounts.first { it.id == r.fromAccountId }.name
+                        val t = accounts.first { it.id == r.toAccountId }.name
+                        Chip("$f → $t  ${money.format(r.amountMinor)}", onClick = { viewModel.useAgain(r) }, icon = Lucide.History)
+                    }
+                    noteChips.take(if (payOff != null || all != null) 1 else 2).forEach { n -> Chip(n, onClick = { viewModel.note = n }) }
                 }
                 if (viewModel.repeatTransfer) {
                     Text(
@@ -1613,31 +1627,12 @@ fun EditorScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
                 }
-                // Again: a recent transfer in one tap (its accounts, amount and note); and notes used before.
-                val recent by viewModel.recentTransfers.collectAsStateWithLifecycle()
-                val notes by viewModel.transferNotes.collectAsStateWithLifecycle()
-                val again = if (viewModel.amountMinor <= 0 && viewModel.editingTransfer == null) recent.filter { r -> accounts.any { it.id == r.fromAccountId } && accounts.any { it.id == r.toAccountId } } else emptyList()
-                val noteChips = if (viewModel.note.isBlank() && again.isEmpty()) notes else emptyList()
-                if (again.isNotEmpty() || noteChips.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        items(again, key = { "again:${it.id}" }) { r ->
-                            val f = accounts.first { it.id == r.fromAccountId }.name
-                            val t = accounts.first { it.id == r.toAccountId }.name
-                            Chip("$f → $t  ${money.format(r.amountMinor)}", onClick = { viewModel.useAgain(r) }, icon = Lucide.History)
-                        }
-                        items(noteChips, key = { "note:$it" }) { n -> Chip(n, onClick = { viewModel.note = n }) }
-                    }
-                }
             } else
             // Top-aligned outside lent or borrowed, so the account chip lines up with the buttons, their names below.
             // Slides sideways on a narrow phone, where the account and every button don't fit across.
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                // Scrolls only when it doesn't fit, so on most phones a swipe across it changes page.
+                Modifier.horizontalScroll(buttonsScroll, enabled = buttonsScroll.maxValue > 0).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = if (viewModel.owed) Alignment.CenterVertically else Alignment.Top,
             ) {

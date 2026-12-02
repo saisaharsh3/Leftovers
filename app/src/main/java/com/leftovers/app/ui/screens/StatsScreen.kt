@@ -344,6 +344,8 @@ fun StatsScreen(
         onBack = null,
         actions = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // This month's recap, one tap from the top (the year's is further down).
+                RoundButton(Lucide.Sparkles, "Monthly recap", { onOpenRecap(state.month) })
                 RoundButton(Lucide.Download, "Statement as a PDF", { showStatement = true })
                 RoundButton(Lucide.Settings, "Settings", onOpenSettings)
             }
