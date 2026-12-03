@@ -417,11 +417,17 @@ class HomeViewModel(
      * [item]'s next charge paid before its day (#85): logged now, on [epochDay], and that month counts as done, so it
      * isn't logged again on its day or set aside from the budget. The day it's due stays as it is. [onDone] gets the Undo.
      */
-    fun payEarly(item: RecurringItem, amountMinor: Long, epochDay: Long, accountId: Long?, onDone: (suspend () -> Unit) -> Unit) {
+    fun payEarly(item: RecurringItem, amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int? = null, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = item.toRecurring()
-            val id = planning.payRecurring(r, YearMonth.from(r.nextChargeDate()), amountMinor, epochDay, accountId)
-            onDone { planning.unpayRecurring(r, id) }
+            val month = YearMonth.from(r.nextChargeDate())
+            val id = planning.payRecurring(r, month, amountMinor, epochDay, accountId)
+            // Its day moved to the day it was paid, if asked: from next time it's due then.
+            if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r.copy(dayOfMonth = moveTo, lastPostedMonth = month.toString()))
+            onDone {
+                planning.unpayRecurring(r, id)
+                if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r)
+            }
         }
     }
 
@@ -653,8 +659,8 @@ fun HomeScreen(
             onAddNow = { viewModel.addScheduledNow(r) { restore -> scheduledUndo.show("${r.name} added", restore) } },
             onCancel = { viewModel.cancelScheduled(r) { restore -> scheduledUndo.show("${r.name} cancelled", restore) } },
             accounts = state.accounts,
-            onPaidEarly = { amount, day, account ->
-                viewModel.payEarly(r, amount, day, account) { restore ->
+            onPaidEarly = { amount, day, account, moveTo ->
+                viewModel.payEarly(r, amount, day, account, moveTo) { restore ->
                     scheduledUndo.show(if (r.type == TxType.INCOME) "${r.name} received early" else "${r.name} paid early", restore)
                 }
             },
@@ -1482,7 +1488,7 @@ private fun DueRow(
         onClick = { paying = true },
     )
     if (paying) {
-        PayBillSheet(d.item, accounts, dueDate = d.date, onDismiss = { paying = false }) { amount, day, account ->
+        PayBillSheet(d.item, accounts, dueDate = d.date, onDismiss = { paying = false }) { amount, day, account, _ ->
             onPaid(amount, day, account) { restore -> undo.show(if (income) "${d.item.name} received" else "${d.item.name} paid", restore) }
         }
     }

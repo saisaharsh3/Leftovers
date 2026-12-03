@@ -128,11 +128,17 @@ class SubscriptionsViewModel(
     }
 
     /** [item]'s next charge paid before its day (#85); see [HomeViewModel.payEarly]. [onDone] gets the Undo. */
-    fun payEarly(item: RecurringItem, amountMinor: Long, epochDay: Long, accountId: Long?, onDone: (suspend () -> Unit) -> Unit) {
+    fun payEarly(item: RecurringItem, amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int? = null, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = item.toRecurring()
-            val id = planning.payRecurring(r, YearMonth.from(r.nextChargeDate()), amountMinor, epochDay, accountId)
-            onDone { planning.unpayRecurring(r, id) }
+            val month = YearMonth.from(r.nextChargeDate())
+            val id = planning.payRecurring(r, month, amountMinor, epochDay, accountId)
+            // Its day moved to the day it was paid, if asked: from next time it's due then.
+            if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r.copy(dayOfMonth = moveTo, lastPostedMonth = month.toString()))
+            onDone {
+                planning.unpayRecurring(r, id)
+                if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r)
+            }
         }
     }
 
@@ -211,8 +217,8 @@ fun SubscriptionsScreen(
             },
             onSetActive = { viewModel.setActive(item, it) },
             accounts = accounts,
-            onPaidEarly = { amount, day, account ->
-                viewModel.payEarly(item, amount, day, account) { restore ->
+            onPaidEarly = { amount, day, account, moveTo ->
+                viewModel.payEarly(item, amount, day, account, moveTo) { restore ->
                     undoEarly.show(if (item.type == TxType.INCOME) "${item.name} received early" else "${item.name} paid early", restore)
                 }
             },
@@ -964,7 +970,8 @@ internal fun SubscriptionCard(
     /** The accounts to choose from when it's paid early. */
     accounts: List<com.leftovers.app.data.AccountWithBalance> = emptyList(),
     /** Its next charge paid before its day (#85): what was paid, on which day, from which account. */
-    onPaidEarly: ((amountMinor: Long, epochDay: Long, accountId: Long?) -> Unit)? = null,
+    /** [moveTo]: the day of the month it's due from now on, when it's moved to the day it was paid; null keeps it. */
+    onPaidEarly: ((amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int?) -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
@@ -977,8 +984,8 @@ internal fun SubscriptionCard(
     var payingEarly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val canPayEarly = onPaidEarly != null && !item.once && next != null && next > LocalDate.now()
     if (payingEarly && onPaidEarly != null && next != null) {
-        PayBillSheet(item, accounts, dueDate = next, onDismiss = { payingEarly = false }) { amount, day, account ->
-            onPaidEarly(amount, day, account)
+        PayBillSheet(item, accounts, dueDate = next, onDismiss = { payingEarly = false }) { amount, day, account, moveTo ->
+            onPaidEarly(amount, day, account, moveTo)
             onDismiss()
         }
     }
@@ -1095,7 +1102,8 @@ internal fun PayBillSheet(
     accounts: List<com.leftovers.app.data.AccountWithBalance>,
     dueDate: LocalDate,
     onDismiss: () -> Unit,
-    onPaid: (amountMinor: Long, epochDay: Long, accountId: Long?) -> Unit,
+    /** [moveTo]: paid before its day, the day of the month it's due from now on if the user moved it; else null. */
+    onPaid: (amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int?) -> Unit,
 ) {
     val c = LocalAppColors.current
     val income = item.type == TxType.INCOME
@@ -1104,13 +1112,16 @@ internal fun PayBillSheet(
     var day by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(today.toEpochDay()) }
     var account by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(item.accountId ?: accounts.firstOrNull()?.id) }
     var calendar by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // Paid early: keep its usual day next time, or move it to the day it was paid.
+    var moveDay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val early = dueDate > today
     val amount = com.leftovers.app.util.AmountInput.toMinor(amountText) ?: 0L
     GlassSheet(onDismiss = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(if (income) "${item.name} received" else "${item.name} paid", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            if (dueDate > today) {
+            if (early) {
                 Text(
-                    "Logged now, so it won't come out again on ${dueDate.friendlyLabel()}. After that it carries on as usual.",
+                    "Logged now, so it won't come out again on ${dueDate.friendlyLabel()}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
@@ -1143,9 +1154,18 @@ internal fun PayBillSheet(
                     accounts.forEach { a -> com.leftovers.app.ui.components.Chip(a.name, onClick = { account = a.id }, selected = account == a.id) }
                 }
             }
+            // Paid before its day: keep the day it's due, or move it to the day it was paid from now on.
+            val paidOn = LocalDate.ofEpochDay(day).dayOfMonth
+            if (early && paidOn != item.dayOfMonth) {
+                Text("Next time", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.leftovers.app.ui.components.Chip("On the ${item.dayOfMonth.ordinalText()}, as usual", onClick = { moveDay = false }, selected = !moveDay)
+                    com.leftovers.app.ui.components.Chip("On the ${paidOn.ordinalText()} from now on", onClick = { moveDay = true }, selected = moveDay)
+                }
+            }
             PrimaryButton(if (income) "Received" else "Paid", {
                 onDismiss()
-                onPaid(amount, day, account)
+                onPaid(amount, day, account, if (early && moveDay && paidOn != item.dayOfMonth) paidOn else null)
             }, Modifier.fillMaxWidth(), enabled = amount > 0, icon = Lucide.Check)
         }
     }

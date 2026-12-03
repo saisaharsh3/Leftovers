@@ -33,4 +33,13 @@ class PaidEarlyTest {
         assertEquals(0L, listOf(item(paid)).pendingExpenses(december))
         assertTrue(paid.isPendingIn(YearMonth.of(2027, 1)))
     }
+
+    // Paid early on 28 Nov and moved to that day: December is done, and from then on it's due on the 28th.
+    @Test fun movingItsDayToWhenItWasPaid() {
+        val moved = electricity.copy(dayOfMonth = 28, lastPostedMonth = "2026-12")
+        assertEquals(LocalDate.of(2027, 1, 28), moved.nextChargeDate(today))
+        assertFalse(moved.isPendingIn(YearMonth.of(2026, 12)))
+        // The 31st moved to: the last day in shorter months.
+        assertEquals(LocalDate.of(2027, 2, 28), electricity.copy(dayOfMonth = 31, lastPostedMonth = "2027-01").nextChargeDate(LocalDate.of(2027, 2, 1)))
+    }
 }
