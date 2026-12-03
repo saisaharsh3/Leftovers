@@ -5,6 +5,12 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc6
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- Subscriptions can repeat on a custom interval: every N months or every N years, for bi-monthly, 15-month and multi-year plans (#89)
+
 ## 1.11.0-rc5
 
 The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
