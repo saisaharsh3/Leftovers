@@ -5,6 +5,12 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc5
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- Paid a bill early: choose whether it stays on its usual day next time, or moves to the day you paid from now on (#85)
+
 ## 1.11.0-rc4
 
 The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
