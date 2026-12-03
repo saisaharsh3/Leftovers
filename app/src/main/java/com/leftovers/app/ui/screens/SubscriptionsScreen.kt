@@ -585,7 +585,7 @@ private fun RecurringRow(item: RecurringItem, onClick: () -> Unit, onToggle: (Bo
                 when {
                     !item.active -> "Paused"
                     item.everyMonths == 12 -> "Yearly · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
-                    item.everyMonths > 1 -> "Every ${item.everyMonths} months · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
+                    item.everyMonths > 1 -> "${everyText(item.everyMonths).replaceFirstChar { it.uppercase() }} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                     else -> "Every ${ordinal(item.dayOfMonth)} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -633,7 +633,12 @@ private fun RecurringEditor(
     var categoryId by rememberSaveable { mutableStateOf(initial.categoryId) }
     var day by rememberSaveable { mutableStateOf(initial.dayOfMonth) }
     val now = YearMonth.now()
-    var every by rememberSaveable { mutableStateOf(initial.everyMonths.takeIf { it in cycles } ?: 1) }
+    var every by rememberSaveable { mutableStateOf(initial.everyMonths.takeIf { it >= 1 } ?: 1) }
+    // Custom (#89): every N months or years, for what the quick picks don't cover (2 months, 15 months, 2 years).
+    var custom by rememberSaveable { mutableStateOf(every !in cycles) }
+    var customYears by rememberSaveable { mutableStateOf(every !in cycles && every % 12 == 0) }
+    var customText by rememberSaveable { mutableStateOf(if (every !in cycles) (if (every % 12 == 0) every / 12 else every).toString() else "2") }
+    fun customMonths(): Int = (customText.toIntOrNull() ?: 0).coerceIn(1, if (customYears) 10 else 120) * (if (customYears) 12 else 1)
     // For bills every few months: the month of the next charge.
     var billMonth by rememberSaveable {
         mutableStateOf((if (initial.everyMonths > 1) YearMonth.from(initial.nextChargeDate()) else now).toString())
@@ -652,7 +657,8 @@ private fun RecurringEditor(
     } else null
     val amount = estimate ?: AmountInput.toMinor(amountText) ?: 0L
     // Months that can be picked for the next charge: the coming cycle, or the whole year for yearly bills.
-    val monthChoices = (0 until if (every == 12) 12 else every).map { now.plusMonths(it.toLong()) }
+    // The months the next charge can be in: a whole year for yearly, else one cycle ahead (up to two years of them).
+    val monthChoices = (0 until if (every == 12) 12 else every.coerceAtMost(24)).map { now.plusMonths(it.toLong()) }
     val nextMonth = YearMonth.parse(billMonth).takeIf { it in monthChoices } ?: now
     val dueThisMonth = every == 1 || nextMonth == now
     val dayPassed = dueThisMonth && day <= today.dayOfMonth
@@ -694,7 +700,36 @@ private fun RecurringEditor(
                 Modifier.fillMaxWidth(),
             )
             GlassTextField(name, { name = it.take(30) }, placeholder = if (type == TxType.INCOME) "e.g. Salary" else "e.g. Netflix", label = "Name")
-            SegmentedToggle(cycles, every, ::cycleLabel, { every = it }, Modifier.fillMaxWidth())
+            SegmentedToggle(
+                cycles + CUSTOM, if (custom) CUSTOM else every, { if (it == CUSTOM) "Custom" else cycleLabel(it) },
+                { picked ->
+                    if (picked == CUSTOM) {
+                        custom = true
+                        every = customMonths()
+                    } else {
+                        custom = false
+                        every = picked
+                    }
+                },
+                Modifier.fillMaxWidth(),
+            )
+            if (custom) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Every", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                    GlassTextField(
+                        customText,
+                        { typed -> customText = typed.filter(Char::isDigit).take(3); every = customMonths() },
+                        placeholder = "2",
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                        modifier = Modifier.width(84.dp),
+                    )
+                    SegmentedToggle(
+                        listOf(false, true), customYears, { if (it) "Years" else "Months" },
+                        { customYears = it; every = customMonths() },
+                        Modifier.weight(1f),
+                    )
+                }
+            }
             if (type == TxType.INCOME) {
                 Chip(
                     "Interest on a balance",
@@ -761,7 +796,8 @@ private fun RecurringEditor(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Yearly lists Jan–Dec; shorter cycles list the coming months.
                     monthChoices.sortedBy { if (every == 12) it.monthValue else 0 }.forEach { m ->
-                        Chip(m.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), { billMonth = m.toString() }, selected = m == nextMonth)
+                        val short = m.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+                        Chip(if (every != 12 && m.year != now.year) "$short ${m.year % 100}" else short, { billMonth = m.toString() }, selected = m == nextMonth)
                     }
                 }
             }
@@ -771,7 +807,7 @@ private fun RecurringEditor(
                 "${if (type == TxType.INCOME) "Received" else "Deducted"} on " + when (every) {
                     1 -> "the ${if (day == 31) "last day" else ordinal(day)} of every month"
                     12 -> "$dayText $monthName every year"
-                    else -> "$dayText $monthName, then every $every months"
+                    else -> "$dayText $monthName${if (nextMonth.year != now.year) " " + nextMonth.year else ""}, then ${everyText(every)}"
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = c.textSecondary,
@@ -887,6 +923,17 @@ private fun RecurringEditor(
 
 private val cycles = listOf(1, 3, 6, 12)
 
+/** The Custom choice among [cycles]. */
+private const val CUSTOM = -1
+
+/** "every 2 months", "every 15 months", "every year", "every 2 years". */
+internal fun everyText(months: Int): String = when {
+    months <= 1 -> "every month"
+    months == 12 -> "every year"
+    months % 12 == 0 -> "every ${months / 12} years"
+    else -> "every $months months"
+}
+
 private fun cycleLabel(months: Int) = when (months) {
     1 -> "Monthly"
     12 -> "Yearly"
@@ -991,10 +1038,9 @@ internal fun SubscriptionCard(
     }
     val cycle = when (item.everyMonths) {
         0 -> "Once"
+        1 -> "Monthly"
         12 -> "Yearly"
-        6 -> "Every 6 months"
-        3 -> "Every 3 months"
-        else -> "Monthly"
+        else -> everyText(item.everyMonths).replaceFirstChar { it.uppercase() }
     }
     val started = YearMonth.parse(item.startMonth).let { "${it.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${it.year}" }
     MorphCard(from = from, onDismiss = onDismiss, onReveal = onReveal, onShown = onShown) { close ->
@@ -1063,7 +1109,7 @@ internal fun SubscriptionCard(
                     RowDivider(inset = 0.dp)
                     SubscriptionFact(
                         if (income) "Paid on" else "Charged on",
-                        if (item.everyMonths == 1) "the ${ordinal(item.dayOfMonth)}, monthly" else "the ${ordinal(item.dayOfMonth)}, every ${item.everyMonths} months",
+                        if (item.everyMonths == 1) "the ${ordinal(item.dayOfMonth)}, monthly" else "the ${ordinal(item.dayOfMonth)}, ${everyText(item.everyMonths)}",
                     )
                     RowDivider(inset = 0.dp)
                     SubscriptionFact("Since", started)

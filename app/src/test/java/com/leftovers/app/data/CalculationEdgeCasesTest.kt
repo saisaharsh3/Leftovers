@@ -140,4 +140,37 @@ class CalculationEdgeCasesTest {
         assertEquals(0L, AmountSum.evaluate("50−50"))
         assertEquals(1_00_00_000_00L, AmountSum.evaluate("1000000×10"))
     }
+
+    // --- Custom intervals (#89) ---
+
+    @Test fun everyTwoMonths() {
+        val r = bill(10, "2026-01", every = 2)
+        assertTrue(r.isDueIn(YearMonth.of(2026, 3)))
+        assertFalse(r.isDueIn(YearMonth.of(2026, 4)))
+        assertEquals(LocalDate.of(2026, 5, 10), r.copy(lastPostedMonth = "2026-03").nextChargeDate(LocalDate.of(2026, 3, 20)))
+        assertEquals(500_00L, r.monthlyShareMinor)
+    }
+
+    @Test fun everyFifteenMonthsCrossesYears() {
+        val r = bill(1, "2026-01", every = 15)
+        assertTrue(r.isDueIn(YearMonth.of(2027, 4)))
+        assertFalse(r.isDueIn(YearMonth.of(2027, 1)))
+        assertEquals(LocalDate.of(2027, 4, 1), r.copy(lastPostedMonth = "2026-01").nextChargeDate(LocalDate.of(2026, 6, 1)))
+    }
+
+    @Test fun everyTwoYears() {
+        val r = bill(29, "2024-02", every = 24, lastPosted = "2024-02")
+        // From the 29th in a leap February to the 28th two years on.
+        assertEquals(LocalDate.of(2026, 2, 28), r.nextChargeDate(LocalDate.of(2025, 3, 1)))
+        assertFalse(r.isPendingIn(YearMonth.of(2025, 2)))
+        assertEquals(1_000_00L / 24, r.monthlyShareMinor)
+    }
+
+    @Test fun intervalsInWords() {
+        assertEquals("every month", com.leftovers.app.ui.screens.everyText(1))
+        assertEquals("every 2 months", com.leftovers.app.ui.screens.everyText(2))
+        assertEquals("every 15 months", com.leftovers.app.ui.screens.everyText(15))
+        assertEquals("every year", com.leftovers.app.ui.screens.everyText(12))
+        assertEquals("every 2 years", com.leftovers.app.ui.screens.everyText(24))
+    }
 }

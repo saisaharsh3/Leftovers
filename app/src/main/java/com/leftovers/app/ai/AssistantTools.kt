@@ -1013,8 +1013,9 @@ private fun Transaction.date(): LocalDate = LocalDate.ofEpochDay(epochDay)
 
 private fun cycleName(months: Int) = when (months) {
     0 -> "once, scheduled"
+    1 -> "monthly"
     12 -> "yearly"
     6 -> "half-yearly"
     3 -> "quarterly"
-    else -> "monthly"
+    else -> com.leftovers.app.ui.screens.everyText(months)
 }
