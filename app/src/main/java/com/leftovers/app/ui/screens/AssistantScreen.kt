@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -907,7 +908,7 @@ private fun ConnectPrompt(modifier: Modifier, readOnly: Boolean, notesShared: Bo
         )
         Spacer(Modifier.height(20.dp))
         // Before connecting anything: what it can and can't do with the user's money.
-        Guardrails(readOnly, notesShared, onDevice = false)
+        Guardrails(readOnly, notesShared, onDevice = false, open = true)
         Spacer(Modifier.height(20.dp))
         PrimaryButton("Connect an AI", onConnect, Modifier.fillMaxWidth())
     }
@@ -918,7 +919,7 @@ private fun Suggestions(readOnly: Boolean, notesShared: Boolean, onDevice: Boole
     val c = LocalAppColors.current
     Column(Modifier.padding(top = 4.dp)) {
         Guardrails(readOnly, notesShared, onDevice)
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(22.dp))
         Text("Ask about your money, or tell it what to log.", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
         Glass(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 4.dp)) {
@@ -938,53 +939,73 @@ private fun Suggestions(readOnly: Boolean, notesShared: Boolean, onDevice: Boole
 }
 
 /**
- * What keeps the assistant in bounds, at the start of every chat, so it can be trusted with the user's money. Each
- * line is enforced by the app itself, not just asked of the AI, and follows the user's own settings.
+ * What keeps the assistant in bounds, so it can be trusted with the user's money. One line with the promise that
+ * matters most; a tap opens the rest. Each line is enforced by the app itself, not just asked of the AI, and follows
+ * the user's own settings. [open]: shown in full from the start, before an AI is connected.
  */
 @Composable
-private fun Guardrails(readOnly: Boolean, notesShared: Boolean, onDevice: Boolean) {
+private fun Guardrails(readOnly: Boolean, notesShared: Boolean, onDevice: Boolean, open: Boolean = false) {
     val c = LocalAppColors.current
-    val shape = RoundedCornerShape(22.dp)
-    // Nearly solid, whatever the wallpaper: something to read, not glance at.
+    var expanded by rememberSaveable { mutableStateOf(open) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+    val shape = RoundedCornerShape(18.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.background.copy(alpha = 0.9f)).background(c.positive.copy(alpha = 0.06f))
-            .border(1.dp, c.positive.copy(alpha = 0.3f), shape).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().clip(shape).background(c.background.copy(alpha = 0.82f)).background(c.positive.copy(alpha = 0.07f))
+            .border(1.dp, c.positive.copy(alpha = 0.25f), shape)
+            .pressable({ expanded = !expanded }, pressedScale = 0.99f)
+            .animateContentSize()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Lucide.ShieldCheck, contentDescription = null, tint = c.positive, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text("Guardrails", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                Text("Built into Leftovers, not just asked of the AI", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            Box(Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.positive.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(Lucide.ShieldCheck, contentDescription = null, tint = c.positive, modifier = Modifier.size(17.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Guardrails on", style = MaterialTheme.typography.labelLarge, color = c.textPrimary)
+                Text(
+                    when {
+                        readOnly -> "Read-only: it can look, not change"
+                        onDevice -> "Changes wait for you · nothing leaves the phone"
+                        else -> "Nothing changes until you confirm"
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                )
+            }
+            Icon(
+                Lucide.ChevronDown, contentDescription = if (expanded) "Show less" else "Show the guardrails", tint = c.textTertiary,
+                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn },
+            )
+        }
+        if (expanded) {
+            Column(Modifier.padding(top = 14.dp, start = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!readOnly) {
+                    GuardLine(Lucide.Check, "Every change is shown first, and waits for your Confirm")
+                    GuardLine(Lucide.Trash2, "Deletes take a tap each, at most 5 a message, and can be restored")
+                    GuardLine(Lucide.TriangleAlert, "Unusually big amounts and future dates are flagged")
+                }
+                GuardLine(Lucide.Lock, "No access to settings, accounts, backups, app lock or your AI key")
+                GuardLine(
+                    if (onDevice) Lucide.Smartphone else Lucide.EyeOff,
+                    when {
+                        onDevice -> "Runs on this phone: nothing you ask leaves it"
+                        notesShared -> "Sent only what each question needs, notes as you allowed"
+                        else -> "Sent only what each question needs; notes stay private"
+                    },
+                )
+                GuardLine(Lucide.FileText, "Files stay in the app until you Save or Share")
+                Text("Checked by Leftovers itself, not just asked of the AI.", style = MaterialTheme.typography.labelSmall, color = c.textTertiary, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        GuardLine(
-            Lucide.Check,
-            if (readOnly) "Read-only: it can look things up, but can't change anything."
-            else "Nothing changes until you tap Confirm. Each change is shown to you first.",
-        )
-        if (!readOnly) GuardLine(Lucide.Trash2, "Deletes take a tap each, at most 5 a message, and deleted entries can be restored from Recently deleted.")
-        if (!readOnly) GuardLine(Lucide.TriangleAlert, "Amounts far bigger than you usually log, and dates ahead, are flagged before you confirm.")
-        GuardLine(Lucide.Lock, "It can't touch your settings, accounts, backups or app lock, delete categories, or see your AI key.")
-        GuardLine(
-            if (onDevice) Lucide.Smartphone else Lucide.EyeOff,
-            when {
-                onDevice -> "Runs on this phone: nothing you ask leaves it."
-                notesShared -> "It's sent only what each question needs, notes included as you allowed."
-                else -> "It's sent only what each question needs. Your notes stay private."
-            },
-        )
-        GuardLine(Lucide.FileText, "Files it makes stay in the app until you tap Save or Share.")
     }
 }
 
 @Composable
 private fun GuardLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
     val c = LocalAppColors.current
-    Row(verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = c.textSecondary, modifier = Modifier.padding(top = 1.dp).size(16.dp))
-        Spacer(Modifier.width(10.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = c.positive.copy(alpha = 0.85f), modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(12.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
     }
 }
