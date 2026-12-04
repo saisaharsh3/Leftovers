@@ -117,7 +117,7 @@ class AppContainer(private val context: Context) {
 
     /** Looks for a newer version on GitHub; one found goes to the bell and Notices. Returns it, or null. */
     private suspend fun lookForUpdate(): com.leftovers.app.util.UpdateCheck.Release? =
-        com.leftovers.app.util.UpdateCheck.latest(com.leftovers.app.util.UpdateCheck.isDevBuild(context)).getOrNull()
+        com.leftovers.app.util.UpdateCheck.latest(context).getOrNull()
             ?.takeIf { com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(context, it) }
             ?.also { settings.setUpdateAvailable(com.leftovers.app.util.UpdateCheck.encode(it)) }
 

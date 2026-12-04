@@ -459,7 +459,7 @@ class SettingsViewModel(
     /** Asks GitHub now; [onResult] says what it found. */
     fun checkForUpdate(context: Context, onResult: (String) -> Unit) {
         viewModelScope.launch {
-            com.leftovers.app.util.UpdateCheck.latest(com.leftovers.app.util.UpdateCheck.isDevBuild(context)).fold(
+            com.leftovers.app.util.UpdateCheck.latest(context).fold(
                 { release ->
                     if (com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(context, release)) {
                         onResult("Leftovers ${release.version} is out")

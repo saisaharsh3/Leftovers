@@ -133,6 +133,10 @@ android {
         if (onDeviceAi != null) {
             getByName("dev").kotlin.directories += "src/ondevice/java"
             getByName("release").kotlin.directories += "src/ondevice/java"
+            // The builds only on GitHub (Dev, and the "-ai" APK) download and install new versions themselves.
+            // F-Droid's build, and the plain APK checked against it, never have it: F-Droid updates the app.
+            getByName("dev").kotlin.directories += "src/github/java"
+            getByName("release").kotlin.directories += "src/github/java"
             // Lets the AI settings see whether Android AICore is installed (the Dev build has its own copy).
             getByName("release").manifest.srcFile("src/ondevice/AndroidManifest.xml")
         }

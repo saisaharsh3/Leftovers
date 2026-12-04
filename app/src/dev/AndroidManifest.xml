@@ -2,6 +2,8 @@
 <!-- Dev builds only: lets the AI assistant's settings see whether Google's Android AICore, which gives apps the
      phone's own AI (Gemini Nano), is installed and switched on. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Installs a new version it downloaded from GitHub, when the user taps Download on Updates (not in F-Droid's build). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
         <package android:name="com.google.android.aicore" />
     </queries>
