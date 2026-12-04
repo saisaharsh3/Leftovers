@@ -58,7 +58,10 @@ enum class ChangeKind(val title: String, val done: String) {
 }
 
 /** A change the AI proposed, waiting for the user's Apply or Cancel. */
-class ProposedChange(val kind: ChangeKind, val summary: String, val apply: suspend () -> String)
+class ProposedChange(val kind: ChangeKind, val summary: String, val apply: suspend () -> String) {
+    /** What looks off about it (an amount far past anything logged, a date ahead), shown on its card before it's confirmed. */
+    var warning: String? = null
+}
 
 /**
  * Something the assistant made for the chat: a chart drawn from the user's own entries, or a file in the app's
@@ -68,7 +71,21 @@ sealed interface Attachment {
     data class Chart(val chart: ChartData) : Attachment
     data class File(val uri: android.net.Uri, val name: String, val kind: com.leftovers.app.util.Exports.Kind, val title: String, val detail: String) : Attachment
     /** A page of the app to go to now, asked for in the chat ("open subscriptions"). */
-    data class Open(val place: com.leftovers.app.util.HelpGuide.Place) : Attachment
+    data class Open(val target: OpenTarget) : Attachment
+}
+
+/** Where open_screen goes: a page of the app, or one thing on its own page. */
+sealed interface OpenTarget {
+    data class Page(val place: com.leftovers.app.util.HelpGuide.Place) : OpenTarget
+    data class Entry(val id: Long) : OpenTarget
+    data class Goal(val id: Long) : OpenTarget
+    data class Subscription(val id: Long, val income: Boolean) : OpenTarget
+    /** A month's recap ("2026-11"), or a year's ("2026"). */
+    data class Recap(val period: String) : OpenTarget
+    data object Help : OpenTarget
+    data object Detected : OpenTarget
+    data object AddIncome : OpenTarget
+    data object Transfer : OpenTarget
 }
 
 /** Result of looking at a call: either data for the model (and what was shared), or a change to confirm. */
@@ -126,8 +143,14 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
         ))
         add(ToolSpec("list_shopping", "The shopping list: what's still to buy and what's in the basket, with amounts and prices, and its estimated total.", emptyList()))
         add(ToolSpec(
-            "open_screen", "Take the user to a page of the app straight away, when they ask to open or go to one (open subscriptions, take me to goals, show my accounts).",
-            listOf(Param("screen", "string", "The page to open", required = true, enum = openable.keys.toList())),
+            "open_screen",
+            "Take the user to any page of the app straight away, when they ask to open, go to or show one (open subscriptions, take me to goals, " +
+                "show last month's recap, open that entry). For one entry, goal or subscription, give its id from find_entries, list_goals or list_subscriptions.",
+            listOf(
+                Param("screen", "string", "The page to open", required = true, enum = screens),
+                Param("id", "integer", "For entry, goal or subscription: its id"),
+                Param("month", "string", "For month_recap: YYYY-MM, or YYYY for a year; last month if left out"),
+            ),
         ))
         add(ToolSpec(
             "app_help", "How to do something in Leftovers, or where a feature is: the app's own guide. Use it for any question about using the app.",
@@ -562,11 +585,41 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             }
             "open_screen" -> {
                 val name = a.optString("screen").trim().lowercase()
-                val place = openable[name] ?: throw IllegalArgumentException("screen must be one of ${openable.keys.joinToString()}")
+                val id = a.optLong("id", -1L)
+                val target: OpenTarget = when (name) {
+                    "help" -> OpenTarget.Help
+                    "detected_payments" -> OpenTarget.Detected
+                    "add_income" -> OpenTarget.AddIncome
+                    "add_transfer" -> OpenTarget.Transfer
+                    "month_recap" -> {
+                        val text = a.optString("month").trim().ifEmpty { YearMonth.now().minusMonths(1).toString() }
+                        val month = runCatching { YearMonth.parse(text) }.getOrNull()
+                        if (month != null) {
+                            require(!month.isAfter(YearMonth.now())) { "That month hasn't happened yet" }
+                            OpenTarget.Recap(month.toString())
+                        } else {
+                            val year = text.toIntOrNull()?.takeIf { it in 2000..java.time.Year.now().value } ?: throw IllegalArgumentException("month must be YYYY-MM or YYYY")
+                            OpenTarget.Recap(year.toString())
+                        }
+                    }
+                    "entry" -> {
+                        repo.getTransaction(id) ?: throw IllegalArgumentException("No entry with that id: find it with find_entries first")
+                        OpenTarget.Entry(id)
+                    }
+                    "goal" -> {
+                        container.planning.goals.first().find { it.id == id } ?: throw IllegalArgumentException("No goal with that id: look it up with list_goals")
+                        OpenTarget.Goal(id)
+                    }
+                    "subscription" -> {
+                        val r = container.planning.recurring.first().find { it.id == id } ?: throw IllegalArgumentException("No subscription with that id: look it up with list_subscriptions")
+                        OpenTarget.Subscription(id, r.type == TxType.INCOME)
+                    }
+                    else -> OpenTarget.Page(openable[name] ?: throw IllegalArgumentException("screen must be one of ${screens.joinToString()}"))
+                }
                 Prepared.Answer(
                     JSONObject().put("opened", name).put("note", "The app is now showing that page. Say so in a few words; don't describe the page.").toString(),
                     null,
-                    attachment = Attachment.Open(place),
+                    attachment = Attachment.Open(target),
                 )
             }
             "app_help" -> {
@@ -634,7 +687,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             }
             else -> {
                 if (!privacy.allowChanges) throw IllegalStateException("Changes are turned off in Settings → AI assistant")
-                Prepared.Change(prepareChange(call.name, a, money, all, categories, accounts, s.defaultAccountId))
+                Prepared.Change(prepareChange(call.name, a, money, all, categories, accounts, s.defaultAccountId).also { it.warning = unusualChange(call.name, a, all) })
             }
         }
     }
@@ -1029,6 +1082,39 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
 }
 
 private fun Transaction.date(): LocalDate = LocalDate.ofEpochDay(epochDay)
+
+/**
+ * What looks off in a proposed entry, to say on its card before the user confirms: an amount over 3× the biggest of
+ * its kind they've ever logged (a misread bill, an extra zero), or a date ahead or more than a year back. Checked by
+ * the app, whatever the AI says. Null when nothing does.
+ */
+internal fun unusualChange(name: String, a: JSONObject, all: List<TransactionItem>, today: LocalDate = LocalDate.now()): String? {
+    if (name !in setOf("add_entry", "update_entry", "add_split_bill", "add_lent_or_borrowed", "add_subscription")) return null
+    val notes = mutableListOf<String>()
+    val amount = if (a.has("amount") && !a.isNull("amount")) {
+        runCatching { BigDecimal.valueOf(a.getDouble("amount")).movePointRight(2).setScale(0, RoundingMode.HALF_UP).toLong() }.getOrNull()
+    } else null
+    val type = when (a.optString("type").lowercase()) {
+        "expense" -> TxType.EXPENSE
+        "income" -> TxType.INCOME
+        else -> null
+    }
+    val same = all.filter { type == null || it.type == type }
+    // Only with enough history to know what's usual.
+    if (amount != null && same.size >= 10 && amount > same.maxOf { it.amountMinor } * 3) {
+        notes += "That's over 3× the biggest ${if (type == TxType.INCOME) "income" else "entry"} you've logged. Check the amount."
+    }
+    a.optString("date").takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }?.let { d ->
+        if (d.isAfter(today)) notes += "It's dated ${d.friendlyLabel(today)}, which is still ahead."
+        else if (d.isBefore(today.minusYears(1))) notes += "It's dated over a year ago."
+    }
+    return notes.joinToString(" ").ifEmpty { null }
+}
+
+/** Every name open_screen takes: the pages, and one thing on its own page. */
+private val screens: List<String> by lazy {
+    openable.keys.toList() + listOf("help", "detected_payments", "add_income", "add_transfer", "month_recap", "entry", "goal", "subscription")
+}
 
 /** The pages open_screen can go to, by the name the AI uses. */
 private val openable = com.leftovers.app.util.HelpGuide.Place.entries

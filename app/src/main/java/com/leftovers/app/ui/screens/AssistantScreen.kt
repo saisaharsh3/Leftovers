@@ -123,7 +123,8 @@ sealed interface ChatItem {
     /** [photo]: a photo went with it (kept for a saved chat, where the picture itself isn't); [file]: an attached file's name. */
     data class User(override val key: Long, val text: String, val image: android.graphics.Bitmap? = null, val file: String? = null, val photo: Boolean = image != null) : ChatItem
     data class Bot(override val key: Long, val text: String) : ChatItem
-    data class Change(override val key: Long, val kind: ChangeKind, val summary: String, val state: ChangeState) : ChatItem
+    /** [warning]: what looks off about it, said on its card while it waits. */
+    data class Change(override val key: Long, val kind: ChangeKind, val summary: String, val state: ChangeState, val warning: String? = null) : ChatItem
 
     /** What the AI looked at to answer, e.g. "Looked at totals for 1–31 Oct". */
     data class Seen(override val key: Long, val text: String) : ChatItem
@@ -152,9 +153,11 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         private set
     /** Changes waiting for Apply/Cancel; the chat input is locked until they're decided. */
     var waiting by mutableIntStateOf(0)
+    /** Of those waiting, how many "Confirm all" takes: every one but deletes, which are confirmed one at a time. */
+    var confirmable by mutableIntStateOf(0)
         private set
     /** A page the chat asked to open ("open subscriptions"), for the screen to go to; cleared once it has. */
-    var openRequest by mutableStateOf<com.leftovers.app.util.HelpGuide.Place?>(null)
+    var openRequest by mutableStateOf<com.leftovers.app.ai.OpenTarget?>(null)
 
     private var nextKey = 0L
     private val decisions = kotlinx.coroutines.sync.Mutex()
@@ -166,6 +169,12 @@ class AssistantViewModel(private val container: AppContainer, private val assist
     private var changesThisMessage = 0
     /** A page was opened for this message: only the first, so a later one can't pull the user away again. */
     private var openedThisMessage = false
+    private var deletesThisMessage = 0
+
+    private fun counted() {
+        waiting = pending.size
+        confirmable = pending.values.count { it.second.kind != com.leftovers.app.ai.ChangeKind.DELETE }
+    }
     /** The request being answered, so Stop can cancel it. */
     private var job: Job? = null
 
@@ -223,6 +232,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         if (message.isEmpty() || busy || waiting > 0 || config.value == null) return
         rounds = 0
         changesThisMessage = 0
+        deletesThisMessage = 0
         openedThisMessage = false
         if (file != null && context != null) {
             // Read on the phone, hidden and capped, then sent as text with the message.
@@ -280,11 +290,12 @@ class AssistantViewModel(private val container: AppContainer, private val assist
             ToolOutcome(call, "The user cancelled this change. Don't retry it.")
         }
         results += outcome
-        waiting = pending.size
+        counted()
         if (pending.isEmpty()) runTurn { session!!.sendToolResults(takeResults()) } else persist()
     }
 
-    fun decideAll(apply: Boolean) = pending.keys.toList().forEach { decide(it, apply) }
+    /** Skips them all, or confirms all but the deletes: each of those takes its own tap. */
+    fun decideAll(apply: Boolean) = pending.filterValues { !apply || it.second.kind != com.leftovers.app.ai.ChangeKind.DELETE }.keys.toList().forEach { decide(it, apply) }
 
     /**
      * Stops the answer being worked on. The provider's history may be half-finished at that point, so the
@@ -360,6 +371,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         while (items.lastOrNull().let { it is ChatItem.Note && it.error }) items.removeAt(items.lastIndex)
         rounds = 0
         changesThisMessage = 0
+        deletesThisMessage = 0
         openedThisMessage = false
         dropSession()
         // The chat before that question; the question itself is what's sent now.
@@ -429,6 +441,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         results.clear()
         pending.clear()
         waiting = 0
+        confirmable = 0
     }
 
     private suspend fun ensureSession(): ChatSession {
@@ -497,6 +510,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         }
         val shared = mutableListOf<String>()
         val t = tools!!
+        // A page asked for: opened once the turn's calls are all looked at, and only if no change is left waiting.
+        var open: Pair<Int, com.leftovers.app.ai.OpenTarget>? = null
         for (call in turn.calls) {
             if (rounds > SOFT_ROUNDS) {
                 results += ToolOutcome(call, "Step limit reached. Don't call more tools; answer with what you have.", isError = true)
@@ -509,24 +524,35 @@ class AssistantViewModel(private val container: AppContainer, private val assist
                     when (val made = p.attachment) {
                         is com.leftovers.app.ai.Attachment.Chart -> items += ChatItem.Chart(nextKey++, made.chart)
                         is com.leftovers.app.ai.Attachment.File -> items += ChatItem.File(nextKey++, made)
-                        is com.leftovers.app.ai.Attachment.Open -> if (!openedThisMessage) { openedThisMessage = true; openRequest = made.place }
+                        is com.leftovers.app.ai.Attachment.Open ->
+                            if (openedThisMessage || open != null) results[results.lastIndex] = ToolOutcome(call, "Not opened: a page was already opened for this message.", isError = true)
+                            else open = results.lastIndex to made.target
                         null -> {}
                     }
                 }
                 is Prepared.Change -> {
+                    val delete = p.change.kind == com.leftovers.app.ai.ChangeKind.DELETE
                     if (changesThisMessage >= MAX_CHANGES) {
                         results += ToolOutcome(call, "Too many changes in one message. Ask the user to continue in a new message.", isError = true)
+                    } else if (delete && deletesThisMessage >= MAX_DELETES) {
+                        results += ToolOutcome(call, "At most $MAX_DELETES deletes in one message, so this one wasn't proposed. Tell the user to ask for the rest in another message.", isError = true)
                     } else {
                         changesThisMessage++
+                        if (delete) deletesThisMessage++
                         val key = nextKey++
-                        items += ChatItem.Change(key, p.change.kind, p.change.summary, ChangeState.PENDING)
+                        items += ChatItem.Change(key, p.change.kind, p.change.summary, ChangeState.PENDING, p.change.warning)
                         pending[key] = call to p.change
                     }
                 }
             }
         }
+        open?.let { (index, target) ->
+            // Leaving the chat with changes to confirm would leave them behind, unseen.
+            if (pending.isNotEmpty()) results[index] = ToolOutcome(results[index].call, "Not opened: there are changes waiting for the user to confirm here first. Say they can ask again after.", isError = true)
+            else { openedThisMessage = true; openRequest = target }
+        }
         if (shared.isNotEmpty()) items += ChatItem.Seen(nextKey++, "Looked at ${shared.joinToString(", ")}")
-        waiting = pending.size
+        counted()
         return pending.isNotEmpty()
     }
 
@@ -541,6 +567,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         const val SOFT_ROUNDS = 8
         const val HARD_ROUNDS = 10
         const val MAX_CHANGES = 15
+        // Said on the Guardrails card at the start of a chat: change both together.
+        const val MAX_DELETES = 5
         /** Earlier messages given to an AI that hasn't seen the chat. */
         const val MAX_HISTORY = 50
         const val MAX_HISTORY_CHARS = 60_000
@@ -561,7 +589,7 @@ fun AssistantScreen(
     /** A question to send straight away, e.g. from Insights; sent once, only when an AI is connected. */
     ask: String = "",
     /** Goes to a page of the app the chat was asked to open. */
-    onOpen: (com.leftovers.app.util.HelpGuide.Place) -> Unit = {},
+    onOpen: (com.leftovers.app.ai.OpenTarget) -> Unit = {},
     // Kept by the activity, not this screen: going back doesn't stop an answer, and the chat is still here
     // on return. Chats are also saved on the phone (unless that's turned off), to open again from History.
     viewModel: AssistantViewModel = viewModel(
@@ -744,7 +772,8 @@ fun AssistantScreen(
         },
     ) { padding ->
         if (cfg == null) {
-            ConnectPrompt(Modifier.padding(top = padding.calculateTopPadding())) { showSetup = true }
+            val privacy by viewModel.privacy.collectAsStateWithLifecycle()
+            ConnectPrompt(Modifier.padding(top = padding.calculateTopPadding()), !privacy.allowChanges, privacy.shareNotes) { showSetup = true }
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -752,7 +781,14 @@ fun AssistantScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (viewModel.items.isEmpty()) item(key = "suggestions") { Suggestions { viewModel.send(it) } }
+                if (viewModel.items.isEmpty()) item(key = "suggestions") {
+                    val privacy by viewModel.privacy.collectAsStateWithLifecycle()
+                    Suggestions(
+                        readOnly = !privacy.allowChanges,
+                        notesShared = privacy.shareNotes,
+                        onDevice = cfg.provider.style == com.leftovers.app.ai.ApiStyle.ON_DEVICE,
+                    ) { viewModel.send(it) }
+                }
                 items(viewModel.items, key = { it.key }) { item ->
                     // New since the screen opened (or the saved chat was): it arrives; what was there is just there.
                     val fresh = item.key > born && item.key >= viewModel.settledKey && item.key !in arrived
@@ -801,6 +837,7 @@ fun AssistantScreen(
                         is ChatItem.Change -> ChangeCard(
                             item,
                             waiting = if (item.key == viewModel.items.lastOrNull { it is ChatItem.Change && it.state == ChangeState.PENDING }?.key) viewModel.waiting else 0,
+                            confirmable = viewModel.confirmable,
                             onDecide = { apply -> viewModel.decide(item.key, apply) },
                             onDecideAll = viewModel::decideAll,
                         )
@@ -852,35 +889,37 @@ fun AssistantScreen(
 }
 
 @Composable
-private fun ConnectPrompt(modifier: Modifier, onConnect: () -> Unit) {
+private fun ConnectPrompt(modifier: Modifier, readOnly: Boolean, notesShared: Boolean, onConnect: () -> Unit) {
     val c = LocalAppColors.current
-    Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         IconTile(Lucide.BotMessageSquare, c.accent, size = 64.dp)
         Spacer(Modifier.height(16.dp))
         Text("Ask about your money, or tell it what to log", style = MaterialTheme.typography.titleLarge, color = c.textPrimary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Connect Claude, ChatGPT or Gemini with your own API key. It only sees what each question needs, and nothing changes until you tap Apply.",
+            "Connect Claude, ChatGPT or Gemini with your own API key.",
             style = MaterialTheme.typography.bodyMedium,
             color = c.textSecondary,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(20.dp))
+        // Before connecting anything: what it can and can't do with the user's money.
+        Guardrails(readOnly, notesShared, onDevice = false)
         Spacer(Modifier.height(20.dp))
         PrimaryButton("Connect an AI", onConnect, Modifier.fillMaxWidth())
     }
 }
 
 @Composable
-private fun Suggestions(onPick: (String) -> Unit) {
+private fun Suggestions(readOnly: Boolean, notesShared: Boolean, onDevice: Boolean, onPick: (String) -> Unit) {
     val c = LocalAppColors.current
     Column(Modifier.padding(top = 4.dp)) {
-        Text("Ask about your money, or tell it what to log.", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.padding(start = 6.dp))
-        Text(
-            "Changes always wait for you to confirm.",
-            style = MaterialTheme.typography.bodySmall,
-            color = c.textSecondary,
-            modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 12.dp),
-        )
+        Guardrails(readOnly, notesShared, onDevice)
+        Spacer(Modifier.height(18.dp))
+        Text("Ask about your money, or tell it what to log.", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
         Glass(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 suggestions.forEachIndexed { i, text ->
@@ -895,6 +934,58 @@ private fun Suggestions(onPick: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * What keeps the assistant in bounds, at the start of every chat, so it can be trusted with the user's money. Each
+ * line is enforced by the app itself, not just asked of the AI, and follows the user's own settings.
+ */
+@Composable
+private fun Guardrails(readOnly: Boolean, notesShared: Boolean, onDevice: Boolean) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(22.dp)
+    // Nearly solid, whatever the wallpaper: something to read, not glance at.
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(c.background.copy(alpha = 0.9f)).background(c.positive.copy(alpha = 0.06f))
+            .border(1.dp, c.positive.copy(alpha = 0.3f), shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lucide.ShieldCheck, contentDescription = null, tint = c.positive, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("Guardrails", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                Text("Built into Leftovers, not just asked of the AI", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+        }
+        GuardLine(
+            Lucide.Check,
+            if (readOnly) "Read-only: it can look things up, but can't change anything."
+            else "Nothing changes until you tap Confirm. Each change is shown to you first.",
+        )
+        if (!readOnly) GuardLine(Lucide.Trash2, "Deletes take a tap each, at most 5 a message, and deleted entries can be restored from Recently deleted.")
+        if (!readOnly) GuardLine(Lucide.TriangleAlert, "Amounts far bigger than you usually log, and dates ahead, are flagged before you confirm.")
+        GuardLine(Lucide.Lock, "It can't touch your settings, accounts, backups or app lock, delete categories, or see your AI key.")
+        GuardLine(
+            if (onDevice) Lucide.Smartphone else Lucide.EyeOff,
+            when {
+                onDevice -> "Runs on this phone: nothing you ask leaves it."
+                notesShared -> "It's sent only what each question needs, notes included as you allowed."
+                else -> "It's sent only what each question needs. Your notes stay private."
+            },
+        )
+        GuardLine(Lucide.FileText, "Files it makes stay in the app until you tap Save or Share.")
+    }
+}
+
+@Composable
+private fun GuardLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    val c = LocalAppColors.current
+    Row(verticalAlignment = Alignment.Top) {
+        Icon(icon, contentDescription = null, tint = c.textSecondary, modifier = Modifier.padding(top = 1.dp).size(16.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
     }
 }
 
@@ -1070,7 +1161,7 @@ private fun FileCard(file: com.leftovers.app.ai.Attachment.File, onSave: () -> U
 }
 
 @Composable
-private fun ChangeCard(item: ChatItem.Change, waiting: Int, onDecide: (Boolean) -> Unit, onDecideAll: (Boolean) -> Unit) {
+private fun ChangeCard(item: ChatItem.Change, waiting: Int, confirmable: Int, onDecide: (Boolean) -> Unit, onDecideAll: (Boolean) -> Unit) {
     val c = LocalAppColors.current
     val icon = when (item.kind) {
         ChangeKind.ADD -> Lucide.Plus
@@ -1097,15 +1188,31 @@ private fun ChangeCard(item: ChatItem.Change, waiting: Int, onDecide: (Boolean) 
             }
             when (item.state) {
                 ChangeState.PENDING -> {
+                    // What looks off, checked by the app (not the AI): said before it's confirmed.
+                    item.warning?.let { w ->
+                        Row(
+                            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.warning.copy(alpha = 0.12f)).padding(10.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(Lucide.TriangleAlert, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(w, style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         DecisionButton("Not now", primary = false, Modifier.weight(1f)) { onDecide(false) }
                         DecisionButton(if (item.kind == ChangeKind.DELETE) "Delete" else "Confirm", primary = true, Modifier.weight(1f), danger = item.kind == ChangeKind.DELETE) { onDecide(true) }
                     }
                     if (waiting > 1) {
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Skip all $waiting", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.pressable({ onDecideAll(false) }, pressedScale = 0.95f).padding(6.dp))
-                            Text("Confirm all $waiting", style = MaterialTheme.typography.labelMedium, color = c.accent, modifier = Modifier.pressable({ onDecideAll(true) }, pressedScale = 0.95f).padding(6.dp))
+                            // Deletes are left out: each takes its own tap.
+                            if (confirmable > 1) Text(
+                                if (confirmable < waiting) "Confirm all $confirmable but deletes" else "Confirm all $confirmable",
+                                style = MaterialTheme.typography.labelMedium, color = c.accent,
+                                modifier = Modifier.pressable({ onDecideAll(true) }, pressedScale = 0.95f).padding(6.dp),
+                            )
                         }
                     }
                 }

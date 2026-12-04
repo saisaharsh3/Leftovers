@@ -366,10 +366,21 @@ fun LeftoversNavHost(
                         )
                     }
                     screen(Routes.ASSISTANT, listOf(navArgument("ask") { type = NavType.StringType; defaultValue = "" })) { entry ->
-                        AssistantScreen(onBack = back, ask = entry.arguments?.getString("ask").orEmpty(), onOpen = { place ->
+                        AssistantScreen(onBack = back, ask = entry.arguments?.getString("ask").orEmpty(), onOpen = { target ->
                             // A tab opens as if tapped in the tab bar, leaving the chat behind, so the app is just the app
                             // again (the chat is kept by the activity and is there on coming back). Other pages open over
                             // the chat, so back returns to it.
+                            val place = when (target) {
+                                is com.leftovers.app.ai.OpenTarget.Page -> target.place
+                                is com.leftovers.app.ai.OpenTarget.Entry -> { nav.navigate(Routes.edit(target.id)); return@AssistantScreen }
+                                is com.leftovers.app.ai.OpenTarget.Goal -> { nav.navigate(Routes.goal(target.id)); return@AssistantScreen }
+                                is com.leftovers.app.ai.OpenTarget.Subscription -> { nav.navigate(Routes.subscriptions(target.income, target.id)); return@AssistantScreen }
+                                is com.leftovers.app.ai.OpenTarget.Recap -> { nav.navigate(Routes.recap(target.period)); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.Help -> { nav.navigate(Routes.HELP); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.Detected -> { nav.navigate(Routes.DETECTED); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.AddIncome -> { nav.navigate(Routes.add(income = true)); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.Transfer -> { nav.navigate(Routes.add(transfer = 0L)); return@AssistantScreen }
+                            }
                             when (place) {
                                 com.leftovers.app.util.HelpGuide.Place.HOME -> nav.switchTab(Routes.HOME)
                                 com.leftovers.app.util.HelpGuide.Place.ACTIVITY -> nav.switchTab(Routes.ACTIVITY)
