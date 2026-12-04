@@ -38,6 +38,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.billsOn
 import com.leftovers.app.data.BudgetPlan
 import com.leftovers.app.data.Category
@@ -108,6 +109,7 @@ class BudgetsViewModel(
     private val repository: TransactionRepository,
     settings: SettingsRepository,
     planning: PlanningRepository,
+    accounts: com.leftovers.app.data.AccountRepository,
 ) : ViewModel() {
     private val month = YearMonth.now()
 
@@ -115,9 +117,9 @@ class BudgetsViewModel(
         settings.settings,
         repository.categories,
         repository.allTransactions,
-        planning.recurring,
+        combine(planning.recurring, accounts.accounts, ::Pair),
         combine(planning.goals, planning.allDeposits, ::Pair),
-    ) { s, categories, all, recurring, (goals, deposits) ->
+    ) { s, categories, all, (recurring, accountList), (goals, deposits) ->
         val cycle = s.plan.cycleOf(LocalDate.now())
         val items = all.filter { it.date in cycle }
         val breakdown = s.plan.breakdownFor(cycle.month, all)
@@ -135,7 +137,11 @@ class BudgetsViewModel(
             // What uses the budget: not accounts left out of it (#33), nor spending outside an envelope (#42).
             totalSpent = items.filter { !it.outOfBudget }.totalOf(TxType.EXPENSE),
             daysLeft = cycle.daysLeft(),
-            today = dailyBudget(budget, items, pending, periodEnd = cycle.end, billsToday = if (s.plan.envelope) 0L else items.billsOn(LocalDate.now(), recurring)),
+            // The same as Home: never more than the money there is (#87).
+            today = dailyBudget(
+                budget, items, pending, periodEnd = cycle.end, billsToday = if (s.plan.envelope) 0L else items.billsOn(LocalDate.now(), recurring),
+                available = accountList.availableFor(s.plan),
+            ),
             pendingSubscriptions = pending,
             goalsMonthly = goals.filter { !it.reached }.sumOf { it.monthlyNeeded() },
             buckets = if (!s.plan.buckets) emptyList() else {

@@ -85,6 +85,32 @@ fun List<TransactionItem>.billsOn(day: LocalDate, recurring: List<RecurringItem>
  * left out of the budget isn't money to spend, so it doesn't lift the limit. Null when none of them has a starting
  * balance: then the balances only add up entries, and say nothing about what's really there.
  */
+/**
+ * What Safe to spend can't go past for [plan]: for an envelope kept in one account, that account's balance, whether or
+ * not it counts in Safe to spend, as the envelope's money is there (#87); otherwise [spendableMoney]. Null when the
+ * balance isn't kept (no starting balance), so nothing caps it.
+ */
+fun List<AccountWithBalance>.availableFor(plan: BudgetPlan): Long? {
+    val id = plan.rangeAccount?.takeIf { plan.envelope } ?: return spendableMoney()
+    val account = firstOrNull { it.id == id } ?: return null
+    return account.balanceMinor.takeIf { account.openingMinor != 0L || account.openingNative != null }
+}
+
+/**
+ * An envelope's view of the entries (#42): expenses it doesn't cover are marked out of the budget, so every figure that
+ * follows the budget leaves them out. Those from the account an envelope is kept in count even when that account is
+ * left out of Safe to spend: choosing it for the envelope says they're its spending (#87).
+ */
+fun envelopeScoped(items: List<TransactionItem>, p: BudgetPlan): List<TransactionItem> =
+    if (!p.envelope) items else items.map {
+        when {
+            it.type != TxType.EXPENSE -> it
+            !p.counts(it) -> if (it.outOfBudget) it else it.copy(outOfBudget = true)
+            it.outOfBudget && p.rangeAccount != null && it.accountId == p.rangeAccount -> it.copy(outOfBudget = false)
+            else -> it
+        }
+    }
+
 fun List<AccountWithBalance>.spendableMoney(): Long? {
     val counted = filterNot { it.outOfBudget }
     if (counted.none { it.openingMinor != 0L || it.openingNative != null }) return null

@@ -29,6 +29,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.billsOn
 import com.leftovers.app.data.periodName
 import com.leftovers.app.data.BudgetMode
@@ -87,14 +88,15 @@ class PlanViewModel(
     repository: TransactionRepository,
     settings: SettingsRepository,
     planning: PlanningRepository,
+    accounts: com.leftovers.app.data.AccountRepository,
 ) : ViewModel() {
     val state: StateFlow<PlanUiState> = combine(
         repository.allTransactions,
         settings.settings,
         planning.recurring,
         planning.goals,
-        planning.debts,
-    ) { all, s, recurring, goals, debts ->
+        combine(planning.debts, accounts.accounts, ::Pair),
+    ) { all, s, recurring, goals, (debts, accountList) ->
         val open = debts.openBalances()
         val cycle = s.plan.cycleOf(java.time.LocalDate.now())
         val items = all.filter { it.date in cycle }
@@ -107,6 +109,8 @@ class PlanViewModel(
             dailyLimit = dailyBudget(
                 budget, items, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
                 billsToday = if (s.plan.envelope) 0L else items.billsOn(java.time.LocalDate.now(), recurring),
+                // The same as Home: never more than the money there is (#87).
+                available = accountList.availableFor(s.plan),
             )?.dailyLimit ?: 0,
             pace = run {
                 val days = (cycle.end.toEpochDay() - cycle.start.toEpochDay() + 1).toFloat()

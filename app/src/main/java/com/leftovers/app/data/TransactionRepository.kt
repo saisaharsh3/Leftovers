@@ -24,8 +24,7 @@ class TransactionRepository(
     val allTransactions: Flow<List<TransactionItem>> =
         kotlinx.coroutines.flow.combine(transactionDao.observeAll(), plan) { items, p -> scoped(items, p) }.sharedLive()
 
-    private fun scoped(items: List<TransactionItem>, p: BudgetPlan): List<TransactionItem> =
-        if (!p.envelope) items else items.map { if (it.type == TxType.EXPENSE && !it.outOfBudget && !p.counts(it)) it.copy(outOfBudget = true) else it }
+    private fun scoped(items: List<TransactionItem>, p: BudgetPlan): List<TransactionItem> = envelopeScoped(items, p)
 
     fun transactionsIn(month: YearMonth): Flow<List<TransactionItem>> =
         transactionDao.observeRange(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay())

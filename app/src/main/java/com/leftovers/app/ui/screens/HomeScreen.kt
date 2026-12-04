@@ -16,7 +16,7 @@ import androidx.compose.material3.TextButton
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import com.leftovers.app.data.billsOn
-import com.leftovers.app.data.spendableMoney
+import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.AccountWithBalance
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -198,8 +198,8 @@ class HomeViewModel(
             today = dailyBudget(
                 budget, budgetItems, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
                 billsToday = if (s.plan.envelope) 0L else budgetItems.billsOn(todayDate, recurring),
-                // Never more than the accounts hold (#87).
-                available = accountList.spendableMoney(),
+                // Never more than the accounts hold, or an envelope's own account (#87).
+                available = accountList.availableFor(s.plan),
             ),
             // Today's bills were set aside already, so they aren't counted against today (#74).
             spentToday = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.epochDay == todayDate.toEpochDay() }.sumOf { it.amountMinor } -

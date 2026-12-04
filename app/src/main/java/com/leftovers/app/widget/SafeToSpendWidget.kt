@@ -32,7 +32,7 @@ import androidx.glance.unit.ColorProvider
 import com.leftovers.app.LeftoversApp
 import com.leftovers.app.MainActivity
 import com.leftovers.app.data.billsOn
-import com.leftovers.app.data.spendableMoney
+import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.dailyBudget
 import com.leftovers.app.data.pendingExpenses
@@ -80,7 +80,7 @@ class SafeToSpendWidget : GlanceAppWidget() {
             if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle),
             periodEnd = cycle.end,
             billsToday = if (s.plan.envelope) 0L else items.billsOn(today, recurring),
-            available = container.accounts.accounts.first().spendableMoney(),
+            available = container.accounts.accounts.first().availableFor(s.plan),
         )
         val daysLeft = cycle.daysLeft(today)
         val left = if (daysLeft == 1) "Last day" else "$daysLeft days left this month"
