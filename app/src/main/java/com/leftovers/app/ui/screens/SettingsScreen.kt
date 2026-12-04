@@ -1927,7 +1927,7 @@ private fun LockOptionsSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Lock options", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            Text("Unlock with", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 4.dp))
+            com.leftovers.app.ui.components.FormLabel("Unlock with")
             SegmentedToggle(
                 options = listOfNotNull("PHONE".takeIf { phoneLock }, "PIN", "PASSWORD"),
                 selected = method,

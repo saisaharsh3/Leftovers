@@ -514,9 +514,7 @@ private fun ShoppingItemSheet(item: ShoppingItem, boughtBefore: List<ShoppingIte
                 )
                 MoneyField(rate, { rate = it }, Modifier.weight(1.4f), label = if (unit.isBlank()) "Rate, each" else "Rate per $unit")
             }
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Units) { (u, label) -> Chip(label, { unit = u }, selected = unit == u) }
-            }
+            com.leftovers.app.ui.components.ChoiceRail(Units.map { it.first }, unit, { u -> Units.first { it.first == u }.second }, { unit = it })
             edited.totalMinor?.let {
                 Text("Comes to ${money.format(it)}", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
             }

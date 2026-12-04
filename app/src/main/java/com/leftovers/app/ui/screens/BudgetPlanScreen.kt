@@ -618,13 +618,10 @@ private fun PeriodCard(viewModel: BudgetPlanViewModel, plan: BudgetPlan) {
     Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MoneyDial(viewModel.periodText, { viewModel.periodText = it }, label = "Budget " + periodName(viewModel.periodDays))
-            Text("Every", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 4.dp))
+            com.leftovers.app.ui.components.FormLabel("Every")
             // Common lengths, up to three months, without typing (#61).
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(7 to "Week", 14 to "2 weeks", 28 to "4 weeks", 42 to "6 weeks", 56 to "8 weeks", 84 to "12 weeks").forEach { (d, label) ->
-                    com.leftovers.app.ui.components.Chip(label, { viewModel.periodDays = d }, selected = viewModel.periodDays == d)
-                }
-            }
+            val lengths = listOf(7 to "Week", 14 to "2 weeks", 28 to "4 weeks", 42 to "6 weeks", 56 to "8 weeks", 84 to "12 weeks")
+            com.leftovers.app.ui.components.ChoiceRail(lengths.map { it.first }, viewModel.periodDays, { d -> lengths.first { it.first == d }.second }, { viewModel.periodDays = it })
             // Any other length: a day either way, held to go faster.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 com.leftovers.app.ui.components.RoundButton(Lucide.Minus, "A day shorter", { viewModel.periodDays = (viewModel.periodDays - 1).coerceAtLeast(1) }, enabled = viewModel.periodDays > 1)
@@ -715,15 +712,11 @@ private fun RangeCard(viewModel: BudgetPlanViewModel) {
                     placeholder = "Entries tagged, like #trip", modifier = Modifier.fillMaxWidth(),
                 )
                 val accountList by viewModel.accountList.collectAsStateWithLifecycle()
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.leftovers.app.ui.components.Chip("Any account", { viewModel.rangeAccount = null }, selected = viewModel.rangeAccount == null)
-                    accountList.forEach { a ->
-                        com.leftovers.app.ui.components.Chip(
-                            a.name, { viewModel.rangeAccount = a.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[a.icon],
-                            iconTint = androidx.compose.ui.graphics.Color(a.color), selected = viewModel.rangeAccount == a.id,
-                        )
-                    }
-                }
+                com.leftovers.app.ui.components.AccountCards(
+                    listOf(com.leftovers.app.ui.components.AccountChoice(null, "Any account", null, c.textTertiary, null)) + accountChoices(accountList),
+                    viewModel.rangeAccount,
+                    { viewModel.rangeAccount = it },
+                )
                 val tag = viewModel.rangeTagText.trim().removePrefix("#")
                 Text(
                     when {

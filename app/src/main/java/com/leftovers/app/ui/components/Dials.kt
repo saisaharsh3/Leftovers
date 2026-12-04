@@ -27,6 +27,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -551,6 +555,100 @@ fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Lon
                 style = MaterialTheme.typography.labelSmall,
                 color = c.textTertiary,
             )
+        }
+    }
+}
+
+/**
+ * One choice of a few, on a rail: the options in a row, and the chosen one under an accent pill that slides from the
+ * old choice to the new with a tick you feel. Runs on sideways, and keeps the choice in view, when they don't all
+ * fit. [selected] not among [options] (a name typed in, say) leaves no pill.
+ */
+@Composable
+fun <T> ChoiceRail(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: (T) -> ImageVector? = { null },
+    iconTint: (T) -> Color? = { null },
+) {
+    val c = LocalAppColors.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    // Where each option sits in the row, in px: its left edge and width.
+    val spots = remember { androidx.compose.runtime.mutableStateMapOf<Int, Pair<Float, Float>>() }
+    val at = options.indexOf(selected)
+    val spot = spots[at]
+    val x by animateFloatAsState(spot?.first ?: 0f, spring(dampingRatio = 0.78f, stiffness = 420f), label = "pillX")
+    val w by animateFloatAsState(spot?.second ?: 0f, spring(dampingRatio = 0.78f, stiffness = 420f), label = "pillW")
+    val shown by animateFloatAsState(if (spot != null) 1f else 0f, label = "pill")
+    // The choice kept in view, near the middle.
+    LaunchedEffect(at, spot) {
+        if (spot != null && scroll.maxValue > 0) {
+            scroll.animateScrollTo((spot.first + spot.second / 2 - scroll.viewportSize / 2f).toInt().coerceIn(0, scroll.maxValue))
+        }
+    }
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                // Faded ends only where there's more to scroll to.
+                val edge = with(density) { 24.dp.toPx() } / size.width
+                if (scroll.value > 0 || scroll.value < scroll.maxValue) {
+                    drawRect(
+                        Brush.horizontalGradient(
+                            0f to (if (scroll.value > 0) Color.Transparent else Color.Black),
+                            edge to Color.Black,
+                            1f - edge to Color.Black,
+                            1f to (if (scroll.value < scroll.maxValue) Color.Transparent else Color.Black),
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
+    ) {
+        Row(
+            Modifier
+                .horizontalScroll(scroll)
+                .clip(shape)
+                .background(c.glass)
+                .border(1.dp, glassBorder(c), shape)
+                .padding(4.dp)
+                .drawBehind {
+                    if (shown > 0f && w > 0f) {
+                        drawRoundRect(
+                            c.accent.copy(alpha = shown),
+                            topLeft = Offset(x, 0f),
+                            size = androidx.compose.ui.geometry.Size(w, size.height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+                        )
+                    }
+                },
+        ) {
+            options.forEachIndexed { i, option ->
+                val on = i == at
+                val text by animateColorAsState(if (on) c.onAccent else c.textPrimary, label = "railText")
+                Row(
+                    Modifier
+                        .onPlaced { spots[i] = it.positionInParent().x to it.size.width.toFloat() }
+                        .clip(shape)
+                        .pressable({ if (!on) Haptics.select(view); onSelect(option) }, pressedScale = 0.94f)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    icon(option)?.let {
+                        Icon(it, contentDescription = null, tint = if (on) c.onAccent else (iconTint(option) ?: c.textSecondary), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(label(option), style = MaterialTheme.typography.labelLarge, color = text, maxLines = 1)
+                }
+            }
         }
     }
 }

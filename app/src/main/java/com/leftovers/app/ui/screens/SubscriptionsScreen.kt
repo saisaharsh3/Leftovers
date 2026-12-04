@@ -697,25 +697,22 @@ private fun RecurringEditor(
                 Modifier.fillMaxWidth(),
             )
             GlassTextField(name, { name = it.take(30) }, placeholder = if (type == TxType.INCOME) "e.g. Salary" else "e.g. Netflix", label = "Name")
-            // How often, as chips: five choices don't fit one bar on a phone without crowding.
+            // How often, on a rail that runs on sideways: five choices don't fit one bar on a phone.
             com.leftovers.app.ui.components.FormLabel("Repeats")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                (cycles + CUSTOM).forEach { option ->
-                    Chip(
-                        if (option == CUSTOM) "Custom" else cycleLabel(option),
-                        {
-                            if (option == CUSTOM) {
-                                custom = true
-                                if (every in cycles) every = 2
-                            } else {
-                                custom = false
-                                every = option
-                            }
-                        },
-                        selected = if (option == CUSTOM) custom else !custom && every == option,
-                    )
-                }
-            }
+            com.leftovers.app.ui.components.ChoiceRail(
+                cycles + CUSTOM,
+                if (custom) CUSTOM else every,
+                { if (it == CUSTOM) "Custom" else cycleLabel(it) },
+                { option ->
+                    if (option == CUSTOM) {
+                        custom = true
+                        if (every in cycles) every = 2
+                    } else {
+                        custom = false
+                        every = option
+                    }
+                },
+            )
             if (custom) {
                 // Every N months, dragged on a tape marked in months and years, up to ten years.
                 com.leftovers.app.ui.components.MonthDial(every, { every = it }, range = 1..120, caption = if (every < 12 && 12 % every == 0) "${12 / every} times a year" else null, labelEvery = 12)
@@ -769,14 +766,17 @@ private fun RecurringEditor(
             }
 
             if (every > 1) {
-                Text(if (every == 12) "Month" else "Next charge", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Yearly lists Jan–Dec; shorter cycles list the coming months.
-                    monthChoices.sortedBy { if (every == 12) it.monthValue else 0 }.forEach { m ->
+                com.leftovers.app.ui.components.FormLabel(if (every == 12) "Month" else "Next charge")
+                // Yearly lists Jan–Dec; shorter cycles list the coming months.
+                com.leftovers.app.ui.components.ChoiceRail(
+                    monthChoices.sortedBy { if (every == 12) it.monthValue else 0 },
+                    nextMonth,
+                    { m ->
                         val short = m.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
-                        Chip(if (every != 12 && m.year != now.year) "$short ${m.year % 100}" else short, { billMonth = m.toString() }, selected = m == nextMonth)
-                    }
-                }
+                        if (every != 12 && m.year != now.year) "$short ${m.year % 100}" else short
+                    },
+                    { billMonth = it.toString() },
+                )
             }
             val monthName = nextMonth.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
             val dayText = if (day == 31) "the last day of" else day.toString()
@@ -1150,24 +1150,25 @@ internal fun PayBillSheet(
                 )
             }
             MoneyDial(amountText, { amountText = it }, label = "Amount")
-            Text("When", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val choices = listOf(today, today.minusDays(1), dueDate).filter { it <= today }.distinct()
-                choices.forEach { date ->
-                    val label = when (date) {
+            com.leftovers.app.ui.components.FormLabel("When")
+            // Today, yesterday or its day, and any other day from a calendar: last, showing the day picked there.
+            val choices = listOf(today, today.minusDays(1), dueDate).filter { it <= today }.distinct()
+            val other = choices.none { it.toEpochDay() == day }
+            val options: List<LocalDate?> = choices + null
+            com.leftovers.app.ui.components.ChoiceRail(
+                options,
+                if (other) null else LocalDate.ofEpochDay(day),
+                { date ->
+                    when (date) {
+                        null -> if (other) LocalDate.ofEpochDay(day).friendlyLabel() else "Another day"
                         today -> "Today"
                         today.minusDays(1) -> "Yesterday"
                         else -> "On its day, " + date.friendlyLabel()
                     }
-                    com.leftovers.app.ui.components.Chip(label, onClick = { day = date.toEpochDay() }, selected = day == date.toEpochDay())
-                }
-                // Any other day, from a calendar: the chosen one shows on the chip.
-                val other = choices.none { it.toEpochDay() == day }
-                com.leftovers.app.ui.components.Chip(
-                    if (other) LocalDate.ofEpochDay(day).friendlyLabel() else "Another day",
-                    onClick = { calendar = true }, selected = other, icon = Lucide.Calendar,
-                )
-            }
+                },
+                { date -> if (date == null) calendar = true else day = date.toEpochDay() },
+                icon = { if (it == null) Lucide.Calendar else null },
+            )
             if (calendar) {
                 DayPickerDialog(LocalDate.ofEpochDay(day), if (income) "Which day did it come in?" else "Which day was it paid?", onPick = { day = it.toEpochDay() }, onDismiss = { calendar = false })
             }
@@ -1178,11 +1179,12 @@ internal fun PayBillSheet(
             // Paid before its day: keep the day it's due, or move it to the day it was paid from now on.
             val paidOn = LocalDate.ofEpochDay(day).dayOfMonth
             if (early && paidOn != item.dayOfMonth) {
-                Text("Next time", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.leftovers.app.ui.components.Chip("On the ${item.dayOfMonth.ordinalText()}, as usual", onClick = { moveDay = false }, selected = !moveDay)
-                    com.leftovers.app.ui.components.Chip("On the ${paidOn.ordinalText()} from now on", onClick = { moveDay = true }, selected = moveDay)
-                }
+                com.leftovers.app.ui.components.FormLabel("Next time")
+                com.leftovers.app.ui.components.ChoiceRail(
+                    listOf(false, true), moveDay,
+                    { if (it) "On the ${paidOn.ordinalText()} from now on" else "On the ${item.dayOfMonth.ordinalText()}, as usual" },
+                    { moveDay = it },
+                )
             }
             PrimaryButton(if (income) "Received" else "Paid", {
                 onDismiss()

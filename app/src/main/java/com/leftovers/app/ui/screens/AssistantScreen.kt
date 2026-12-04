@@ -1376,20 +1376,16 @@ fun AssistantSetupSheet(onDismiss: () -> Unit, viewModel: AssistantSetupViewMode
                 }
             }
 
-            Text(if (current == null) "Connect" else "Set up another AI", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The phone's own AI is offered in every build; one without it says where to get the version that has it.
-                AiProvider.entries.forEach { p ->
-                    Chip(p.label, {
-                        if (p != provider) {
-                            provider = p
-                            model = if (current?.provider == p) current.model else p.defaultModel
-                            loaded = emptyList()
-                            loadError = null
-                        }
-                    }, selected = provider == p)
+            com.leftovers.app.ui.components.FormLabel(if (current == null) "Connect" else "Set up another AI")
+            // The phone's own AI is offered in every build; one without it says where to get the version that has it.
+            com.leftovers.app.ui.components.ChoiceRail(AiProvider.entries, provider, { it.label }, { p ->
+                if (p != provider) {
+                    provider = p
+                    model = if (current?.provider == p) current.model else p.defaultModel
+                    loaded = emptyList()
+                    loadError = null
                 }
-            }
+            })
             provider.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.warning, modifier = Modifier.padding(start = 6.dp)) }
             val local = provider == AiProvider.ON_DEVICE
             // This build doesn't have it (F-Droid's, or the plain APK): the GitHub one with it installs over this one.
@@ -1423,12 +1419,10 @@ fun AssistantSetupSheet(onDismiss: () -> Unit, viewModel: AssistantSetupViewMode
                     )
                 }
 
-                Text("Model", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                com.leftovers.app.ui.components.FormLabel("Model")
                 val modelChoices = (provider.suggestedModels + loaded).distinct()
                 if (modelChoices.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        modelChoices.take(40).forEach { m -> Chip(m, { model = m }, selected = model == m) }
-                    }
+                    com.leftovers.app.ui.components.ChoiceRail(modelChoices.take(40), model, { it }, { model = it })
                 }
                 GlassTextField(model, { model = it.trim().take(100) }, placeholder = provider.defaultModel.ifEmpty { "model name" }, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii)
                 val keyForLoad = key.ifEmpty { savedKey.orEmpty() }
@@ -1465,7 +1459,7 @@ fun AssistantSetupSheet(onDismiss: () -> Unit, viewModel: AssistantSetupViewMode
                     }, pressedScale = 0.97f),
                 )
 
-                Text("Answer style", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                com.leftovers.app.ui.components.FormLabel("Answer style")
                 SegmentedToggle(listOf(false, true), thorough, { if (it) "Thorough" else "Quick" }, {
                     thorough = it
                     if (current != null) viewModel.settings.setThorough(it)

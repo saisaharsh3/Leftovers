@@ -648,45 +648,36 @@ private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Un
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Filter", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            @Composable
-            fun Section(title: String, content: @Composable () -> Unit) {
-                Text(title, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-            }
-            Section("Sort") {
-                ActivitySort.entries.forEach { o ->
-                    Chip(
-                        o.label, { onChange(f.copy(sort = o)) },
-                        icon = when (o) { ActivitySort.NEWEST -> Lucide.Calendar; ActivitySort.HIGHEST -> Lucide.TrendingUp; ActivitySort.LOWEST -> Lucide.TrendingDown },
-                        selected = o == f.sort,
-                    )
-                }
-            }
+            // Each a rail, with All first to stop filtering by it.
+            com.leftovers.app.ui.components.FormLabel("Sort")
+            com.leftovers.app.ui.components.ChoiceRail(
+                ActivitySort.entries, f.sort, { it.label }, { onChange(f.copy(sort = it)) },
+                icon = { o -> when (o) { ActivitySort.NEWEST -> Lucide.Calendar; ActivitySort.HIGHEST -> Lucide.TrendingUp; ActivitySort.LOWEST -> Lucide.TrendingDown } },
+            )
             if (state.accounts.isNotEmpty()) {
-                Section("Account") {
-                    state.accounts.forEach { a ->
-                        Chip(a.name, { onChange(f.copy(accountId = a.id.takeIf { it != f.accountId })) }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = a.id == f.accountId)
-                    }
-                }
+                com.leftovers.app.ui.components.FormLabel("Account")
+                com.leftovers.app.ui.components.ChoiceRail(
+                    listOf(null) + state.accounts, state.accounts.firstOrNull { it.id == f.accountId },
+                    { it?.name ?: "All" }, { onChange(f.copy(accountId = it?.id)) },
+                    icon = { a -> a?.let { CategoryIcons[it.icon] } }, iconTint = { a -> a?.let { Color(it.color) } },
+                )
             }
-            Section("Category") {
-                state.categories.forEach { cat ->
-                    Chip(cat.name, { onChange(f.copy(categoryId = cat.id.takeIf { it != f.categoryId })) }, icon = CategoryIcons[cat.icon], iconTint = Color(cat.color), selected = cat.id == f.categoryId)
-                }
-            }
-            Section("Tag") {
-                if (state.tags.isEmpty()) {
-                    Text(
-                        "Add #tags to notes, like \"Dinner #goa\", to group entries across categories and months.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textTertiary,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                } else {
-                    state.tags.forEach { t ->
-                        Chip("#$t", { onChange(f.copy(tag = t.takeIf { it != f.tag })) }, selected = t == f.tag)
-                    }
-                }
+            com.leftovers.app.ui.components.FormLabel("Category")
+            com.leftovers.app.ui.components.ChoiceRail(
+                listOf(null) + state.categories, state.categories.firstOrNull { it.id == f.categoryId },
+                { it?.name ?: "All" }, { onChange(f.copy(categoryId = it?.id)) },
+                icon = { cat -> cat?.let { CategoryIcons[it.icon] } }, iconTint = { cat -> cat?.let { Color(it.color) } },
+            )
+            com.leftovers.app.ui.components.FormLabel("Tag")
+            if (state.tags.isEmpty()) {
+                Text(
+                    "Add #tags to notes, like \"Dinner #goa\", to group entries across categories and months.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textTertiary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            } else {
+                com.leftovers.app.ui.components.ChoiceRail(listOf<String?>(null) + state.tags, f.tag, { it?.let { t -> "#$t" } ?: "All" }, { onChange(f.copy(tag = it)) })
             }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

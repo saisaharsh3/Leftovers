@@ -166,9 +166,7 @@ fun EmailSetupSheet(onDismiss: () -> Unit, viewModel: EmailSetupViewModel = view
             // Not saveable on purpose: the password isn't kept in saved UI state.
             var password by androidx.compose.runtime.remember { mutableStateOf("") }
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MailProvider.entries.forEach { p -> Chip(p.label, { provider = p }, selected = p == provider) }
-            }
+            com.leftovers.app.ui.components.ChoiceRail(MailProvider.entries, provider, { it.label }, { provider = it })
             if (provider == MailProvider.OTHER) {
                 GlassTextField(host, { host = it.trim().take(100) }, placeholder = "imap.example.com", label = "IMAP server", keyboardType = KeyboardType.Uri)
             }

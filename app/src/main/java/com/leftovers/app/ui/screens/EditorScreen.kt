@@ -2606,7 +2606,7 @@ private fun SplitBody(
                     }
                 }
             }
-            Text("Add a part", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+            com.leftovers.app.ui.components.FormLabel("Add a part")
             com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.id != mainCategory?.id }), pick, { pick = it })
             val canAdd = pick != null && partMinor > 0 && partMinor < rest
             fun addPart() {
