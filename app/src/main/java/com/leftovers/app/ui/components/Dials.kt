@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -560,12 +562,158 @@ fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Lon
 }
 
 /**
- * One choice of a few, on a rail: the options in a row, and the chosen one under an accent pill that slides from the
- * old choice to the new with a tick you feel. Runs on sideways, and keeps the choice in view, when they don't all
- * fit. [selected] not among [options] (a name typed in, say) leaves no pill.
+ * One choice of a few. When they all fit across, a rail: the chosen one under an accent pill that slides from the old
+ * choice to the new. When they don't, a wheel like the amount's dial: swipe it and the one that comes to rest in the
+ * middle is chosen, filled in the accent, the others fading away to the sides; tap one and it glides to the middle.
+ * A tick you feel at each change either way. [selected] not among [options] (a name typed in, say) chooses none.
  */
 @Composable
 fun <T> ChoiceRail(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: (T) -> ImageVector? = { null },
+    iconTint: (T) -> Color? = { null },
+) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Each option's width as the rail draws it: its text, 16dp either side, and its icon if it has one.
+        val widths = options.map { o ->
+            with(density) { measurer.measure(label(o), style).size.width.toDp() } + 36.dp + (if (icon(o) != null) 23.dp else 0.dp)
+        }
+        val fits = widths.fold(8.dp) { a, b -> a + b } <= maxWidth
+        if (fits) PillRail(options, selected, label, onSelect, Modifier.fillMaxWidth(), icon, iconTint)
+        else ChoiceWheel(options, selected, label, onSelect, widths, maxWidth, icon, iconTint)
+    }
+}
+
+@Composable
+private fun <T> ChoiceWheel(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    widths: List<androidx.compose.ui.unit.Dp>,
+    width: androidx.compose.ui.unit.Dp,
+    icon: (T) -> ImageVector?,
+    iconTint: (T) -> Color?,
+) {
+    val c = LocalAppColors.current
+    val view = LocalView.current
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onSelect)
+    val chosen by rememberUpdatedState(selected)
+    val at = options.indexOf(selected)
+    val centered by remember {
+        androidx.compose.runtime.derivedStateOf {
+            val info = state.layoutInfo
+            val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - mid) }?.index ?: -1
+        }
+    }
+    // Brings option [i] to the middle: straight there when opening, gliding after.
+    suspend fun centre(i: Int, glide: Boolean) {
+        if (state.layoutInfo.visibleItemsInfo.none { it.index == i }) state.scrollToItem(i)
+        val info = state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == i } ?: return
+        val delta = item.offset + item.size / 2f - (info.viewportStartOffset + info.viewportEndOffset) / 2f
+        if (glide) state.animateScrollBy(delta, spring(dampingRatio = 0.85f, stiffness = 380f)) else state.scrollBy(delta)
+    }
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(at, options) {
+        val i = if (at >= 0) at else 0
+        if (!opened) {
+            opened = true
+            centre(i, glide = false)
+        } else if (at >= 0 && at != centered && !state.isScrollInProgress) centre(at, glide = true)
+    }
+    LaunchedEffect(centered) {
+        val option = options.getOrNull(centered) ?: return@LaunchedEffect
+        if (state.isScrollInProgress && option != chosen) {
+            Haptics.select(view)
+            latest(option)
+        }
+    }
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.glass)
+            .border(1.dp, glassBorder(c), shape)
+            .padding(vertical = 4.dp),
+    ) {
+        androidx.compose.foundation.lazy.LazyRow(
+            state = state,
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(
+                state, snapPosition = androidx.compose.foundation.gestures.snapping.SnapPosition.Center,
+            ),
+            // The first and last can come to the middle too.
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = ((width - widths.first()) / 2).coerceAtLeast(0.dp),
+                end = ((width - widths.last()) / 2).coerceAtLeast(0.dp),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.horizontalGradient(0f to Color.Transparent, 0.18f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+        ) {
+            itemsIndexed(options) { i, option ->
+                val on = i == at
+                val fill by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "wheelFill")
+                Row(
+                    Modifier
+                        .width(widths[i])
+                        // Fainter and smaller the further from the middle.
+                        .graphicsLayer {
+                            val info = state.layoutInfo
+                            val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                            val item = info.visibleItemsInfo.firstOrNull { it.index == i }
+                            val d = if (item == null) 1f else (kotlin.math.abs(item.offset + item.size / 2f - mid) / (size.width * 1.6f)).coerceIn(0f, 1f)
+                            val scale = 1f - 0.12f * d
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = 1f - 0.55f * d
+                        }
+                        .clip(shape)
+                        .background(c.accent.copy(alpha = fill.coerceIn(0f, 1f)))
+                        .pressable({ scope.launch { centre(i, glide = true) } }, pressedScale = 0.94f)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    val tint = androidx.compose.ui.graphics.lerp(iconTint(option) ?: c.textSecondary, c.onAccent, fill.coerceIn(0f, 1f))
+                    icon(option)?.let {
+                        Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(
+                        label(option),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = androidx.compose.ui.graphics.lerp(c.textPrimary, c.onAccent, fill.coerceIn(0f, 1f)),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The options in a row, the chosen one under an accent pill that slides from the old choice to the new. */
+@Composable
+private fun <T> PillRail(
     options: List<T>,
     selected: T,
     label: (T) -> String,

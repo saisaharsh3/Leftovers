@@ -193,6 +193,9 @@ enum class ActivitySort(val label: String) { NEWEST("Newest"), HIGHEST("Highest"
 /** How another screen asks Activity to open: which tab, and optionally one account. */
 data class ActivityRequest(val filter: TypeFilter, val accountId: Long? = null, val tag: String? = null)
 
+/** The wheel's "All categories": no category is ever this id. */
+private const val ALL = Long.MIN_VALUE
+
 data class FilterOption(val id: Long, val name: String, val icon: String, val color: Long)
 
 data class HistoryUiState(
@@ -654,19 +657,22 @@ private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Un
                 ActivitySort.entries, f.sort, { it.label }, { onChange(f.copy(sort = it)) },
                 icon = { o -> when (o) { ActivitySort.NEWEST -> Lucide.Calendar; ActivitySort.HIGHEST -> Lucide.TrendingUp; ActivitySort.LOWEST -> Lucide.TrendingDown } },
             )
+            // Accounts as cards and categories on the wheel, as when adding a subscription, each with All first.
             if (state.accounts.isNotEmpty()) {
                 com.leftovers.app.ui.components.FormLabel("Account")
-                com.leftovers.app.ui.components.ChoiceRail(
-                    listOf(null) + state.accounts, state.accounts.firstOrNull { it.id == f.accountId },
-                    { it?.name ?: "All" }, { onChange(f.copy(accountId = it?.id)) },
-                    icon = { a -> a?.let { CategoryIcons[it.icon] } }, iconTint = { a -> a?.let { Color(it.color) } },
+                com.leftovers.app.ui.components.AccountCards(
+                    listOf(com.leftovers.app.ui.components.AccountChoice(null, "All accounts", Lucide.LayoutGrid, c.textSecondary, null)) +
+                        state.accounts.map { com.leftovers.app.ui.components.AccountChoice(it.id, it.name, CategoryIcons[it.icon], Color(it.color), null) },
+                    f.accountId,
+                    { onChange(f.copy(accountId = it)) },
                 )
             }
             com.leftovers.app.ui.components.FormLabel("Category")
-            com.leftovers.app.ui.components.ChoiceRail(
-                listOf(null) + state.categories, state.categories.firstOrNull { it.id == f.categoryId },
-                { it?.name ?: "All" }, { onChange(f.copy(categoryId = it?.id)) },
-                icon = { cat -> cat?.let { CategoryIcons[it.icon] } }, iconTint = { cat -> cat?.let { Color(it.color) } },
+            com.leftovers.app.ui.components.CategoryWheel(
+                listOf(com.leftovers.app.ui.components.CategoryChoice(ALL, "All categories", Lucide.LayoutGrid, c.textSecondary)) +
+                    state.categories.map { com.leftovers.app.ui.components.CategoryChoice(it.id, it.name, CategoryIcons[it.icon], Color(it.color)) },
+                f.categoryId ?: ALL,
+                { onChange(f.copy(categoryId = it.takeIf { id -> id != ALL })) },
             )
             com.leftovers.app.ui.components.FormLabel("Tag")
             if (state.tags.isEmpty()) {
