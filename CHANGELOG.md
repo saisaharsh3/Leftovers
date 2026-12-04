@@ -5,6 +5,27 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc8
+
+The last pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it**: if nothing serious turns up, this becomes 1.11.0.
+
+- Updates install from inside the app: in the APK ending `-ai` and in Leftovers Dev, Updates downloads the new version and hands it to Android to confirm. No more trips to GitHub. If you're on a pre-release, you're told about the next one too
+- The Updates page is redrawn: a contour map tinted by how things stand, when it last checked, and this version's links at the bottom
+- The assistant can open any page: Help, a month's recap, payments found in messages, adding income, a transfer, or one entry, goal or subscription
+- Opening Home, Activity, Insights or Plan from the assistant works like tapping the tab, so back and the tab bar behave as usual
+- Guardrails for the assistant, checked by the app itself: amounts far over what you usually log and dates ahead are flagged before you confirm, each delete takes its own tap (at most 5 a message), and it never leaves the chat while changes wait. A Guardrails line at the top of every chat says what it can and can't do
+
+### What to test
+
+1. **Update from inside the app** (the `-ai` APK or Leftovers Dev): Settings → Updates → Download and install. Allow Leftovers to install apps when asked, then confirm. Does it update, and is all your data still there?
+2. **The Updates page**: does it look right in both dark and light themes, and when there's no update?
+3. **Opening pages from the assistant**: ask it to "open plan", "take me to goals", "show last month's recap" or "open my Netflix subscription". After it opens, do back and the tab bar work as normal?
+4. **Guardrails**: ask it to add an unusually large amount (an extra zero) or something dated next week: is it flagged on the card? Ask it to delete a few entries: does Confirm all leave the deletes for a tap each?
+5. **The Guardrails line**: tap it to open and close it. Is it clear, and does it match your AI settings (read-only, notes, on this phone)?
+6. **Everyday use**: add, edit and delete entries, check Home's numbers and Insights, as you normally would.
+
+Found something? [Open an issue](https://github.com/saisaharsh3/Leftovers/issues/new) with your phone, Android version and what you did. If everything works, a comment saying so helps just as much.
+
 ## 1.11.0-rc7
 
 The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
