@@ -636,9 +636,6 @@ private fun RecurringEditor(
     var every by rememberSaveable { mutableStateOf(initial.everyMonths.takeIf { it >= 1 } ?: 1) }
     // Custom (#89): every N months or years, for what the quick picks don't cover (2 months, 15 months, 2 years).
     var custom by rememberSaveable { mutableStateOf(every !in cycles) }
-    var customYears by rememberSaveable { mutableStateOf(every !in cycles && every % 12 == 0) }
-    var customText by rememberSaveable { mutableStateOf(if (every !in cycles) (if (every % 12 == 0) every / 12 else every).toString() else "2") }
-    fun customMonths(): Int = (customText.toIntOrNull() ?: 0).coerceIn(1, if (customYears) 10 else 120) * (if (customYears) 12 else 1)
     // For bills every few months: the month of the next charge.
     var billMonth by rememberSaveable {
         mutableStateOf((if (initial.everyMonths > 1) YearMonth.from(initial.nextChargeDate()) else now).toString())
@@ -701,7 +698,7 @@ private fun RecurringEditor(
             )
             GlassTextField(name, { name = it.take(30) }, placeholder = if (type == TxType.INCOME) "e.g. Salary" else "e.g. Netflix", label = "Name")
             // How often, as chips: five choices don't fit one bar on a phone without crowding.
-            Text("Repeats", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+            com.leftovers.app.ui.components.FormLabel("Repeats")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (cycles + CUSTOM).forEach { option ->
                     Chip(
@@ -709,7 +706,7 @@ private fun RecurringEditor(
                         {
                             if (option == CUSTOM) {
                                 custom = true
-                                every = customMonths()
+                                if (every in cycles) every = 2
                             } else {
                                 custom = false
                                 every = option
@@ -720,21 +717,8 @@ private fun RecurringEditor(
                 }
             }
             if (custom) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Every", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
-                    GlassTextField(
-                        customText,
-                        { typed -> customText = typed.filter(Char::isDigit).take(3); every = customMonths() },
-                        placeholder = "2",
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                        modifier = Modifier.width(84.dp),
-                    )
-                    SegmentedToggle(
-                        listOf(false, true), customYears, { if (it) "Years" else "Months" },
-                        { customYears = it; every = customMonths() },
-                        Modifier.weight(1f),
-                    )
-                }
+                // Every N months, dragged on a tape marked in months and years, up to ten years.
+                com.leftovers.app.ui.components.MonthDial(every, { every = it }, range = 1..120, caption = if (every < 12 && 12 % every == 0) "${12 / every} times a year" else null, labelEvery = 12)
             }
             if (type == TxType.INCOME) {
                 Chip(
@@ -759,7 +743,7 @@ private fun RecurringEditor(
                     color = c.textSecondary,
                     modifier = Modifier.padding(start = 6.dp),
                 )
-            } else MoneyField(
+            } else MoneyDial(
                 amountText, { amountText = it },
                 label = when (every) {
                     1 -> "Amount every month"
@@ -776,7 +760,7 @@ private fun RecurringEditor(
                 )
             }
 
-            Text("Category", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+            com.leftovers.app.ui.components.FormLabel("Category")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 categories.filter { it.type == type && (!it.hidden || it.id == categoryId) }.forEach { cat ->
                     Chip(cat.name, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = cat.id == categoryId, onClick = { categoryId = cat.id })
@@ -784,17 +768,8 @@ private fun RecurringEditor(
             }
 
             if (accounts.size > 1) {
-                Text(
-                    if (type == TxType.INCOME) "Paid into" else "Paid from",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { a ->
-                        Chip(a.name, { accountId = a.id }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = accountId == a.id)
-                    }
-                }
+                com.leftovers.app.ui.components.FormLabel(if (type == TxType.INCOME) "Paid into" else "Paid from")
+                com.leftovers.app.ui.components.AccountCards(accountChoices(accounts), accountId, { accountId = it })
             }
 
             if (every > 1) {

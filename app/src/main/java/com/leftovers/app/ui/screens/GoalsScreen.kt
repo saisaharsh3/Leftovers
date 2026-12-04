@@ -570,18 +570,11 @@ private fun GoalEditor(
             if (link.isNotBlank() && extraLinks.size < 3 && extraLinks.all { it.isNotBlank() }) {
                 Chip("Add another shop", { extraLinks = extraLinks + "" }, icon = Lucide.Plus)
             }
-            MoneyField(targetText, { targetText = it }, label = "Target amount")
+            MoneyDial(targetText, { targetText = it }, label = "Target amount")
             if (initial == null) MoneyField(savedText, { savedText = it }, label = "Already saved (optional)")
 
-            Text("I want it in", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(Lucide.Minus, "Fewer months", { if (months > 1) months-- })
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$months month${if (months == 1) "" else "s"}", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
-                    Text("by ${targetMonth.format(monthYear)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                }
-                RoundButton(Lucide.Plus, "More months", { if (months < 120) months++ })
-            }
+            com.leftovers.app.ui.components.FormLabel("I want it in")
+            com.leftovers.app.ui.components.MonthDial(months, { months = it }, range = 1..120, caption = "by ${targetMonth.format(monthYear)}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(3, 6, 12, 24).forEach { m ->
                     val selected = months == m

@@ -402,21 +402,19 @@ fun DebtEditor(
                     matches.forEach { Chip(it, { person = it }) }
                 }
             }
-            MoneyField(amountText, { amountText = it }, label = if (amount > 0) "Amount" else "Amount (leave empty if you don't know it yet)")
+            MoneyDial(
+                amountText, { amountText = it },
+                modifier = Modifier.padding(vertical = 6.dp),
+                label = if (lent) "How much you lent" else "How much you borrowed",
+                hint = if (amount > 0) null else "Leave it at 0 if you don't know yet",
+            )
             // Lending takes the money out of this account until it's paid back; borrowing puts it in.
             if (accounts.size > 1 || (accounts.isNotEmpty() && accountId == null)) {
-                Text(
-                    if (lent) "Paid from" else "Received into",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { a ->
-                        Chip(a.name, { accountId = a.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[a.icon], iconTint = androidx.compose.ui.graphics.Color(a.color), selected = accountId == a.id)
-                    }
-                    if (initial.accountId == null && initial.id != 0L) Chip("No account", { accountId = null }, selected = accountId == null)
-                }
+                com.leftovers.app.ui.components.FormLabel(if (lent) "Paid from" else "Received into")
+                val none = if (initial.accountId == null && initial.id != 0L) {
+                    listOf(com.leftovers.app.ui.components.AccountChoice(null, "No account", null, c.textTertiary, null))
+                } else emptyList()
+                com.leftovers.app.ui.components.AccountCards(accountChoices(accounts) + none, accountId, { accountId = it })
             }
             GlassTextField(note, { note = it.take(60) }, placeholder = "e.g. Dinner at Toit", label = "Note")
             // Photos of the bill, chat screenshots or payment receipts. Everything wraps on narrow phones.

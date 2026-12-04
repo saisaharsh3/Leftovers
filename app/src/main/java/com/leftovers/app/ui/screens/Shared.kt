@@ -241,6 +241,37 @@ fun GlassTextField(
     }
 }
 
+
+/**
+ * An amount on a dial: typed when tapped, or dragged along a tape in round steps, in the app's currency or [symbol].
+ * The same text as [MoneyField] keeps, so a form can swap one for the other.
+ */
+@Composable
+fun MoneyDial(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, hint: String? = null, symbol: String? = null) {
+    val money = LocalMoney.current
+    com.leftovers.app.ui.components.AmountDial(
+        text = value,
+        onTextChange = onValueChange,
+        symbol = symbol ?: LocalMoney.current.symbol,
+        modifier = modifier,
+        label = label,
+        hint = hint,
+        toMinor = { com.leftovers.app.util.AmountInput.toMinor(it) },
+        fromMinor = { com.leftovers.app.util.AmountInput.fromMinor(it) },
+        group = remember(money) { { t: String -> money.groupInput(t) } },
+    )
+}
+
+/** [accounts] as cards to choose from, each with its balance in its own currency. */
+@Composable
+fun accountChoices(accounts: List<com.leftovers.app.data.AccountWithBalance>): List<com.leftovers.app.ui.components.AccountChoice> {
+    val money = LocalMoney.current
+    return accounts.map { a ->
+        val balance = if (a.currency != null) com.leftovers.app.util.Money(a.currency).format(a.nativeMinor ?: 0L) else money.format(a.balanceMinor)
+        com.leftovers.app.ui.components.AccountChoice(a.id, a.name, com.leftovers.app.ui.icons.CategoryIcons[a.icon], androidx.compose.ui.graphics.Color(a.color), balance)
+    }
+}
+
 @Composable
 fun MoneyField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, large: Boolean = false, focusRequester: FocusRequester? = null, symbol: String? = null, onDone: (() -> Unit)? = null) {
     GlassTextField(
@@ -663,6 +694,16 @@ fun MorphCard(
 
 
 /**
+ * Where a sheet goes when dragged by [dy] from [now]: down, with the finger; up past where it rests, a little, with
+ * more resistance the further it goes, so it feels held rather than stuck.
+ */
+private fun stretch(now: Float, dy: Float): Float {
+    val next = now + dy
+    if (next >= 0f) return next
+    return (now + dy * 0.25f * (1f + now / 160f).coerceIn(0.1f, 1f)).coerceAtLeast(-48f)
+}
+
+/**
  * A bottom sheet on the app's own screen, in liquid glass: it slides up, the screen behind dims and blurs a
  * little, and a tap outside, Back or dragging the handle down closes it. It moves up above the keyboard.
  */
@@ -694,7 +735,8 @@ private fun LiquidSheet(
     val sheet: @Composable () -> Unit = {
         androidx.compose.runtime.CompositionLocalProvider(locals) {
             val c = LocalAppColors.current
-            val top = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            // A card that floats over the screen, rounded all round, clear of the edges: not a drawer pulled up.
+            val top = RoundedCornerShape(30.dp)
             Box(Modifier.fillMaxSize()) {
                 // The screen behind: dimmed and lightly blurred, fading with the sheet. A tap closes it. Over another
                 // sheet or pop-up it only dims, so that one stays in sight (the blur would show the screen instead).
@@ -707,14 +749,25 @@ private fun LiquidSheet(
                         .then(if (over) Modifier.background(c.background.copy(alpha = 0.35f)) else Modifier)
                         .pointerInput(Unit) { detectTapGestures { close() } },
                 )
-                // Room for the sheet: below the status bar, above the keyboard; a tall form scrolls inside it.
-                Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp).imePadding()) {
+                // Room for the sheet: below the status bar, above the keyboard and the navigation bar, with a margin
+                // all round; a tall form scrolls inside it.
+                Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp).navigationBarsPadding().imePadding().padding(horizontal = 10.dp).padding(bottom = 10.dp)) {
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .onGloballyPositioned { height = it.size.height.toFloat().coerceAtLeast(1f) }
-                        .graphicsLayer { translationY = (1f - shown.value) * height + drag.value }
+                        // It rises and grows into place, and shrinks a little as it's pulled down, like something held.
+                        .graphicsLayer {
+                            val s = shown.value
+                            translationY = (1f - s) * height * 0.7f + drag.value
+                            val pulled = (drag.value / height).coerceIn(0f, 1f)
+                            val scale = (0.9f + 0.1f * s) * (1f - 0.06f * pulled)
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = s.coerceIn(0f, 1f)
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                        }
                         .drawBackdrop(
                             backdrop = backdrop,
                             shape = { top },
@@ -724,8 +777,7 @@ private fun LiquidSheet(
                                 blur(30.dp.toPx())
                                 lens(20.dp.toPx(), 40.dp.toPx(), chromaticAberration = true)
                             },
-                            // No rim all round: the sheet is as wide as the screen, so one ran down both edges of the
-                            // phone like an outline (#58). The light catches only its rounded top, drawn below.
+                            // The rim is drawn below: light on the top edge, fading down the sides.
                             highlight = null,
                             onDrawSurface = {
                                 drawRect(if (c.isDark) androidx.compose.ui.graphics.Color(0xFF14141B).copy(alpha = 0.74f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f))
@@ -733,15 +785,14 @@ private fun LiquidSheet(
                         )
                         .drawWithContent {
                             drawContent()
-                            val r = 32.dp.toPx()
                             val w = 1.dp.toPx()
-                            val edge = Path().apply {
-                                moveTo(w / 2, r)
-                                arcTo(Rect(w / 2, w / 2, 2 * r, 2 * r), 180f, 90f, false)
-                                lineTo(size.width - r, w / 2)
-                                arcTo(Rect(size.width - 2 * r, w / 2, size.width - w / 2, 2 * r), 270f, 90f, false)
-                            }
-                            drawPath(edge, c.borderTop, style = Stroke(w))
+                            drawRoundRect(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.borderTop, c.borderBottom.copy(alpha = c.borderBottom.alpha * 0.5f))),
+                                topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2),
+                                size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(30.dp.toPx() - w / 2),
+                                style = Stroke(w),
+                            )
                         }
                         // Taps inside stay inside.
                         .pointerInput(Unit) { detectTapGestures { } },
@@ -753,7 +804,7 @@ private fun LiquidSheet(
                                 .fillMaxWidth()
                                 .pointerInput(Unit) {
                                     detectVerticalDragGestures(
-                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) } },
+                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo(stretch(drag.value, dy)) } },
                                         onDragEnd = {
                                             if (drag.value > height * 0.25f) close()
                                             else scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.8f)) }
@@ -799,12 +850,11 @@ private fun LiquidSheet(
                         }
                         Box(
                             Modifier
-                                .navigationBarsPadding()
                                 .nestedScroll(pull)
                                 // A form that doesn't scroll: the drag reaches here directly.
                                 .pointerInput(Unit) {
                                     detectVerticalDragGestures(
-                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) } },
+                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo(stretch(drag.value, dy)) } },
                                         onDragEnd = { settle() },
                                     )
                                 },
