@@ -350,6 +350,9 @@ class EditorViewModel(
     private var savedParts: List<Transaction> = emptyList()
     /** Editing a bill split with people: what each of them owes for it, as saved. */
     private var savedShares: List<Debt> = emptyList()
+
+    /** The entry being edited is a split bill: it has parts or shares that a transfer couldn't keep. */
+    val isSplitBill: Boolean get() = savedParts.isNotEmpty() || savedShares.isNotEmpty()
     val splitTotal: Long get() = splits.sumOf { it.amountMinor }
     /** People sharing this expense; each one's share is saved to Money owed. */
     val people = mutableStateListOf<String>()
@@ -414,6 +417,10 @@ class EditorViewModel(
 
     private var createdAt = System.currentTimeMillis()
     private var originalReceipt: String? = null
+
+    /** The entry being edited, as saved: already in its account's balance, which a preview takes out first. */
+    var editedEntry: Transaction? = null
+        private set
 
     val categories: StateFlow<List<Category>> =
         repository.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -543,6 +550,7 @@ class EditorViewModel(
         viewModelScope.launch {
             if (isEditing) {
                 repository.getTransaction(id)?.let { tx ->
+                    editedEntry = tx
                     amountText = AmountInput.fromMinor(tx.amountMinor)
                     val foreign = tx.foreignMinor
                     if (tx.foreignCurrency != null && foreign != null && foreign > 0) {
@@ -850,7 +858,8 @@ class EditorViewModel(
         }
         val day = date
         val editing = editingTransfer
-        val repeat = repeatTransfer && editing == null
+        // An entry made into a transfer is one that happened: it doesn't start repeating.
+        val repeat = repeatTransfer && editing == null && !isEditing
         // A one-off transfer moves both balances on the day it's saved, so not one that hasn't happened yet; one
         // that repeats can start on a later day.
         if (!repeat && day > LocalDate.now()) {
@@ -886,7 +895,11 @@ class EditorViewModel(
                         fromNativeMinor = fromNative, toNativeMinor = toNative,
                     ),
                 )
-                onDone("$moved")
+                // An entry edited into a transfer: it was money moved, not spent or earned, so the entry goes.
+                if (isEditing) {
+                    repository.getTransaction(id)?.let { repository.removeTransaction(it) }
+                    onDone("Now a transfer: $moved")
+                } else onDone("$moved")
             }
         }
         return true
@@ -1235,9 +1248,10 @@ fun EditorScreen(
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
     // Swiping across the amount moves between Expense and Income; the new one slides in from its side.
-    // Transfer, its own page (#52, #83): for a new entry, with two accounts to move money between.
+    // Transfer, its own page (#52, #83): with two accounts to move money between. An entry already logged can become
+    // one too, when it was really money moved between accounts; not a split bill, whose parts and shares it couldn't keep.
     val kinds = if (viewModel.editingTransfer != null) listOf(EntryKind.TRANSFER)
-    else listOf(EntryKind.EXPENSE, EntryKind.INCOME) + (if (!viewModel.isEditing && accounts.size >= 2) listOf(EntryKind.TRANSFER) else emptyList())
+    else listOf(EntryKind.EXPENSE, EntryKind.INCOME) + (if (accounts.size >= 2 && !(viewModel.isEditing && viewModel.isSplitBill)) listOf(EntryKind.TRANSFER) else emptyList())
     val density = LocalDensity.current
     val swipeIn = with(density) { 56.dp.toPx() }
     val swipeAt = with(density) { 44.dp.toPx() }
@@ -1577,14 +1591,19 @@ fun EditorScreen(
                         return viewModel.inCurrency(moving, code)
                     }
                     // A saved transfer being changed is already in both balances: take it out first, so the "after"
-                    // is with the changed one instead of on top of it.
+                    // is with the changed one instead of on top of it. So is an entry being made into a transfer,
+                    // which goes when it's saved.
                     fun savedEffect(a: AccountWithBalance): Long {
-                        val t = viewModel.editingTransfer ?: return 0
                         val native = a.currency != null
-                        var effect = 0L
-                        if (t.toAccountId == a.id) effect += if (native) t.toNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
-                        if (t.fromAccountId == a.id) effect -= if (native) t.fromNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
-                        return effect
+                        viewModel.editingTransfer?.let { t ->
+                            var effect = 0L
+                            if (t.toAccountId == a.id) effect += if (native) t.toNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
+                            if (t.fromAccountId == a.id) effect -= if (native) t.fromNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
+                            return effect
+                        }
+                        val e = viewModel.editedEntry?.takeIf { viewModel.isEditing && it.accountId == a.id } ?: return 0
+                        val amount = if (native) e.foreignMinor?.takeIf { e.foreignCurrency == a.currency } ?: viewModel.inCurrency(e.amountMinor, a.currency!!) ?: 0 else e.amountMinor
+                        return if (e.type == TxType.INCOME) amount else -amount
                     }
                     @Composable
                     fun line(a: AccountWithBalance, incoming: Boolean) {
@@ -1637,7 +1656,7 @@ fun EditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    if (viewModel.editingTransfer == null) NamedRound(
+                    if (viewModel.editingTransfer == null && !viewModel.isEditing) NamedRound(
                         Lucide.Repeat,
                         "Repeat",
                         if (viewModel.repeatTransfer) "Don't repeat" else "Repeat every month",
