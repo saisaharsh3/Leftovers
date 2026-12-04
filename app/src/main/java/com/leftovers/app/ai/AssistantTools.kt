@@ -67,6 +67,8 @@ class ProposedChange(val kind: ChangeKind, val summary: String, val apply: suspe
 sealed interface Attachment {
     data class Chart(val chart: ChartData) : Attachment
     data class File(val uri: android.net.Uri, val name: String, val kind: com.leftovers.app.util.Exports.Kind, val title: String, val detail: String) : Attachment
+    /** A page of the app to go to now, asked for in the chat ("open subscriptions"). */
+    data class Open(val place: com.leftovers.app.util.HelpGuide.Place) : Attachment
 }
 
 /** Result of looking at a call: either data for the model (and what was shared), or a change to confirm. */
@@ -123,6 +125,10 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             listOf(Param("month", "string", "YYYY-MM; this month if left out")),
         ))
         add(ToolSpec("list_shopping", "The shopping list: what's still to buy and what's in the basket, with amounts and prices, and its estimated total.", emptyList()))
+        add(ToolSpec(
+            "open_screen", "Take the user to a page of the app straight away, when they ask to open or go to one (open subscriptions, take me to goals, show my accounts).",
+            listOf(Param("screen", "string", "The page to open", required = true, enum = openable.keys.toList())),
+        ))
         add(ToolSpec(
             "app_help", "How to do something in Leftovers, or where a feature is: the app's own guide. Use it for any question about using the app.",
             listOf(Param("question", "string", "What the user wants to do or find, e.g. transfer between accounts", required = true)),
@@ -346,6 +352,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
         }
         append("For questions about using the app (how to do something, where a feature is), call app_help and answer from it, ")
         append("giving the path to the feature; never guess where things are. ")
+        append("When the user asks to open, go to or see a page of the app (open subscriptions, take me to goals), call open_screen; don't just say where it is. ")
         append("If asked what's new in the app, this version's changes are: ${com.leftovers.app.util.WhatsNew.notes.joinToString("; ")}. ")
         append("When asked how the user is doing, compare with the month before and the budget, and point out one or two concrete things worth changing. ")
         append("For questions about their financial health or score, call financial_health and explain it from the measures it returns; never work out a score yourself. ")
@@ -462,6 +469,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                 val balanceNow = accounts.filter { !it.outOfTotal }.sumOf { it.balanceMinor }
                 val thisMonth = YearMonth.from(today)
                 val incomes = com.leftovers.app.data.monthlyInOut(all, thisMonth.minusMonths(6), thisMonth.minusMonths(1)).map { it.inMinor }
+                val subs = container.planning.recurring.first()
                 // Worked out the way Insights does: the month's own in and out, and the balance as it stood at its end.
                 fun scoreFor(m: YearMonth): com.leftovers.app.data.FinancialHealth.Health? {
                     val inMonth = all.filter { YearMonth.from(it.date) == m }
@@ -479,6 +487,8 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                         balance = balanceNow - since.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor } + since.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor },
                         monthlyIncomes = incomes,
                         format = money::formatWhole,
+                        // This month, still going: judged by where it's heading, as Insights does.
+                        projected = if (m == thisMonth) com.leftovers.app.data.projectedMonthSpend(inMonth, subs, today) else null,
                     )
                 }
                 val h = scoreFor(month) ?: return Prepared.Answer(
@@ -549,6 +559,15 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                             }))
                     }))
                 Prepared.Answer(o.toString(), "money owed")
+            }
+            "open_screen" -> {
+                val name = a.optString("screen").trim().lowercase()
+                val place = openable[name] ?: throw IllegalArgumentException("screen must be one of ${openable.keys.joinToString()}")
+                Prepared.Answer(
+                    JSONObject().put("opened", name).put("note", "The app is now showing that page. Say so in a few words; don't describe the page.").toString(),
+                    null,
+                    attachment = Attachment.Open(place),
+                )
             }
             "app_help" -> {
                 val found = com.leftovers.app.util.HelpGuide.forAssistant(a.optString("question"))
@@ -1010,6 +1029,20 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
 }
 
 private fun Transaction.date(): LocalDate = LocalDate.ofEpochDay(epochDay)
+
+/** The pages open_screen can go to, by the name the AI uses. */
+private val openable = com.leftovers.app.util.HelpGuide.Place.entries
+    .filter { it != com.leftovers.app.util.HelpGuide.Place.ASSISTANT }
+    .associateBy {
+        when (it) {
+            com.leftovers.app.util.HelpGuide.Place.ADD -> "add_entry"
+            com.leftovers.app.util.HelpGuide.Place.BUDGET_PLAN -> "budget_plan"
+            com.leftovers.app.util.HelpGuide.Place.DEBTS -> "money_owed"
+            com.leftovers.app.util.HelpGuide.Place.DELETED -> "recently_deleted"
+            com.leftovers.app.util.HelpGuide.Place.SHOPPING -> "shopping_list"
+            else -> it.name.lowercase()
+        }
+    }
 
 private fun cycleName(months: Int) = when (months) {
     0 -> "once, scheduled"

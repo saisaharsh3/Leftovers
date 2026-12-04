@@ -153,6 +153,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
     /** Changes waiting for Apply/Cancel; the chat input is locked until they're decided. */
     var waiting by mutableIntStateOf(0)
         private set
+    /** A page the chat asked to open ("open subscriptions"), for the screen to go to; cleared once it has. */
+    var openRequest by mutableStateOf<com.leftovers.app.util.HelpGuide.Place?>(null)
 
     private var nextKey = 0L
     private val decisions = kotlinx.coroutines.sync.Mutex()
@@ -503,6 +505,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
                     when (val made = p.attachment) {
                         is com.leftovers.app.ai.Attachment.Chart -> items += ChatItem.Chart(nextKey++, made.chart)
                         is com.leftovers.app.ai.Attachment.File -> items += ChatItem.File(nextKey++, made)
+                        is com.leftovers.app.ai.Attachment.Open -> openRequest = made.place
                         null -> {}
                     }
                 }
@@ -553,6 +556,8 @@ fun AssistantScreen(
     onBack: () -> Unit,
     /** A question to send straight away, e.g. from Insights; sent once, only when an AI is connected. */
     ask: String = "",
+    /** Goes to a page of the app the chat was asked to open. */
+    onOpen: (com.leftovers.app.util.HelpGuide.Place) -> Unit = {},
     // Kept by the activity, not this screen: going back doesn't stop an answer, and the chat is still here
     // on return. Chats are also saved on the phone (unless that's turned off), to open again from History.
     viewModel: AssistantViewModel = viewModel(
@@ -561,6 +566,13 @@ fun AssistantScreen(
     ),
 ) {
     val c = LocalAppColors.current
+    // "Open subscriptions": straight there. The chat carries on underneath and is here on coming back.
+    LaunchedEffect(viewModel.openRequest) {
+        viewModel.openRequest?.let { place ->
+            viewModel.openRequest = null
+            onOpen(place)
+        }
+    }
     val config by viewModel.config.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     var showSetup by rememberSaveable { mutableStateOf(false) }

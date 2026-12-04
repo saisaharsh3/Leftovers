@@ -700,19 +700,25 @@ private fun RecurringEditor(
                 Modifier.fillMaxWidth(),
             )
             GlassTextField(name, { name = it.take(30) }, placeholder = if (type == TxType.INCOME) "e.g. Salary" else "e.g. Netflix", label = "Name")
-            SegmentedToggle(
-                cycles + CUSTOM, if (custom) CUSTOM else every, { if (it == CUSTOM) "Custom" else cycleLabel(it) },
-                { picked ->
-                    if (picked == CUSTOM) {
-                        custom = true
-                        every = customMonths()
-                    } else {
-                        custom = false
-                        every = picked
-                    }
-                },
-                Modifier.fillMaxWidth(),
-            )
+            // How often, as chips: five choices don't fit one bar on a phone without crowding.
+            Text("Repeats", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (cycles + CUSTOM).forEach { option ->
+                    Chip(
+                        if (option == CUSTOM) "Custom" else cycleLabel(option),
+                        {
+                            if (option == CUSTOM) {
+                                custom = true
+                                every = customMonths()
+                            } else {
+                                custom = false
+                                every = option
+                            }
+                        },
+                        selected = if (option == CUSTOM) custom else !custom && every == option,
+                    )
+                }
+            }
             if (custom) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Every", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)

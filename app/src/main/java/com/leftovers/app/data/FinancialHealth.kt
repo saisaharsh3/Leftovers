@@ -35,6 +35,9 @@ object FinancialHealth {
     /**
      * The score for a period: what came in ([income]) and went out ([spent]) over [months] months, the budget for it
      * if there is one, what's owed to others now, the balance across the accounts, and each recent month's income.
+     *
+     * [projected]: for a month still going, what it's on course to spend by its end. Saving, spending and the cushion
+     * are judged by that, not by what's gone so far: half the budget gone in the first days isn't "within budget".
      */
     fun of(
         income: Long,
@@ -45,30 +48,43 @@ object FinancialHealth {
         balance: Long,
         monthlyIncomes: List<Long>,
         format: (Long) -> String,
+        projected: Long? = null,
     ): Health? {
         if (income <= 0 && spent <= 0) return null
         val m = months.coerceAtLeast(1.0)
+        val ahead = projected != null && projected > spent
+        // What the month comes to: by its end, if it's still going.
+        val out = if (ahead) projected!! else spent
         val perMonthIncome = income / m
-        val perMonthSpend = spent / m
+        val perMonthSpend = out / m
         val parts = ArrayList<Part>()
 
         // Saving: 20% kept or more is full marks.
         parts += if (income > 0) {
-            val rate = (income - spent).toDouble() / income
+            val rate = (income - out).toDouble() / income
             Part("Saving", 25, scale(rate, 0.0, 0.2),
-                if (rate >= 0) "You kept ${pct(rate)} of what came in" else "You spent ${pct(-rate)} more than came in",
+                when {
+                    ahead && rate >= 0 -> "On course to keep ${pct(rate)} of what came in"
+                    ahead -> "On course to spend ${pct(-rate)} more than came in"
+                    rate >= 0 -> "You kept ${pct(rate)} of what came in"
+                    else -> "You spent ${pct(-rate)} more than came in"
+                },
                 tip = "Try to keep a fifth of what comes in.")
         } else Part("Saving", 25, null, "No income in this period yet")
 
         // Spending: within the budget is full marks, 30% over is none. Without a budget, against income: 80% or less.
         parts += when {
             budget != null && budget > 0 -> {
-                val used = spent.toDouble() / budget
-                Part("Spending", 25, 1f - scale(used, 1.0, 1.3), "You spent ${pct(used)} of your budget", tip = "Bringing spending back within budget lifts this most.")
+                val used = out.toDouble() / budget
+                Part("Spending", 25, 1f - scale(used, 1.0, 1.3),
+                    if (ahead) "${pct(spent.toDouble() / budget)} of your budget gone so far, on course for ${pct(used)} by the end of the month" else "You spent ${pct(used)} of your budget",
+                    tip = if (ahead) "Slowing down for the rest of the month lifts this most." else "Bringing spending back within budget lifts this most.")
             }
             income > 0 -> {
-                val used = spent.toDouble() / income
-                Part("Spending", 25, 1f - scale(used, 0.8, 1.1), "You spent ${pct(used)} of what came in", tip = "Spending under 80% of what comes in lifts this most.")
+                val used = out.toDouble() / income
+                Part("Spending", 25, 1f - scale(used, 0.8, 1.1),
+                    if (ahead) "On course to spend ${pct(used)} of what came in" else "You spent ${pct(used)} of what came in",
+                    tip = "Spending under 80% of what comes in lifts this most.")
             }
             else -> Part("Spending", 25, null, "Set a budget or log income to see this")
         }

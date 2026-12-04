@@ -179,10 +179,17 @@ class StatsViewModel(
     accounts: com.leftovers.app.data.AccountRepository,
 ) : ViewModel() {
     private val filter = MutableStateFlow(StatsFilter())
-    private val money = combine(accounts.accounts, accounts.transfers, planning.debts) { a, t, d -> Triple(a, t, d) }
+    private val money = combine(accounts.accounts, accounts.transfers, planning.debts, planning.recurring) { a, t, d, r -> Books(a, t, d, r) }
+
+    private data class Books(
+        val accounts: List<com.leftovers.app.data.AccountWithBalance>,
+        val transfers: List<com.leftovers.app.data.Transfer>,
+        val debts: List<com.leftovers.app.data.Debt>,
+        val recurring: List<com.leftovers.app.data.RecurringItem>,
+    )
 
     val state: StateFlow<StatsUiState> =
-        combine(repository.allTransactions, settings.settings, filter, money) { everything, s, f, (accountList, transfers, debts) ->
+        combine(repository.allTransactions, settings.settings, filter, money) { everything, s, f, (accountList, transfers, debts, recurring) ->
             val today = LocalDate.now()
             val p = f.period
             // An account that's gone shows everything again.
@@ -230,6 +237,8 @@ class StatsViewModel(
                 balance = counted.values.sum(),
                 monthlyIncomes = incomes,
                 format = Money(s.currencyCode)::formatWhole,
+                // This month, still going: judged by where it's heading, not by the days gone so far.
+                projected = if (p.kind == PeriodKind.MONTH && m == thisMonth && accountId == null) com.leftovers.app.data.projectedMonthSpend(current, recurring, today) else null,
             )
             // The period before, for the change: its own in and out, and the balance as it was at its end.
             val prev = p.previous()

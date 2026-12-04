@@ -132,6 +132,7 @@ internal class OnDeviceSession(
             "financial_health" to "health healthy score rating doing well shape improve better finances financial",
             "list_money_owed" to "owe owes owed lent lend borrowed borrow debt back friend who",
             "app_help" to "how do can where feature setting settings help turn enable",
+            "open_screen" to "open go take page screen tab navigate jump",
             "make_statement_pdf" to "pdf statement report",
             "export_csv" to "csv export excel spreadsheet sheet",
             "add_entry" to "add log spent paid bought expense income received got salary",

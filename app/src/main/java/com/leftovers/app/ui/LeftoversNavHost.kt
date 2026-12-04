@@ -366,7 +366,28 @@ fun LeftoversNavHost(
                         )
                     }
                     screen(Routes.ASSISTANT, listOf(navArgument("ask") { type = NavType.StringType; defaultValue = "" })) { entry ->
-                        AssistantScreen(onBack = back, ask = entry.arguments?.getString("ask").orEmpty())
+                        AssistantScreen(onBack = back, ask = entry.arguments?.getString("ask").orEmpty(), onOpen = { place ->
+                            // A tab is switched to, like tapping it; any other page opens over the chat, so back returns to it.
+                            when (place) {
+                                com.leftovers.app.util.HelpGuide.Place.HOME -> nav.switchTab(Routes.HOME)
+                                com.leftovers.app.util.HelpGuide.Place.ACTIVITY -> nav.switchTab(Routes.ACTIVITY)
+                                com.leftovers.app.util.HelpGuide.Place.INSIGHTS -> nav.switchTab(Routes.INSIGHTS)
+                                com.leftovers.app.util.HelpGuide.Place.PLAN -> nav.switchTab(Routes.PLAN)
+                                com.leftovers.app.util.HelpGuide.Place.ADD -> nav.navigate(Routes.add())
+                                com.leftovers.app.util.HelpGuide.Place.ACCOUNTS -> nav.navigate(Routes.ACCOUNTS)
+                                com.leftovers.app.util.HelpGuide.Place.BUDGET -> nav.navigate(Routes.BUDGET)
+                                com.leftovers.app.util.HelpGuide.Place.BUDGET_PLAN -> nav.navigate(Routes.BUDGET_PLAN)
+                                com.leftovers.app.util.HelpGuide.Place.SUBSCRIPTIONS -> nav.navigate(Routes.subscriptions())
+                                com.leftovers.app.util.HelpGuide.Place.GOALS -> nav.navigate(Routes.GOALS)
+                                com.leftovers.app.util.HelpGuide.Place.DEBTS -> nav.navigate(Routes.DEBTS)
+                                com.leftovers.app.util.HelpGuide.Place.CATEGORIES -> nav.navigate(Routes.CATEGORIES)
+                                com.leftovers.app.util.HelpGuide.Place.SETTINGS -> nav.navigate(Routes.SETTINGS)
+                                com.leftovers.app.util.HelpGuide.Place.DELETED -> nav.navigate(Routes.DELETED)
+                                com.leftovers.app.util.HelpGuide.Place.NOTICES -> nav.navigate(Routes.NOTICES)
+                                com.leftovers.app.util.HelpGuide.Place.SHOPPING -> nav.navigate(Routes.SHOPPING)
+                                com.leftovers.app.util.HelpGuide.Place.ASSISTANT -> {}
+                            }
+                        })
                     }
                     screen(Routes.ACTIVITY) {
                         HistoryScreen(

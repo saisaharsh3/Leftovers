@@ -137,6 +137,38 @@ enum class TypeFilter(val label: String) { ALL("All"), EXPENSE("Spent"), INCOME(
 /** A day's entries; with [label], one list in another order (by amount) instead of a day. */
 data class DayGroup(val date: LocalDate, val items: List<TransactionItem>, val label: String? = null, val transfers: List<TransferLine> = emptyList())
 
+/** Entries drawn at a time in Activity's list. */
+private const val ACTIVITY_PAGE = 100
+
+/**
+ * The days holding the first [limit] entries and transfers, whole days at a time; [groups] itself when that's all of
+ * them. One long list (by amount) is cut at [limit], keeping a split bill's parts with it.
+ */
+internal fun firstEntries(groups: List<DayGroup>, limit: Int): List<DayGroup> {
+    var count = 0
+    val kept = ArrayList<DayGroup>()
+    for (g in groups) {
+        if (count >= limit) break
+        val room = limit - count
+        val size = g.items.size + g.transfers.size
+        if (size <= room || groups.size > 1) {
+            kept += g
+            count += size
+        } else {
+            val items = g.items.take(room).toMutableList()
+            val ids = items.map { it.id }.toMutableSet()
+            for (t in g.items.drop(room)) {
+                if (t.splitOf == null || t.splitOf !in ids) break
+                items += t
+                ids += t.id
+            }
+            kept += g.copy(items = items)
+            count = limit
+        }
+    }
+    return if (kept.size == groups.size && kept.lastOrNull() === groups.lastOrNull()) groups else kept
+}
+
 /** Money moved between two of your accounts that day; [sign] is −1 or +1 for the account Activity is showing, else 0. */
 data class TransferLine(val transfer: com.leftovers.app.data.Transfer, val from: String, val to: String, val sign: Int)
 
@@ -338,6 +370,10 @@ fun HistoryScreen(
         viewModel.setQuery(text)
     }
     var mode by rememberSaveable { mutableStateOf(ActivityView.LIST) }
+    // A long list is drawn a page at a time: the first [ACTIVITY_PAGE] entries, and more as the end comes near, so
+    // All time scrolls smoothly however many there are. The totals and Share still count every entry.
+    var limit by rememberSaveable(state.filters, state.month, state.filter, state.query) { mutableStateOf(ACTIVITY_PAGE) }
+    val paged = remember(state.groups, limit) { firstEntries(state.groups, limit) }
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var filterSheet by rememberSaveable { mutableStateOf(false) }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
@@ -507,7 +543,7 @@ fun HistoryScreen(
 
             // Each entry is its own list item (drawn to look like one card per day), so deleting one, or
             // bringing it back with Undo, animates: it fades and the rest of the list glides into place.
-            state.groups.forEachIndexed { groupIndex, group ->
+            paged.forEachIndexed { groupIndex, group ->
                 item(key = "header-${group.date}") {
                     val spent = group.items.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor }
                     Row(
@@ -571,6 +607,13 @@ fun HistoryScreen(
                             TransferRow(line, onClick = { peek.show(line) }, modifier = Modifier.peekSource(peek, -line.transfer.id))
                         }
                     }
+                }
+            }
+            // Near the end of what's drawn: the next page. The list composes this just before it scrolls into view.
+            if (paged !== state.groups) {
+                item(key = "more-$limit") {
+                    LaunchedEffect(Unit) { limit += ACTIVITY_PAGE }
+                    Box(Modifier.fillMaxWidth().height(48.dp))
                 }
             }
         }
