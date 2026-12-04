@@ -5,6 +5,15 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc7
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- Financial health judges a month still going by where it's heading: half the budget gone in the first days no longer shows as Great
+- Ask the assistant to open a page (open subscriptions, take me to goals) and it goes straight there
+- Activity loads 100 entries at a time and more as you scroll, so All time stays smooth
+- How often a subscription repeats is a row of chips, easier to tap
+
 ## 1.11.0-rc6
 
 The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
