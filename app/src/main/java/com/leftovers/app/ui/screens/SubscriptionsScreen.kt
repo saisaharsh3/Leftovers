@@ -761,11 +761,7 @@ private fun RecurringEditor(
             }
 
             com.leftovers.app.ui.components.FormLabel("Category")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.filter { it.type == type && (!it.hidden || it.id == categoryId) }.forEach { cat ->
-                    Chip(cat.name, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = cat.id == categoryId, onClick = { categoryId = cat.id })
-                }
-            }
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.type == type && (!it.hidden || it.id == categoryId) }), categoryId, { categoryId = it })
 
             if (accounts.size > 1) {
                 com.leftovers.app.ui.components.FormLabel(if (type == TxType.INCOME) "Paid into" else "Paid from")
@@ -1153,7 +1149,7 @@ internal fun PayBillSheet(
                     color = c.textSecondary,
                 )
             }
-            MoneyField(amountText, { amountText = it }, label = "Amount")
+            MoneyDial(amountText, { amountText = it }, label = "Amount")
             Text("When", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val choices = listOf(today, today.minusDays(1), dueDate).filter { it <= today }.distinct()
@@ -1176,10 +1172,8 @@ internal fun PayBillSheet(
                 DayPickerDialog(LocalDate.ofEpochDay(day), if (income) "Which day did it come in?" else "Which day was it paid?", onPick = { day = it.toEpochDay() }, onDismiss = { calendar = false })
             }
             if (accounts.size > 1) {
-                Text("Account", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { a -> com.leftovers.app.ui.components.Chip(a.name, onClick = { account = a.id }, selected = account == a.id) }
-                }
+                com.leftovers.app.ui.components.FormLabel(if (income) "Paid into" else "Paid from")
+                com.leftovers.app.ui.components.AccountCards(accountChoices(accounts), account, { it?.let { id -> account = id } })
             }
             // Paid before its day: keep the day it's due, or move it to the day it was paid from now on.
             val paidOn = LocalDate.ofEpochDay(day).dayOfMonth

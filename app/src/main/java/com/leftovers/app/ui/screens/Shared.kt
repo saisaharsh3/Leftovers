@@ -251,7 +251,8 @@ fun MoneyDial(value: String, onValueChange: (String) -> Unit, modifier: Modifier
     val money = LocalMoney.current
     com.leftovers.app.ui.components.AmountDial(
         text = value,
-        onTextChange = onValueChange,
+        // The same rule as typing in any amount: up to nine digits and two decimals.
+        onTextChange = { t -> AmountInput.sanitize(t)?.let(onValueChange) },
         symbol = symbol ?: LocalMoney.current.symbol,
         modifier = modifier,
         label = label,
@@ -259,8 +260,14 @@ fun MoneyDial(value: String, onValueChange: (String) -> Unit, modifier: Modifier
         toMinor = { com.leftovers.app.util.AmountInput.toMinor(it) },
         fromMinor = { com.leftovers.app.util.AmountInput.fromMinor(it) },
         group = remember(money) { { t: String -> money.groupInput(t) } },
+        // The ruler's marks read short ("500", "2k", "15k"), without the currency.
+        markLabel = remember(money) { { v: Long -> money.compact(v).replace(money.symbol, "").trim() } },
     )
 }
+
+/** Categories as tiles to choose from, each with its icon and colour. */
+fun categoryChoices(categories: List<com.leftovers.app.data.Category>): List<com.leftovers.app.ui.components.CategoryChoice> =
+    categories.map { com.leftovers.app.ui.components.CategoryChoice(it.id, it.name, com.leftovers.app.ui.icons.CategoryIcons[it.emoji], androidx.compose.ui.graphics.Color(it.color)) }
 
 /** [accounts] as cards to choose from, each with its balance in its own currency. */
 @Composable

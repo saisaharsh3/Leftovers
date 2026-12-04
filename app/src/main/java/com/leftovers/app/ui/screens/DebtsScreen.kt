@@ -546,20 +546,14 @@ fun SettleSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textSecondary,
             )
-            MoneyField(amountText, { amountText = it }, label = "Amount")
+            MoneyDial(amountText, { amountText = it }, label = "Amount")
             if (accounts.size > 1 || noAccountYet) {
-                Text(
-                    if (theyPay) "Received into" else "Paid from",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(start = 6.dp),
+                com.leftovers.app.ui.components.FormLabel(if (theyPay) "Received into" else "Paid from")
+                com.leftovers.app.ui.components.AccountCards(
+                    accountChoices(accounts) + listOfNotNull(com.leftovers.app.ui.components.AccountChoice(null, "No account", null, LocalAppColors.current.textTertiary, null).takeIf { noAccountYet }),
+                    accountId,
+                    { accountId = it },
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { a ->
-                        Chip(a.name, { accountId = a.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[a.icon], iconTint = androidx.compose.ui.graphics.Color(a.color), selected = accountId == a.id)
-                    }
-                    if (noAccountYet) Chip("No account", { accountId = null }, selected = accountId == null)
-                }
             }
             Spacer(Modifier.height(2.dp))
             PrimaryButton(

@@ -2607,11 +2607,7 @@ private fun SplitBody(
                 }
             }
             Text("Add a part", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.filter { it.id != mainCategory?.id }.forEach { cat ->
-                    Chip(cat.name, onClick = { pick = cat.id }, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = pick == cat.id)
-                }
-            }
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.id != mainCategory?.id }), pick, { pick = it })
             val canAdd = pick != null && partMinor > 0 && partMinor < rest
             fun addPart() {
                 // Read now, not when this was made: the keyboard's ✓ can hold on to an older copy of it.
@@ -2830,11 +2826,11 @@ private fun AllCategoriesSheet(categories: List<Category>, selected: Long?, onDi
             if (found.isEmpty()) {
                 Text("No category called that", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                found.forEach { cat ->
-                    Chip(cat.name, onClick = { onPick(cat.id) }, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = cat.id == selected)
-                }
-            }
+            // Turning the wheel only marks one; the button takes it, so passing a category doesn't close the sheet.
+            var pick by rememberSaveable { mutableStateOf(selected) }
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(found), pick, { pick = it })
+            val picked = found.firstOrNull { it.id == pick }
+            PrimaryButton(picked?.let { "Use ${it.name}" } ?: "Choose a category", { picked?.let { onPick(it.id) } }, Modifier.fillMaxWidth(), enabled = picked != null)
         }
     }
 }

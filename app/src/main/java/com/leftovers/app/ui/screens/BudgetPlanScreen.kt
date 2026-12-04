@@ -297,11 +297,10 @@ fun BudgetPlanScreen(
                 val yearly = viewModel.mode == BudgetMode.YEARLY
                 Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
                     Column(Modifier.padding(20.dp)) {
-                        MoneyField(
+                        MoneyDial(
                             value = if (yearly) viewModel.yearlyText else viewModel.monthlyText,
                             onValueChange = { if (yearly) viewModel.yearlyText = it else viewModel.monthlyText = it },
                             label = if (yearly) "Budget for ${thisMonth.year}" else "Budget every month",
-                            large = true,
                         )
                         AnimatedVisibility(plan.isSet, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                             val monthBudget = plan.budgetFor(thisMonth, transactions)
@@ -618,7 +617,7 @@ private fun PeriodCard(viewModel: BudgetPlanViewModel, plan: BudgetPlan) {
     val amount = AmountInput.toMinor(viewModel.periodText) ?: 0L
     Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MoneyField(viewModel.periodText, { viewModel.periodText = it }, label = "Budget " + periodName(viewModel.periodDays), large = true)
+            MoneyDial(viewModel.periodText, { viewModel.periodText = it }, label = "Budget " + periodName(viewModel.periodDays))
             Text("Every", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 4.dp))
             // Common lengths, up to three months, without typing (#61).
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -693,7 +692,7 @@ private fun RangeCard(viewModel: BudgetPlanViewModel) {
     val amount = AmountInput.toMinor(viewModel.rangeText) ?: 0L
     Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MoneyField(viewModel.rangeText, { viewModel.rangeText = it }, label = "Budget for these dates", large = true)
+            MoneyDial(viewModel.rangeText, { viewModel.rangeText = it }, label = "Budget for these dates")
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.glass).pressable({ picking = true }).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -603,15 +603,11 @@ private fun CheckoutSheet(cart: List<ShoppingItem>, onDismiss: () -> Unit) {
             )
             SegmentedToggle(listOf(true, false), oneEntry, { if (it) "One entry" else "One per item" }, { oneEntry = it }, Modifier.fillMaxWidth())
             if (oneEntry) GlassTextField(title, { title = it }, "Groceries", label = "Name")
-            Text("Category", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(spend) { cat -> Chip(cat.name, { categoryId = cat.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = cat.id == categoryId) }
-            }
+            com.leftovers.app.ui.components.FormLabel("Category")
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(spend), categoryId, { categoryId = it })
             if (accs.size > 1) {
-                Text("Paid from", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(accs) { a -> Chip(a.name, { accountId = a.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[a.icon], iconTint = Color(a.color), selected = a.id == accountId) }
-                }
+                com.leftovers.app.ui.components.FormLabel("Paid from")
+                com.leftovers.app.ui.components.AccountCards(accountChoices(accs), accountId, { id -> id?.let { accountId = it } })
             }
             Chip(LocalDate.ofEpochDay(day).friendlyLabel(), { pickDay = true }, icon = Lucide.Calendar)
             val count = if (oneEntry) (if (sum.totalMinor > 0) 1 else 0) else priced

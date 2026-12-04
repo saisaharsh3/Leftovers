@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -67,19 +70,18 @@ import com.leftovers.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.launch
 
 /**
- * A ruler under the finger, like a tape measure: drag it sideways to change [value] a [step] at a time, flick it to
- * run on and slow down, and it settles on a mark. Each mark passed is felt as a light tick, the phone's own for
- * moving through choices. Every [majorEvery]th mark is taller and can carry a [label]. The value is always a whole
- * number of steps, so dragging lands on round amounts.
+ * A ruler under the finger, like a tape measure: drag it sideways to move from mark to mark, flick it to run on and
+ * slow down, and it settles on a mark. Each mark passed is felt as a light tick, the phone's own for moving through
+ * choices. [position] is where the value sits, in marks (between two when it was typed); [onMark] gets the mark it
+ * comes to, from [first] to [last]. Every [majorEvery]th mark is taller and can carry a [label].
  */
 @Composable
 fun ValueTape(
-    value: Long,
-    onValueChange: (Long) -> Unit,
-    step: Long,
+    position: Float,
+    onMark: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    min: Long = 0,
-    max: Long = Long.MAX_VALUE / 4,
+    first: Long = 0,
+    last: Long,
     majorEvery: Int = 10,
     label: ((Long) -> String)? = null,
     tint: Color = LocalAppColors.current.accent,
@@ -89,26 +91,26 @@ fun ValueTape(
     val density = LocalDensity.current
     val gap = with(density) { 11.dp.toPx() }
     val scope = rememberCoroutineScope()
-    val latest by rememberUpdatedState(onValueChange)
-    // Where the tape is, in steps: fractional while it moves, whole when it rests.
-    val pos = remember { Animatable(value.toFloat() / step) }
+    val latest by rememberUpdatedState(onMark)
+    // Where the tape is, in marks: fractional while it moves, whole when it rests.
+    val pos = remember { Animatable(position) }
     var dragging by remember { mutableStateOf(false) }
-    var last by remember { mutableStateOf(value) }
-    val lo = min.toFloat() / step
-    val hi = max.toFloat() / step
+    var mark by remember { mutableStateOf(kotlin.math.round(position).toLong()) }
+    val lo = first.toFloat()
+    val hi = last.toFloat()
     // Changed from outside (typed, or a −/+ button): the tape glides there.
-    LaunchedEffect(value, step) {
-        if (!dragging && value != last) {
-            last = value
-            pos.animateTo(value.toFloat() / step, spring(dampingRatio = 1f, stiffness = 300f))
-        } else if (!dragging) pos.snapTo(value.toFloat() / step)
+    LaunchedEffect(position) {
+        if (!dragging) {
+            mark = kotlin.math.round(position).toLong()
+            if (kotlin.math.abs(pos.value - position) > 0.001f) pos.animateTo(position, spring(dampingRatio = 1f, stiffness = 300f))
+        }
     }
     fun report(at: Float) {
-        val v = (at.coerceIn(lo, hi).toDouble().let { kotlin.math.round(it) }.toLong() * step).coerceIn(min, max)
-        if (v != last) {
-            last = v
+        val m = kotlin.math.round(at.coerceIn(lo, hi)).toLong()
+        if (m != mark) {
+            mark = m
             Haptics.select(view)
-            latest(v)
+            latest(m)
         }
     }
     val measurer = rememberTextMeasurer()
@@ -129,7 +131,7 @@ fun ValueTape(
                 onDragStopped = { velocity ->
                     // Thrown: it runs on and slows, ticking as it goes, then rests on the nearest mark.
                     pos.updateBounds(lo, hi)
-                    pos.animateDecay(-velocity / gap, exponentialDecay(frictionMultiplier = 2.2f)) { report(this.value) }
+                    pos.animateDecay(-velocity / gap, exponentialDecay(frictionMultiplier = 1.3f)) { report(this.value) }
                     val rest = kotlin.math.round(pos.value)
                     pos.animateTo(rest, spring(dampingRatio = 0.9f, stiffness = 600f)) { report(this.value) }
                     report(rest)
@@ -142,11 +144,10 @@ fun ValueTape(
         Canvas(Modifier.matchParentSize()) {
             val mid = size.width / 2
             val at = pos.value
-            val first = kotlin.math.floor(at - mid / gap).toLong() - 1
-            val last2 = kotlin.math.ceil(at + mid / gap).toLong() + 1
+            val from = maxOf(first, kotlin.math.floor(at - mid / gap).toLong() - 1)
+            val to = minOf(last, kotlin.math.ceil(at + mid / gap).toLong() + 1)
             val baseline = with(density) { 30.dp.toPx() }
-            for (i in first..last2) {
-                if (i < kotlin.math.ceil(lo) || i > kotlin.math.floor(hi)) continue
+            for (i in from..to) {
                 val x = mid + (i - at) * gap
                 val major = i % majorEvery == 0L
                 val half = majorEvery % 2 == 0 && i % (majorEvery / 2) == 0L && !major
@@ -157,8 +158,7 @@ fun ValueTape(
                     strokeWidth = with(density) { (if (major) 2.dp else 1.5.dp).toPx() }, cap = StrokeCap.Round,
                 )
                 if (major && label != null) {
-                    val text = label(i * step)
-                    val m = measurer.measure(text, labelStyle)
+                    val m = measurer.measure(label(i), labelStyle)
                     drawText(m, topLeft = Offset(x - m.size.width / 2f, baseline + with(density) { 8.dp.toPx() }))
                 }
             }
@@ -175,14 +175,42 @@ fun ValueTape(
     }
 }
 
-/** A step that keeps amounts round at any size: ₹10 under ₹1,000, then ₹100, ₹500, ₹1,000 and ₹5,000. */
-fun amountStep(minor: Long): Long = when {
-    minor < 1_000_00 -> 10_00
-    minor < 10_000_00 -> 100_00
-    minor < 1_00_000_00 -> 500_00
-    minor < 10_00_000_00 -> 1_000_00
-    else -> 5_000_00
+/*
+ * The amount ruler. Every mark is the same distance apart, but what a mark is worth grows with the amount, so one
+ * drag goes from ₹10 to lakhs and every stop is a round number: ₹10 a mark up to ₹1,000, ₹100 up to ₹10,000, ₹500 up
+ * to ₹1 lakh, ₹5,000 up to ₹10 lakh, ₹50,000 up to ₹1 crore and ₹5 lakh after. Amounts are in minor units.
+ */
+private val tierStart = longArrayOf(0, 1_000_00, 10_000_00, 1_00_000_00, 10_00_000_00, 1_00_00_000_00)
+private val tierStep = longArrayOf(10_00, 100_00, 500_00, 5_000_00, 50_000_00, 5_00_000_00)
+
+/** Most an amount can be when typed: nine whole digits. */
+private const val MAX_AMOUNT = 999_999_999_00L
+
+/** The amount at a [mark] of the ruler. */
+internal fun amountAt(mark: Long): Long {
+    var left = mark.coerceAtLeast(0)
+    for (t in tierStart.indices) {
+        val marks = if (t + 1 < tierStart.size) (tierStart[t + 1] - tierStart[t]) / tierStep[t] else Long.MAX_VALUE
+        if (left <= marks) return tierStart[t] + left * tierStep[t]
+        left -= marks
+    }
+    error("unreachable")
 }
+
+/** Where [minor] sits on the ruler, in marks: between two when it isn't on one. */
+internal fun amountMark(minor: Long): Double {
+    val v = minor.coerceAtLeast(0)
+    var base = 0L
+    for (t in tierStart.indices) {
+        val end = if (t + 1 < tierStart.size) tierStart[t + 1] else Long.MAX_VALUE
+        if (v < end) return base + (v - tierStart[t]).toDouble() / tierStep[t]
+        base += (end - tierStart[t]) / tierStep[t]
+    }
+    error("unreachable")
+}
+
+/** The ruler's last mark: the biggest amount on it that can still be typed. */
+internal val lastAmountMark: Long = kotlin.math.floor(amountMark(MAX_AMOUNT)).toLong()
 
 /**
  * An amount to set: the number large in the middle, typed when tapped, over a [ValueTape] to drag it in round steps,
@@ -200,14 +228,13 @@ fun AmountDial(
     fromMinor: (Long) -> String,
     tint: Color = LocalAppColors.current.accent,
     group: (String) -> String = { it },
+    markLabel: ((Long) -> String)? = null,
 ) {
     val c = LocalAppColors.current
     val view = LocalView.current
     val minor = toMinor(text) ?: 0L
     val grouping = remember(group) { Grouping(group) }
-    // The step is chosen when the amount settles, so it doesn't change under the finger.
-    var step by remember { mutableStateOf(amountStep(minor)) }
-    var lastStep by remember { mutableFloatStateOf(0f) }
+    val at = amountMark(minor)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -235,25 +262,21 @@ fun AmountDial(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             NudgeButton(Lucide.Minus, "Less") {
                 Haptics.select(view)
-                onTextChange(fromMinor(((minor - 1) / step * step).coerceAtLeast(0)))
+                onTextChange(fromMinor(amountAt((kotlin.math.ceil(at).toLong() - 1).coerceAtLeast(0))))
             }
             ValueTape(
-                value = (minor / step) * step,
-                onValueChange = { onTextChange(fromMinor(it)) },
-                step = step,
+                position = at.toFloat(),
+                onMark = { onTextChange(fromMinor(amountAt(it))) },
+                last = lastAmountMark,
                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 majorEvery = 10,
+                label = markLabel?.let { f -> { m: Long -> f(amountAt(m)) } },
                 tint = tint,
             )
             NudgeButton(Lucide.Plus, "More") {
                 Haptics.select(view)
-                onTextChange(fromMinor((minor / step + 1) * step))
+                onTextChange(fromMinor(amountAt((kotlin.math.floor(at).toLong() + 1).coerceAtMost(lastAmountMark))))
             }
-        }
-        // A new size of amount gets steps to match, once the finger is off.
-        LaunchedEffect(minor) {
-            kotlinx.coroutines.delay(600)
-            step = amountStep(minor)
         }
     }
 }
@@ -342,11 +365,10 @@ fun MonthDial(
         if (caption != null) Text(caption, style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
         Spacer(Modifier.height(8.dp))
         ValueTape(
-            value = months.toLong(),
-            onValueChange = { onChange(it.toInt()) },
-            step = 1,
-            min = range.first.toLong(),
-            max = range.last.toLong(),
+            position = months.toFloat(),
+            onMark = { onChange(it.toInt()) },
+            first = range.first.toLong(),
+            last = range.last.toLong(),
             majorEvery = labelEvery,
             label = { m -> if (m % 12 == 0L) "${m / 12}y" else "${m}m" },
             modifier = Modifier.fillMaxWidth(),
@@ -407,4 +429,128 @@ fun FormLabel(text: String, modifier: Modifier = Modifier) {
         color = LocalAppColors.current.textTertiary,
         modifier = modifier.padding(start = 4.dp),
     )
+}
+
+/** A category to choose. */
+data class CategoryChoice(val id: Long, val name: String, val icon: ImageVector, val color: Color)
+
+/**
+ * Categories on a wheel, like the amount's ruler: one row however many there are. Swipe it and the one that comes to
+ * rest under the lens in the middle is chosen, with a tick you feel as each passes; tap one and it glides to the
+ * middle. The chosen one fills with its colour, the others shrink and fade with distance, and its name shows below.
+ */
+@Composable
+fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    val view = LocalView.current
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onSelect)
+    val chosen by rememberUpdatedState(selected)
+    val itemWidth = 72.dp
+    val centered by remember {
+        androidx.compose.runtime.derivedStateOf {
+            val info = state.layoutInfo
+            val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - mid) }?.index ?: -1
+        }
+    }
+    // Opens on the chosen one; later, follows a choice made elsewhere (such as switching Payment and Income).
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, choices) {
+        val i = choices.indexOfFirst { it.id == selected }
+        if (!opened) {
+            opened = true
+            if (i >= 0) state.scrollToItem(i)
+        } else if (i >= 0 && i != centered && !state.isScrollInProgress) state.animateScrollToItem(i)
+    }
+    // Moved by a swipe, a fling or a tap: what passes under the lens is chosen, with a tick.
+    LaunchedEffect(centered) {
+        val id = choices.getOrNull(centered)?.id ?: return@LaunchedEffect
+        if (state.isScrollInProgress && id != chosen) {
+            Haptics.select(view)
+            latest(id)
+        }
+    }
+    val current = choices.firstOrNull { it.id == selected }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        val side = (maxWidth - itemWidth) / 2
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.Center) {
+                // The lens: where the choice sits, in its colour.
+                val lens by animateColorAsState(current?.color ?: c.textTertiary, label = "lens")
+                val lensShape = RoundedCornerShape(24.dp)
+                Box(
+                    Modifier
+                        .size(70.dp)
+                        .clip(lensShape)
+                        .background(lens.copy(alpha = 0.14f))
+                        .border(1.5.dp, lens.copy(alpha = if (current != null) 0.85f else 0.3f), lensShape),
+                )
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = state,
+                    flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                Brush.horizontalGradient(0f to Color.Transparent, 0.2f to Color.Black, 0.8f to Color.Black, 1f to Color.Transparent),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                ) {
+                    itemsIndexed(choices, key = { _, it -> it.id }) { i, cat ->
+                        val on = cat.id == selected
+                        val fill by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "fill")
+                        Box(
+                            Modifier
+                                .width(itemWidth)
+                                .height(84.dp)
+                                // Smaller and fainter the further from the middle.
+                                .graphicsLayer {
+                                    val info = state.layoutInfo
+                                    val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                                    val item = info.visibleItemsInfo.firstOrNull { it.index == i }
+                                    val d = if (item == null) 2.5f else (kotlin.math.abs(item.offset + item.size / 2f - mid) / item.size).coerceAtMost(2.5f)
+                                    val scale = 1f - 0.13f * d
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = 1f - 0.28f * d
+                                }
+                                .pressable({ scope.launch { state.animateScrollToItem(i) } }, pressedScale = 0.9f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(androidx.compose.ui.graphics.lerp(cat.color.copy(alpha = 0.16f), cat.color, fill.coerceIn(0f, 1f))),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(cat.icon, contentDescription = cat.name, tint = androidx.compose.ui.graphics.lerp(cat.color, Color(0xFF101010), fill.coerceIn(0f, 1f)), modifier = Modifier.size(24.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            androidx.compose.animation.AnimatedContent(
+                current?.name ?: "Swipe to choose",
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.92f)) togetherWith androidx.compose.animation.fadeOut()
+                },
+                label = "name",
+            ) { name ->
+                Text(name, style = MaterialTheme.typography.titleSmall, color = if (current != null) c.textPrimary else c.textTertiary)
+            }
+            val at = choices.indexOfFirst { it.id == selected }
+            Text(
+                if (at >= 0) "${at + 1} of ${choices.size}" else "${choices.size} categories",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textTertiary,
+            )
+        }
+    }
 }

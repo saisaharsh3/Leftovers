@@ -681,7 +681,7 @@ private fun AccountEditor(
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
-            MoneyField(
+            MoneyDial(
                 opening,
                 { opening = it },
                 label = "Current balance when you start tracking",
@@ -806,15 +806,11 @@ internal fun TransferSheet(
         ) {
             Text(if (initial == null) "Move money" else "Edit transfer", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             Text("Transfers between your own accounts don't count as spending or income.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            Text("From", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                accounts.forEach { a -> Chip(a.name, onClick = { from = a.id; if (to == a.id) to = accounts.first { it.id != a.id }.id }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = from == a.id) }
-            }
-            Text("To", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                accounts.filter { it.id != from }.forEach { a -> Chip(a.name, onClick = { to = a.id }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = to == a.id) }
-            }
-            MoneyField(amount, { amount = it }, label = "Amount", large = true)
+            com.leftovers.app.ui.components.FormLabel("From")
+            com.leftovers.app.ui.components.AccountCards(accountChoices(accounts), from, { id -> id?.let { from = it; if (to == it) to = accounts.first { a -> a.id != it }.id } })
+            com.leftovers.app.ui.components.FormLabel("To")
+            com.leftovers.app.ui.components.AccountCards(accountChoices(accounts.filter { it.id != from }), to, { id -> id?.let { to = it } })
+            MoneyDial(amount, { amount = it }, label = "Amount")
             Chip(LocalDate.ofEpochDay(day).friendlyLabel(), onClick = { picking = true }, icon = com.leftovers.app.ui.icons.Lucide.Calendar)
             GlassTextField(note, { note = it.take(60) }, placeholder = "e.g. ATM withdrawal", label = "Note (optional)")
             PrimaryButton(if (initial == null) "Transfer" else "Save", { onSave(from, to, minor, note.trim(), LocalDate.ofEpochDay(day)) }, Modifier.fillMaxWidth(), enabled = minor > 0 && from != to)
@@ -865,10 +861,8 @@ private fun MoveEntriesSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
-            Text("Move to", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                targets.forEach { a -> Chip(a.name, onClick = { to = a.id }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = to == a.id) }
-            }
+            com.leftovers.app.ui.components.FormLabel("Move to")
+            com.leftovers.app.ui.components.AccountCards(accountChoices(targets), to, { id -> id?.let { to = it } })
             PrimaryButton("Move entries", { targets.find { it.id == to }?.let(onMove) }, Modifier.fillMaxWidth())
         }
     }
