@@ -5,6 +5,33 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc9
+
+A new pre-release before 1.11.0, with a new look for every pop-up. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Pop-ups float:** each rises as a rounded card instead of sliding up from the bottom edge
+- **Amounts on a dial:** the number large, over a ruler you drag or flick, with − and + to nudge it. What a mark is worth grows with the amount (₹10 at first, then ₹100, ₹500, ₹5,000 and more), so one drag reaches lakhs, and every stop is a round number. Tap the number to type it
+- **Months on a dial** for how long a goal takes and a subscription's custom interval
+- **Accounts as cards** with their balances, wherever money comes from or goes
+- **Categories on a wheel** that holds any number: swipe it, and the one in the middle is chosen
+- **Choices slide:** the chosen one moves under a pill; a list too long to fit becomes a wheel
+- A light tick you feel as each mark, category or choice passes
+- Activity's filters use the cards and the wheel, each with All first
+- An envelope budget kept in one account is limited by that account's balance, and its spending from there counts even when the account is left out of Safe to spend (#87). Plan and Budgets show the same daily figure as Home
+- An entry that was really money moved between accounts can be changed into a transfer when you edit it
+
+### What to test
+
+1. **Pop-ups:** open a few (a subscription, a savings goal, Money owed, a budget, Activity's filters). Do they open and close smoothly?
+2. **The amount dial:** drag it, flick it, use − and +, and type an amount. Does it land on round numbers and reach big amounts quickly?
+3. **Feel:** on your phone, do you feel a light tick as the dial, the wheel and the choices move?
+4. **The category wheel:** with many categories, is it easy to find and pick one?
+5. **Envelopes** (#87): an envelope kept in one account shouldn't offer more than that account holds.
+6. **Edit an entry into a transfer:** edit a plain entry, choose Transfer, save. Are both balances right?
+7. **Everyday use**, and everything from earlier pre-releases: see [#90](https://github.com/saisaharsh3/Leftovers/issues/90).
+
+Found something? [Open an issue](https://github.com/saisaharsh3/Leftovers/issues/new) with your phone, Android version and what you did. If everything works, a comment on #90 saying so helps just as much.
+
 ## 1.11.0-rc8
 
 The last pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it**: if nothing serious turns up, this becomes 1.11.0.
