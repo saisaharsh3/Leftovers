@@ -393,7 +393,12 @@ data class AccountChoice(val id: Long?, val name: String, val icon: ImageVector?
 fun AccountCards(choices: List<AccountChoice>, selected: Long?, onSelect: (Long?) -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     val view = LocalView.current
-    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Room around the row, so the chosen card's lift and edge aren't cut off at the ends.
+    LazyRow(
+        modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         items(choices, key = { it.id ?: -1L }) { a ->
             val on = a.id == selected
             val lift by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lift")
