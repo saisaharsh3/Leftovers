@@ -164,6 +164,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
     private val pending = mutableMapOf<Long, Pair<ToolCall, ProposedChange>>()
     private var rounds = 0
     private var changesThisMessage = 0
+    /** A page was opened for this message: only the first, so a later one can't pull the user away again. */
+    private var openedThisMessage = false
     /** The request being answered, so Stop can cancel it. */
     private var job: Job? = null
 
@@ -221,6 +223,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         if (message.isEmpty() || busy || waiting > 0 || config.value == null) return
         rounds = 0
         changesThisMessage = 0
+        openedThisMessage = false
         if (file != null && context != null) {
             // Read on the phone, hidden and capped, then sent as text with the message.
             busy = true
@@ -357,6 +360,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         while (items.lastOrNull().let { it is ChatItem.Note && it.error }) items.removeAt(items.lastIndex)
         rounds = 0
         changesThisMessage = 0
+        openedThisMessage = false
         dropSession()
         // The chat before that question; the question itself is what's sent now.
         carry = history(upTo = asked.key)
@@ -505,7 +509,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
                     when (val made = p.attachment) {
                         is com.leftovers.app.ai.Attachment.Chart -> items += ChatItem.Chart(nextKey++, made.chart)
                         is com.leftovers.app.ai.Attachment.File -> items += ChatItem.File(nextKey++, made)
-                        is com.leftovers.app.ai.Attachment.Open -> openRequest = made.place
+                        is com.leftovers.app.ai.Attachment.Open -> if (!openedThisMessage) { openedThisMessage = true; openRequest = made.place }
                         null -> {}
                     }
                 }
