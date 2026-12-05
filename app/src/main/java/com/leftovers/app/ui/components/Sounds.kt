@@ -4,38 +4,51 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
-import java.io.File
-import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.sin
+import com.leftovers.app.R
 
 /**
- * Soft sounds that go with the haptics: a detent's click as a dial turns, a pop when something is chosen, a short
- * chime when something is saved. Made here from sine waves rather than shipped as recordings, so the app carries no
- * audio files. Quiet, and only when the phone's ringer is on: never in silent or vibrate mode. Off in Settings.
+ * Soft, short sounds under the touch: a light tap for every button, a detent's click as a dial or wheel turns, a
+ * glassy pop when something is chosen, a switch's clack, a warm chime when something is
+ * saved. Recorded sounds by Kenney (kenney.nl, CC0, public domain), softened and trimmed for the app. Quiet, and only
+ * when the phone's ringer is on: never in silent or vibrate mode. Off in Settings.
  */
 object Sounds {
-    enum class Kind { TICK, SELECT, CONFIRM, REJECT, TOGGLE_ON, TOGGLE_OFF }
+    enum class Kind(val res: Int, val volume: Float) {
+        TICK(R.raw.sound_tick, 0.30f),
+        TAP(R.raw.sound_tap, 0.22f),
+        KEY(R.raw.sound_key, 0.30f),
+        SELECT(R.raw.sound_select, 0.30f),
+        TOGGLE_ON(R.raw.sound_toggle_on, 0.55f),
+        TOGGLE_OFF(R.raw.sound_toggle_off, 0.50f),
+        CONFIRM(R.raw.sound_confirm, 0.35f),
+        REJECT(R.raw.sound_reject, 0.35f),
+        STEP(R.raw.sound_step, 0.28f),
+        DELETE(R.raw.sound_delete, 0.32f),
+    }
 
     /** Set from Settings. */
     @Volatile var enabled: Boolean = true
 
+    /** Quiet (0), normal (1) or loud (2), from Settings. */
+    @Volatile var level: Int = 1
+
     private var pool: SoundPool? = null
     private val ids = HashMap<Kind, Int>()
     private var audio: AudioManager? = null
+    private val main = Handler(Looper.getMainLooper())
     private var lastTick = 0L
+    @Volatile private var lastOther = 0L
 
-    /** Makes the sounds and loads them, once. */
+    /** Loads the sounds, once. */
     fun init(context: Context) {
         if (pool != null) return
         val app = context.applicationContext
         audio = app.getSystemService(AudioManager::class.java)
         val p = SoundPool.Builder()
-            .setMaxStreams(4)
+            .setMaxStreams(6)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -44,14 +57,7 @@ object Sounds {
             )
             .build()
         pool = p
-        val dir = File(app.cacheDir, "sounds").apply { mkdirs() }
-        Kind.entries.forEach { kind ->
-            runCatching {
-                val file = File(dir, "${kind.name.lowercase()}.wav")
-                if (!file.exists()) writeWav(file, synth(kind))
-                ids[kind] = p.load(file.path, 1)
-            }
-        }
+        Kind.entries.forEach { kind -> runCatching { ids[kind] = p.load(app, kind.res, 1) } }
     }
 
     fun play(kind: Kind) {
@@ -59,57 +65,25 @@ object Sounds {
         val p = pool ?: return
         if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         val id = ids[kind] ?: return
+        val now = SystemClock.uptimeMillis()
         // A fast flick passes many marks: no more than one click every 30 ms, so it purrs instead of buzzing.
         if (kind == Kind.TICK) {
-            val now = SystemClock.uptimeMillis()
             if (now - lastTick < 30) return
             lastTick = now
+        } else {
+            lastOther = now
         }
-        val volume = when (kind) {
-            Kind.TICK -> 0.22f
-            Kind.SELECT, Kind.TOGGLE_ON, Kind.TOGGLE_OFF -> 0.3f
-            Kind.CONFIRM -> 0.35f
-            Kind.REJECT -> 0.3f
-        }
-        p.play(id, volume, volume, 1, 0, 1f)
+        val v = (kind.volume * when (level) { 0 -> 0.5f; 2 -> 1.7f; else -> 1f }).coerceAtMost(1f)
+        p.play(id, v, v, 1, 0, 1f)
     }
 
-    private const val RATE = 44_100
-
-    /** The samples of each sound, from -1 to 1. */
-    internal fun synth(kind: Kind): FloatArray = when (kind) {
-        // A detent: a very short, bright click that dies away at once.
-        Kind.TICK -> tone(0.008, { 2600.0 }, decay = 0.0012)
-        // A pop: a short rise in pitch.
-        Kind.SELECT -> tone(0.03, { t -> 900.0 + 9000.0 * t }, decay = 0.007)
-        // Two notes a fifth apart, softly.
-        Kind.CONFIRM -> tone(0.09, { 659.25 }, decay = 0.03) + tone(0.16, { 987.77 }, decay = 0.05)
-        // A low step down.
-        Kind.REJECT -> tone(0.14, { t -> 240.0 - 300.0 * t }, decay = 0.05)
-        Kind.TOGGLE_ON -> tone(0.025, { 1150.0 }, decay = 0.006)
-        Kind.TOGGLE_OFF -> tone(0.025, { 760.0 }, decay = 0.006)
-    }
-
-    /** A sine of [seconds] at [pitch] (Hz, by time), with a 1 ms rise and an exponential fall of [decay] seconds. */
-    private fun tone(seconds: Double, pitch: (Double) -> Double, decay: Double): FloatArray {
-        val n = (seconds * RATE).toInt()
-        var phase = 0.0
-        return FloatArray(n) { i ->
-            val t = i.toDouble() / RATE
-            phase += 2 * PI * pitch(t) / RATE
-            val rise = (t / 0.001).coerceAtMost(1.0)
-            (sin(phase) * rise * exp(-t / decay) * 0.9).toFloat()
-        }
-    }
-
-    private fun writeWav(file: File, samples: FloatArray) {
-        val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        samples.forEach { data.putShort((it.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort()) }
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray()); putInt(36 + data.capacity()); put("WAVE".toByteArray())
-            put("fmt ".toByteArray()); putInt(16); putShort(1); putShort(1); putInt(RATE); putInt(RATE * 2); putShort(2); putShort(16)
-            put("data".toByteArray()); putInt(data.capacity())
-        }
-        FileOutputStream(file).use { it.write(header.array()); it.write(data.array()) }
+    /**
+     * A button's tap. It waits a moment and stays quiet if the press made its own sound (a choice, a switch, a save),
+     * so each touch is heard once, as what it did.
+     */
+    fun tap() {
+        if (!enabled) return
+        val at = SystemClock.uptimeMillis()
+        main.postDelayed({ if (lastOther < at) play(Kind.TAP) }, 24)
     }
 }

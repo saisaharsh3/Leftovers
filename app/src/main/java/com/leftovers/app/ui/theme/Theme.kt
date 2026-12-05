@@ -1,5 +1,6 @@
 package com.leftovers.app.ui.theme
 
+import kotlinx.coroutines.launch
 import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -297,6 +298,30 @@ fun LeftoversTheme(
     val resolvedTokens = if (scheme.primary != tokens.accent) tokens.copy(accent = scheme.primary, onAccent = scheme.onPrimary) else tokens
     val typography = AppTypography
     CompositionLocalProvider(LocalAppColors provides resolvedTokens) {
-        MaterialTheme(colorScheme = scheme, typography = typography, shapes = AppShapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = typography, shapes = AppShapes) {
+            // Every Material button, menu item and list row taps with the app's sound, under its usual ripple.
+            CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides TapSoundIndication, content = content)
+        }
+    }
+}
+
+/** The ripple, with a soft tap when a press ends in a click. */
+private object TapSoundIndication : androidx.compose.foundation.IndicationNodeFactory {
+    private val ripple = androidx.compose.material3.ripple()
+    override fun create(interactionSource: androidx.compose.foundation.interaction.InteractionSource): androidx.compose.ui.node.DelegatableNode =
+        TapSoundNode(ripple.create(interactionSource), interactionSource)
+    override fun equals(other: Any?) = other === this
+    override fun hashCode() = 7
+}
+
+private class TapSoundNode(
+    inner: androidx.compose.ui.node.DelegatableNode,
+    private val source: androidx.compose.foundation.interaction.InteractionSource,
+) : androidx.compose.ui.node.DelegatingNode() {
+    init { delegate(inner) }
+    override fun onAttach() {
+        coroutineScope.launch {
+            source.interactions.collect { if (it is androidx.compose.foundation.interaction.PressInteraction.Release) com.leftovers.app.ui.components.Sounds.tap() }
+        }
     }
 }

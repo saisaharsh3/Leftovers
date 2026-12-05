@@ -36,6 +36,7 @@ object Lucide {
     val ChevronRight: ImageVector by lazy { lucide("chevron-right", "m9 18 6-6-6-6") }
     val ChevronDown: ImageVector by lazy { lucide("chevron-down", "m6 9 6 6 6-6") }
     val ChevronUp: ImageVector by lazy { lucide("chevron-up", "m18 15-6-6-6 6") }
+    val Vibrate: ImageVector by lazy { lucide("vibrate", "m2 8 2 2-2 2 2 2-2 2", "m22 8-2 2 2 2-2 2 2 2", "M9 5h6a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-12a1 1 0 0 1 1 -1Z") }
     val Volume2: ImageVector by lazy { lucide("volume-2", "M11 4.702 a0.705 0.705 0 0 0 -1.203 -0.498 L6.413 7.587 A1.4 1.4 0 0 1 5.416 8 H3 a1 1 0 0 0 -1 1 v6 a1 1 0 0 0 1 1 h2.416 a1.4 1.4 0 0 1 0.997 0.413 l3.383 3.384 A0.705 0.705 0 0 0 11 19.298 Z", "M16 9 a5 5 0 0 1 0 6", "M19.364 18.364 a9 9 0 0 0 0 -12.728") }
     val Search: ImageVector by lazy { lucide("search", "m21 21-4.34-4.34", "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0") }
     val Settings: ImageVector by lazy { lucide("settings", "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915", "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0") }

@@ -1277,7 +1277,7 @@ fun EditorScreen(
                     else -> null
                 }
                 if (next != null) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    Haptics.feel(view, HapticFeedbackConstants.CLOCK_TICK)
                     viewModel.selectKind(next)
                 } else {
                     swipeScope.launch { swipe.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f)) }
@@ -1312,7 +1312,7 @@ fun EditorScreen(
                 onClear = viewModel::clearAmount,
                 onConfirm = {
                     val ok = viewModel.save(onDone = onSaved, describe = money::format)
-                    if (!ok) view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                    if (!ok) Haptics.feel(view, HapticFeedbackConstants.REJECT)
                 },
                 confirmEnabled = viewModel.amountMinor > 0,
                 confirmLabel = if (viewModel.isEditing || viewModel.editingTransfer != null) "Save" else if (viewModel.transfer && viewModel.repeatTransfer) "Repeat" else if (viewModel.scheduled) "Schedule" else "Add",
@@ -1459,7 +1459,7 @@ fun EditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = if (viewModel.isEditing) Modifier else Modifier.pointerInput(Unit) {
                     detectTapGestures(onLongPress = {
-                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        Haptics.feel(view, HapticFeedbackConstants.LONG_PRESS)
                         pasteOpen = true
                     })
                 },
@@ -2195,7 +2195,7 @@ fun EditorScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    Haptics.confirm(view)
+                    Haptics.delete(view)
                     viewModel.deleteTransfer { onSaved("Transfer deleted") }
                 }) { Text("Delete", color = c.negative) }
             },
@@ -2235,7 +2235,7 @@ fun EditorScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    Haptics.confirm(view)
+                    Haptics.delete(view)
                     viewModel.delete(linked?.takeIf { stopRepeating }, onClose)
                 }) { Text("Delete", color = c.negative) }
             },

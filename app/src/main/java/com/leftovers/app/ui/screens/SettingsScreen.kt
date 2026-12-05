@@ -341,6 +341,14 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setSounds(enabled) }
     }
 
+    fun setSoundLevel(level: Int) {
+        viewModelScope.launch { settingsRepository.setSoundLevel(level) }
+    }
+
+    fun setHaptics(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setHaptics(enabled) }
+    }
+
     fun setExactAmounts(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setExactAmounts(enabled) }
     }
@@ -1237,8 +1245,19 @@ fun SettingsScreen(
                             RowDivider()
                             ToggleRow(Lucide.Split, "Show a split bill as one entry", s.splitsAsOneBill, viewModel::setSplitsAsOneBill)
                             RowDivider()
-                            // Clicks as dials turn, a pop when something's chosen, a chime when it's saved; never with the ringer off.
-                            ToggleRow(Lucide.Volume2, "Sounds", s.sounds, viewModel::setSounds, detail = "Clicks as dials turn, a chime when saved. Only with the ringer on")
+                            // A tap for every button, clicks as dials turn, a chime when saved; never with the ringer off.
+                            ToggleRow(Lucide.Volume2, "Sounds", s.sounds, viewModel::setSounds, detail = "A soft tap for every touch, clicks as dials turn, a chime when saved. Only with the ringer on")
+                            androidx.compose.animation.AnimatedVisibility(s.sounds) {
+                                com.leftovers.app.ui.components.ChoiceRail(
+                                    listOf(0, 1, 2),
+                                    s.soundLevel,
+                                    { listOf("Quiet", "Normal", "Loud")[it] },
+                                    viewModel::setSoundLevel,
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                )
+                            }
+                            RowDivider()
+                            ToggleRow(Lucide.Vibrate, "Haptic feedback", s.haptics, viewModel::setHaptics, detail = "A tick you feel as dials turn, things are chosen and saved")
 
                             RowDivider()
                             NavRow(Lucide.Tag, "Categories", null, onManageCategories)

@@ -132,7 +132,11 @@ class MainActivity : FragmentActivity() {
                 }
 
                 val money = remember(s.currencyCode, s.exactAmounts) { Money(s.currencyCode, s.exactAmounts) }
-                androidx.compose.runtime.SideEffect { com.leftovers.app.ui.components.Sounds.enabled = s.sounds }
+                androidx.compose.runtime.SideEffect {
+                    com.leftovers.app.ui.components.Sounds.enabled = s.sounds
+                    com.leftovers.app.ui.components.Sounds.level = s.soundLevel
+                    com.leftovers.app.ui.components.Haptics.enabled = s.haptics
+                }
                 val hazeState = rememberHazeState()
                 val showLock = s.appLock && locked
                 val backdrop = com.leftovers.app.ui.theme.Backdrop.of(s.backdrop)

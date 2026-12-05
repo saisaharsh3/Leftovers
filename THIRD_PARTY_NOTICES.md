@@ -26,6 +26,12 @@ A port of Apache PDFBox. Copyright the Apache Software Foundation and Tom Roush.
 cryptography library (`org.bouncycastle:bcprov`, MIT licence, copyright the Legion of the Bouncy Castle Inc.),
 used to open password-protected statements.
 
+## Kenney sound effects
+
+The sounds in `app/src/main/res/raw/sound_*.ogg` are from Kenney's "Interface Sounds" and "UI SFX" packs
+([kenney.nl](https://kenney.nl), via [OpenGameArt](https://opengameart.org/content/interface-sounds)), trimmed,
+filtered and levelled for the app. Released under CC0 1.0 (public domain); no credit is required, given with thanks.
+
 ## Lucide icons
 
 Icon outlines in `app/src/main/java/com/leftovers/app/ui/icons/Lucide.kt` were converted from

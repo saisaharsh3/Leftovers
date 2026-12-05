@@ -172,12 +172,13 @@ private fun Key(
                 interactionSource = interaction,
                 indication = null,
                 onClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    Haptics.feel(view, HapticFeedbackConstants.KEYBOARD_TAP)
+                    Sounds.play(Sounds.Kind.KEY)
                     onClick()
                 },
                 onLongClick = onLongClick?.let {
                     {
-                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        Haptics.feel(view, HapticFeedbackConstants.LONG_PRESS)
                         it()
                     }
                 },

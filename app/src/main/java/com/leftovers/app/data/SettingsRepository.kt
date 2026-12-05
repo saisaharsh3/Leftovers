@@ -62,6 +62,10 @@ data class AppSettings(
     val exactAmounts: Boolean = false,
     /** Soft clicks and chimes with the haptics, when the ringer is on. */
     val sounds: Boolean = true,
+    /** How loud those sounds are: 0 quiet, 1 normal, 2 loud. */
+    val soundLevel: Int = 1,
+    /** Vibrations as things are tapped, turned, chosen and saved. */
+    val haptics: Boolean = true,
     /** Activity shows every entry rather than one month's: the last choice, kept (#41). */
     val activityAllTime: Boolean = false,
     val defaultAccountId: Long,
@@ -190,6 +194,8 @@ class SettingsRepository(context: Context) {
             splitsAsOneBill = p[SPLITS_ONE_BILL] ?: true,
             exactAmounts = p[EXACT_AMOUNTS] ?: false,
             sounds = p[SOUNDS] ?: true,
+            soundLevel = (p[SOUND_LEVEL] ?: 1).coerceIn(0, 2),
+            haptics = p[HAPTICS] ?: true,
             activityAllTime = p[ACTIVITY_ALL_TIME] ?: false,
             defaultAccountId = p[DEFAULT_ACCOUNT] ?: 1L,
             reminderEnabled = p[REMINDER] ?: false,
@@ -315,6 +321,8 @@ class SettingsRepository(context: Context) {
     suspend fun setSplitsAsOneBill(enabled: Boolean) = store.edit { it[SPLITS_ONE_BILL] = enabled }
     suspend fun setExactAmounts(enabled: Boolean) = store.edit { it[EXACT_AMOUNTS] = enabled }
     suspend fun setSounds(enabled: Boolean) = store.edit { it[SOUNDS] = enabled }
+    suspend fun setSoundLevel(level: Int) = store.edit { it[SOUND_LEVEL] = level.coerceIn(0, 2) }
+    suspend fun setHaptics(enabled: Boolean) = store.edit { it[HAPTICS] = enabled }
     suspend fun setAppSize(size: AppSize) = store.edit { it[APP_SIZE] = size.name }
 
     /** Keeps what [accountId]'s bank said its balance was, as of [at]; only a newer figure replaces it. */
@@ -470,6 +478,8 @@ class SettingsRepository(context: Context) {
         val APP_SIZE = stringPreferencesKey("app_size")
         val EXACT_AMOUNTS = booleanPreferencesKey("exact_amounts")
         val SOUNDS = booleanPreferencesKey("sounds")
+        val SOUND_LEVEL = intPreferencesKey("sound_level")
+        val HAPTICS = booleanPreferencesKey("haptics")
         val BANK_BALANCES = stringPreferencesKey("bank_balances")
         val ACTIVITY_ALL_TIME = booleanPreferencesKey("activity_all_time")
         val SENT_ALERTS = stringSetPreferencesKey("sent_alerts")

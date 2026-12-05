@@ -1026,7 +1026,7 @@ private fun Bubble(text: String, mine: Boolean) {
                 // Held: copied, to paste into a note or a message.
                 .pointerInput(text) {
                     detectTapGestures(onLongPress = {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        if (com.leftovers.app.ui.components.Haptics.enabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                         clipboard.setText(AnnotatedString(text))
                         android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
                     })
