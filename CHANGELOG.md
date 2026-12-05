@@ -5,6 +5,16 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc14
+
+A small update to 1.11.0-rc13. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Highlights** keeps its shapes with larger text: the price pills grow to fit, each date on the subscriptions timeline stays on one line, and the close button is a clean solid circle
+- A money-owed link with an impossible amount leaves that line out instead of upsetting your totals
+- A backup file edited to ask for endless password work no longer freezes the import
+
+Everything else is as in 1.11.0-rc13 and the pre-releases below.
+
 ## 1.11.0-rc13
 
 A small update to 1.11.0-rc12. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
