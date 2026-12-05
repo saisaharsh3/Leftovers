@@ -499,7 +499,7 @@ private fun GoalEditor(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(if (initial == null) "New savings goal" else "Edit goal", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // First: an icon from a picture of your own, such as what you're saving for.
                 OwnIcons(icon, color) { icon = it }
                 CategoryIcons.goalKeys.forEach { key ->

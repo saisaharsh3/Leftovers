@@ -700,7 +700,7 @@ private fun AccountEditor(
                 color = c.textTertiary,
                 modifier = Modifier.padding(start = 6.dp),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // First: an icon from a picture of your own, such as your bank's logo.
                 OwnIcons(icon, color) { icon = it }
                 accountIcons.forEach { key ->

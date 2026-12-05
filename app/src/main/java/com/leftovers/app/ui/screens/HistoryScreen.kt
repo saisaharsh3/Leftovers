@@ -632,7 +632,7 @@ fun HistoryScreen(
 @Composable
 private fun ActiveFilters(state: HistoryUiState, onChange: (ActivityFilters) -> Unit, modifier: Modifier = Modifier) {
     val f = state.filters
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.accounts.firstOrNull { it.id == f.accountId }?.let { Chip(it.name, { onChange(f.copy(accountId = null)) }, icon = Lucide.X, selected = true) }
         state.categories.firstOrNull { it.id == f.categoryId }?.let { Chip(it.name, { onChange(f.copy(categoryId = null)) }, icon = Lucide.X, selected = true) }
         f.tag?.let { Chip("#$it", { onChange(f.copy(tag = null)) }, icon = Lucide.X, selected = true) }

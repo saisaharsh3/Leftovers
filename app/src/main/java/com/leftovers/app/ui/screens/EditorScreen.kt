@@ -2148,7 +2148,7 @@ fun EditorScreen(
                     )
                     Text("Tags", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
                     if (tags.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             tags.forEach { tag -> Chip("#$tag", { tags = tags - tag }, icon = Lucide.X, selected = true) }
                         }
                     }
@@ -2167,7 +2167,7 @@ fun EditorScreen(
                     val typed = tagDraft.trim().trimStart('#').lowercase()
                     val matches = usedTags.filter { it !in tags && it.startsWith(typed) && it != typed }.take(6)
                     if (matches.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             matches.forEach { tag -> Chip("#$tag", { addTag(tag) }, icon = Lucide.Plus) }
                         }
                     }
@@ -2673,7 +2673,7 @@ private fun PeopleBody(total: Long, known: List<String>, viewModel: EditorViewMo
             )
             val choices = (known + people).distinctBy { it.lowercase() }
             if (choices.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     choices.forEach { name ->
                         val picked = people.any { it.equals(name, ignoreCase = true) }
                         Chip(name, onClick = { toggle(name) }, icon = if (picked) Lucide.Check else null, selected = picked)

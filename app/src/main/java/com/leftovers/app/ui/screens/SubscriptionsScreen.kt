@@ -683,7 +683,7 @@ private fun RecurringEditor(
             Text(if (isNew) "New recurring entry" else initial.name, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
 
             if (isNew) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Payments get bills and streaming; income gets salary, rent received and the like.
                     templates.filter { it.type == type }.forEach { t ->
                         Chip(t.name, icon = CategoryIcons[t.icon], iconTint = c.textSecondary, onClick = {
@@ -716,7 +716,6 @@ private fun RecurringEditor(
                     if (picked == YEARS && every % 12 != 0) every = 12
                     unit = picked
                 },
-                centered = true,
             )
             when (unit) {
                 // Every N days or weeks, up to a year of them.

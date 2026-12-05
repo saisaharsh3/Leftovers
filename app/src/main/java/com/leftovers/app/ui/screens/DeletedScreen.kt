@@ -137,7 +137,7 @@ fun DeletedScreen(onBack: () -> Unit, viewModel: DeletedViewModel = viewModel(fa
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "filters") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("All", { viewModel.setFilter(DeletedFilter.All) }, selected = state.filter == DeletedFilter.All)
                     Chip("Today", { viewModel.setFilter(DeletedFilter.Today) }, selected = state.filter == DeletedFilter.Today)
                     Chip("Last 7 days", { viewModel.setFilter(DeletedFilter.Week) }, selected = state.filter == DeletedFilter.Week)

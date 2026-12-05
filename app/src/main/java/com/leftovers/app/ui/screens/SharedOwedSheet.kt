@@ -246,7 +246,7 @@ private fun PickYourName(sent: SharedOwed.Shared, onPick: (String) -> Unit, onDi
                 color = c.textSecondary,
             )
             Text("Which one is you?", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 sent.names.forEach { name ->
                     val amount = sent.lines.filter { it.name == name }.sumOf { it.amountMinor }
                     Chip("$name · ${theirs.format(amount)}", onClick = { onPick(name) })

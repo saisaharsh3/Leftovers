@@ -731,7 +731,6 @@ fun <T> ChoiceRail(
     modifier: Modifier = Modifier,
     icon: (T) -> ImageVector? = { null },
     iconTint: (T) -> Color? = { null },
-    centered: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
@@ -742,7 +741,7 @@ fun <T> ChoiceRail(
             with(density) { measurer.measure(label(o), style).size.width.toDp() } + 36.dp + (if (icon(o) != null) 23.dp else 0.dp)
         }
         val fits = widths.fold(8.dp) { a, b -> a + b } <= maxWidth
-        if (fits) PillRail(options, selected, label, onSelect, Modifier.fillMaxWidth(), icon, iconTint, centered)
+        if (fits) PillRail(options, selected, label, onSelect, Modifier.fillMaxWidth(), icon, iconTint)
         else ChoiceWheel(options, selected, label, onSelect, widths, maxWidth, icon, iconTint)
     }
 }
@@ -877,7 +876,6 @@ private fun <T> PillRail(
     modifier: Modifier = Modifier,
     icon: (T) -> ImageVector? = { null },
     iconTint: (T) -> Color? = { null },
-    centered: Boolean = false,
 ) {
     val c = LocalAppColors.current
     val view = LocalView.current
@@ -917,7 +915,7 @@ private fun <T> PillRail(
                     )
                 }
             },
-        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
+        contentAlignment = Alignment.Center,
     ) {
         Row(
             Modifier
