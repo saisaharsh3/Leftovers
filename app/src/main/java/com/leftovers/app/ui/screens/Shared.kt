@@ -261,7 +261,7 @@ fun MoneyDial(value: String, onValueChange: (String) -> Unit, modifier: Modifier
         fromMinor = { com.leftovers.app.util.AmountInput.fromMinor(it) },
         group = remember(money) { { t: String -> money.groupInput(t) } },
         // The ruler's marks read short ("500", "2k", "15k"), without the currency.
-        markLabel = remember(money) { { v: Long -> money.compact(v).replace(money.symbol, "").trim() } },
+        markLabel = remember(money) { { v: Long -> money.compact(v).replace(money.symbol, "").trim().replace(Regex("[.,]00$"), "") } },
     )
 }
 

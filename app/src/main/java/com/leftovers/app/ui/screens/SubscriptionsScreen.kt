@@ -757,8 +757,7 @@ private fun RecurringEditor(
                 )
             }
 
-            com.leftovers.app.ui.components.FormLabel("Category")
-            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.type == type && (!it.hidden || it.id == categoryId) }), categoryId, { categoryId = it })
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.type == type && (!it.hidden || it.id == categoryId) }), categoryId, { categoryId = it }, label = "Category")
 
             if (accounts.size > 1) {
                 com.leftovers.app.ui.components.FormLabel(if (type == TxType.INCOME) "Paid into" else "Paid from")

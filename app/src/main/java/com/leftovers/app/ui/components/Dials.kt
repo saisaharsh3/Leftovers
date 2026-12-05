@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.draw.drawBehind
@@ -91,6 +100,7 @@ fun ValueTape(
     majorEvery: Int = 10,
     label: ((Long) -> String)? = null,
     tint: Color = LocalAppColors.current.accent,
+    onGrab: () -> Unit = {},
 ) {
     val c = LocalAppColors.current
     val view = LocalView.current
@@ -108,14 +118,14 @@ fun ValueTape(
     LaunchedEffect(position) {
         if (!dragging) {
             mark = kotlin.math.round(position).toLong()
-            if (kotlin.math.abs(pos.value - position) > 0.001f) pos.animateTo(position, spring(dampingRatio = 1f, stiffness = 300f))
+            if (kotlin.math.abs(pos.value - position) > 0.001f) pos.animateTo(position, spring(dampingRatio = 1f, stiffness = 700f))
         }
     }
     fun report(at: Float) {
         val m = kotlin.math.round(at.coerceIn(lo, hi)).toLong()
         if (m != mark) {
             mark = m
-            Haptics.select(view)
+            Haptics.detent(view)
             latest(m)
         }
     }
@@ -133,15 +143,22 @@ fun ValueTape(
                         report(next)
                     }
                 },
-                onDragStarted = { dragging = true },
+                onDragStarted = {
+                    dragging = true
+                    onGrab()
+                },
                 onDragStopped = { velocity ->
-                    // Thrown: it runs on and slows, ticking as it goes, then rests on the nearest mark.
-                    pos.updateBounds(lo, hi)
-                    pos.animateDecay(-velocity / gap, exponentialDecay(frictionMultiplier = 1.3f)) { report(this.value) }
-                    val rest = kotlin.math.round(pos.value)
-                    pos.animateTo(rest, spring(dampingRatio = 0.9f, stiffness = 600f)) { report(this.value) }
-                    report(rest)
-                    dragging = false
+                    // Thrown: it rolls on and slows gradually, ticking as it goes, then rests on the nearest mark.
+                    // However it ends, even grabbed again mid-roll, it follows what's typed afterwards.
+                    try {
+                        pos.updateBounds(lo, hi)
+                        pos.animateDecay(-velocity / gap, exponentialDecay(frictionMultiplier = 0.35f)) { report(this.value) }
+                        val rest = kotlin.math.round(pos.value)
+                        pos.animateTo(rest, spring(dampingRatio = 0.9f, stiffness = 600f)) { report(this.value) }
+                        report(rest)
+                    } finally {
+                        dragging = false
+                    }
                 },
             )
             // Marks fade out towards both ends, so the tape seems to run on past the edges.
@@ -241,6 +258,12 @@ fun AmountDial(
     val minor = toMinor(text) ?: 0L
     val grouping = remember(group) { Grouping(group) }
     val at = amountMark(minor)
+    // Typing ends when the keyboard goes away, or the dial or a button is used: the cursor goes with it.
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    var typing by remember { mutableStateOf(false) }
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val keyboard = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    LaunchedEffect(keyboard) { if (!keyboard && typing) focus.clearFocus() }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -254,7 +277,9 @@ fun AmountDial(
                 cursorBrush = SolidColor(tint),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 visualTransformation = grouping,
-                modifier = Modifier.width(IntrinsicWidthOf(group(text))),
+                modifier = Modifier
+                    .width(IntrinsicWidthOf(group(text)))
+                    .onFocusChanged { typing = it.isFocused },
                 decorationBox = { inner ->
                     Box {
                         if (text.isEmpty()) Text("0", style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp), color = c.textTertiary)
@@ -266,8 +291,8 @@ fun AmountDial(
         if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            NudgeButton(Lucide.Minus, "Less") {
-                Haptics.select(view)
+            NudgeButton(Lucide.Minus, "Less", onPress = { focus.clearFocus() }) {
+                Haptics.detent(view)
                 onTextChange(fromMinor(amountAt((kotlin.math.ceil(at).toLong() - 1).coerceAtLeast(0))))
             }
             ValueTape(
@@ -278,9 +303,10 @@ fun AmountDial(
                 majorEvery = 10,
                 label = markLabel?.let { f -> { m: Long -> f(amountAt(m)) } },
                 tint = tint,
+                onGrab = { focus.clearFocus() },
             )
-            NudgeButton(Lucide.Plus, "More") {
-                Haptics.select(view)
+            NudgeButton(Lucide.Plus, "More", onPress = { focus.clearFocus() }) {
+                Haptics.detent(view)
                 onTextChange(fromMinor(amountAt((kotlin.math.floor(at).toLong() + 1).coerceAtMost(lastAmountMark))))
             }
         }
@@ -322,19 +348,51 @@ private class Grouping(private val group: (String) -> String) : androidx.compose
     override fun hashCode() = group.hashCode()
 }
 
+/**
+ * − or +: a tap is one step; held, it keeps stepping, faster and faster, until let go. [onStep] is read fresh each
+ * time, so every step goes on from where the last one left the amount.
+ */
 @Composable
-private fun NudgeButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun NudgeButton(icon: ImageVector, description: String, onPress: () -> Unit = {}, onStep: () -> Unit) {
     val c = LocalAppColors.current
+    val step by rememberUpdatedState(onStep)
+    val scope = rememberCoroutineScope()
+    var held by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (held) 0.88f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "nudge")
     Box(
         Modifier
             .size(40.dp)
-            .pressable(onClick, pressedScale = 0.88f)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(c.glass)
-            .border(1.dp, glassBorder(c), CircleShape),
+            .border(1.dp, glassBorder(c), CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    held = true
+                    onPress()
+                    val repeat = scope.launch {
+                        step()
+                        kotlinx.coroutines.delay(350)
+                        var wait = 140L
+                        while (true) {
+                            step()
+                            kotlinx.coroutines.delay(wait)
+                            wait = (wait * 0.8).toLong().coerceAtLeast(16)
+                        }
+                    }
+                    tryAwaitRelease()
+                    repeat.cancel()
+                    held = false
+                })
+            }
+            .semantics {
+                role = androidx.compose.ui.semantics.Role.Button
+                contentDescription = description
+                onClick { step(); true }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = c.textPrimary, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = c.textPrimary, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -442,6 +500,74 @@ fun FormLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** The wheel's heading, and the search beside it that turns the wheel to the first category whose name matches. */
+@Composable
+private fun WheelSearch(label: String, choices: List<CategoryChoice>, onSelect: (Long) -> Unit) {
+    val c = LocalAppColors.current
+    val view = LocalView.current
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val match = if (query.isBlank()) null else {
+        val q = query.trim()
+        choices.firstOrNull { it.name.startsWith(q, ignoreCase = true) } ?: choices.firstOrNull { it.name.contains(q, ignoreCase = true) }
+    }
+    LaunchedEffect(match?.id) { match?.let { onSelect(it.id) } }
+    LaunchedEffect(open) { if (open) focus.requestFocus() }
+    Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.animation.AnimatedContent(open, Modifier.weight(1f), label = "search") { searching ->
+            if (!searching) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { FormLabel(label) }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.glass)
+                        .border(1.dp, glassBorder(c), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Search categories", style = MaterialTheme.typography.bodyMedium, color = c.textTertiary)
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it.take(24) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.textPrimary),
+                            cursorBrush = SolidColor(c.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focusManager.clearFocus() }),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        )
+                    }
+                    if (query.isNotBlank() && match == null) {
+                        Text("No match", style = MaterialTheme.typography.labelMedium, color = c.textTertiary)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (open) c.accent.copy(alpha = 0.16f) else c.glass)
+                .border(1.dp, glassBorder(c), CircleShape)
+                .pressable({
+                    Haptics.select(view)
+                    if (open) { query = ""; focusManager.clearFocus() }
+                    open = !open
+                }, pressedScale = 0.88f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (open) Lucide.X else Lucide.Search, contentDescription = if (open) "Close search" else "Search categories", tint = if (open) c.accent else c.textSecondary, modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
 /** A category to choose. */
 data class CategoryChoice(val id: Long, val name: String, val icon: ImageVector, val color: Color)
 
@@ -449,9 +575,17 @@ data class CategoryChoice(val id: Long, val name: String, val icon: ImageVector,
  * Categories on a wheel, like the amount's ruler: one row however many there are. Swipe it and the one that comes to
  * rest under the lens in the middle is chosen, with a tick you feel as each passes; tap one and it glides to the
  * middle. The chosen one fills with its colour, the others shrink and fade with distance, and its name shows below.
+ * Given a [label], it heads the wheel with a search beside it: type part of a name and the wheel turns to it.
  */
 @Composable
-fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Long) -> Unit, modifier: Modifier = Modifier, label: String? = null) {
+    if (label != null) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WheelSearch(label, choices, onSelect)
+            CategoryWheel(choices, selected, onSelect)
+        }
+        return
+    }
     val c = LocalAppColors.current
     val view = LocalView.current
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -466,6 +600,8 @@ fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Lon
             info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - mid) }?.index ?: -1
         }
     }
+    // Gliding to a choice made by a tap, a search or elsewhere: those it passes tick but aren't chosen.
+    var gliding by remember { mutableStateOf(false) }
     // Opens on the chosen one; later, follows a choice made elsewhere (such as switching Payment and Income).
     var opened by remember { mutableStateOf(false) }
     LaunchedEffect(selected, choices) {
@@ -473,13 +609,18 @@ fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Lon
         if (!opened) {
             opened = true
             if (i >= 0) state.scrollToItem(i)
-        } else if (i >= 0 && i != centered && !state.isScrollInProgress) state.animateScrollToItem(i)
+        } else if (i >= 0 && i != centered && (gliding || !state.isScrollInProgress)) {
+            gliding = true
+            try { state.animateScrollToItem(i) } finally { gliding = false }
+        }
     }
-    // Moved by a swipe, a fling or a tap: what passes under the lens is chosen, with a tick.
+    // Moved by a swipe or a fling: what passes under the lens is chosen, with a tick.
     LaunchedEffect(centered) {
         val id = choices.getOrNull(centered)?.id ?: return@LaunchedEffect
-        if (state.isScrollInProgress && id != chosen) {
-            Haptics.select(view)
+        if (gliding) {
+            if (id != chosen) Haptics.detent(view)
+        } else if (state.isScrollInProgress && id != chosen) {
+            Haptics.detent(view)
             latest(id)
         }
     }
@@ -531,7 +672,7 @@ fun CategoryWheel(choices: List<CategoryChoice>, selected: Long?, onSelect: (Lon
                                     scaleY = scale
                                     alpha = 1f - 0.28f * d
                                 }
-                                .pressable({ scope.launch { state.animateScrollToItem(i) } }, pressedScale = 0.9f),
+                                .pressable({ if (cat.id != chosen) latest(cat.id) else scope.launch { state.animateScrollToItem(i) } }, pressedScale = 0.9f),
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
@@ -640,7 +781,7 @@ private fun <T> ChoiceWheel(
     LaunchedEffect(centered) {
         val option = options.getOrNull(centered) ?: return@LaunchedEffect
         if (state.isScrollInProgress && option != chosen) {
-            Haptics.select(view)
+            Haptics.detent(view)
             latest(option)
         }
     }

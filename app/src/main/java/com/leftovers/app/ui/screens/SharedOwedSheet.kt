@@ -202,7 +202,7 @@ fun SharedOwedSheet(sent: SharedOwed.Shared, onDismiss: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
                 if (withSpending) {
-                    com.leftovers.app.ui.components.CategoryWheel(categoryChoices(spendingCategories), chosenCategory, { categoryId = it })
+                    com.leftovers.app.ui.components.CategoryWheel(categoryChoices(spendingCategories), chosenCategory, { categoryId = it }, label = "Category")
                 }
             }
             GlassTextField(person, { person = it.take(30) }, placeholder = "Their name", label = "Who sent this?")

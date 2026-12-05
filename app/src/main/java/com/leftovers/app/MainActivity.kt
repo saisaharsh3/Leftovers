@@ -93,6 +93,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         preferHighestRefreshRate()
+        com.leftovers.app.ui.components.Sounds.init(this)
         val container = (application as LeftoversApp).container
         openAddRequest = intent.getBooleanExtra(EXTRA_OPEN_ADD, false)
         if (savedInstanceState == null) {
@@ -131,6 +132,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 val money = remember(s.currencyCode, s.exactAmounts) { Money(s.currencyCode, s.exactAmounts) }
+                androidx.compose.runtime.SideEffect { com.leftovers.app.ui.components.Sounds.enabled = s.sounds }
                 val hazeState = rememberHazeState()
                 val showLock = s.appLock && locked
                 val backdrop = com.leftovers.app.ui.theme.Backdrop.of(s.backdrop)

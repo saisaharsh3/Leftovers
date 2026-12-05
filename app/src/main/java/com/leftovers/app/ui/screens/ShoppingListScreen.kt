@@ -601,8 +601,7 @@ private fun CheckoutSheet(cart: List<ShoppingItem>, onDismiss: () -> Unit) {
             )
             SegmentedToggle(listOf(true, false), oneEntry, { if (it) "One entry" else "One per item" }, { oneEntry = it }, Modifier.fillMaxWidth())
             if (oneEntry) GlassTextField(title, { title = it }, "Groceries", label = "Name")
-            com.leftovers.app.ui.components.FormLabel("Category")
-            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(spend), categoryId, { categoryId = it })
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(spend), categoryId, { categoryId = it }, label = "Category")
             if (accs.size > 1) {
                 com.leftovers.app.ui.components.FormLabel("Paid from")
                 com.leftovers.app.ui.components.AccountCards(accountChoices(accs), accountId, { id -> id?.let { accountId = it } })

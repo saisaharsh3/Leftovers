@@ -337,6 +337,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setAppSize(size) }
     }
 
+    fun setSounds(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setSounds(enabled) }
+    }
+
     fun setExactAmounts(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setExactAmounts(enabled) }
     }
@@ -1232,6 +1236,9 @@ fun SettingsScreen(
                             ToggleRow(Lucide.Banknote, "Show exact amounts", s.exactAmounts, viewModel::setExactAmounts)
                             RowDivider()
                             ToggleRow(Lucide.Split, "Show a split bill as one entry", s.splitsAsOneBill, viewModel::setSplitsAsOneBill)
+                            RowDivider()
+                            // Clicks as dials turn, a pop when something's chosen, a chime when it's saved; never with the ringer off.
+                            ToggleRow(Lucide.Volume2, "Sounds", s.sounds, viewModel::setSounds, detail = "Clicks as dials turn, a chime when saved. Only with the ringer on")
 
                             RowDivider()
                             NavRow(Lucide.Tag, "Categories", null, onManageCategories)

@@ -667,12 +667,12 @@ private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Un
                     { onChange(f.copy(accountId = it)) },
                 )
             }
-            com.leftovers.app.ui.components.FormLabel("Category")
             com.leftovers.app.ui.components.CategoryWheel(
                 listOf(com.leftovers.app.ui.components.CategoryChoice(ALL, "All categories", Lucide.LayoutGrid, c.textSecondary)) +
                     state.categories.map { com.leftovers.app.ui.components.CategoryChoice(it.id, it.name, CategoryIcons[it.icon], Color(it.color)) },
                 f.categoryId ?: ALL,
                 { onChange(f.copy(categoryId = it.takeIf { id -> id != ALL })) },
+                label = "Category",
             )
             com.leftovers.app.ui.components.FormLabel("Tag")
             if (state.tags.isEmpty()) {

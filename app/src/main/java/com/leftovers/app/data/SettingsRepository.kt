@@ -60,6 +60,8 @@ data class AppSettings(
     val splitsAsOneBill: Boolean = true,
     /** Amounts with their cents everywhere, balances and totals too, instead of rounded (#88). */
     val exactAmounts: Boolean = false,
+    /** Soft clicks and chimes with the haptics, when the ringer is on. */
+    val sounds: Boolean = true,
     /** Activity shows every entry rather than one month's: the last choice, kept (#41). */
     val activityAllTime: Boolean = false,
     val defaultAccountId: Long,
@@ -187,6 +189,7 @@ class SettingsRepository(context: Context) {
             budgetAlerts = p[BUDGET_ALERTS] ?: true,
             splitsAsOneBill = p[SPLITS_ONE_BILL] ?: true,
             exactAmounts = p[EXACT_AMOUNTS] ?: false,
+            sounds = p[SOUNDS] ?: true,
             activityAllTime = p[ACTIVITY_ALL_TIME] ?: false,
             defaultAccountId = p[DEFAULT_ACCOUNT] ?: 1L,
             reminderEnabled = p[REMINDER] ?: false,
@@ -311,6 +314,7 @@ class SettingsRepository(context: Context) {
     suspend fun setBudgetAlerts(enabled: Boolean) = store.edit { it[BUDGET_ALERTS] = enabled }
     suspend fun setSplitsAsOneBill(enabled: Boolean) = store.edit { it[SPLITS_ONE_BILL] = enabled }
     suspend fun setExactAmounts(enabled: Boolean) = store.edit { it[EXACT_AMOUNTS] = enabled }
+    suspend fun setSounds(enabled: Boolean) = store.edit { it[SOUNDS] = enabled }
     suspend fun setAppSize(size: AppSize) = store.edit { it[APP_SIZE] = size.name }
 
     /** Keeps what [accountId]'s bank said its balance was, as of [at]; only a newer figure replaces it. */
@@ -465,6 +469,7 @@ class SettingsRepository(context: Context) {
         val SPLITS_ONE_BILL = booleanPreferencesKey("splits_one_bill")
         val APP_SIZE = stringPreferencesKey("app_size")
         val EXACT_AMOUNTS = booleanPreferencesKey("exact_amounts")
+        val SOUNDS = booleanPreferencesKey("sounds")
         val BANK_BALANCES = stringPreferencesKey("bank_balances")
         val ACTIVITY_ALL_TIME = booleanPreferencesKey("activity_all_time")
         val SENT_ALERTS = stringSetPreferencesKey("sent_alerts")
