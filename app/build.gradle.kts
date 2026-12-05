@@ -34,8 +34,8 @@ android {
         applicationId = "com.leftovers.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.11.0-rc11"
+        versionCode = 38
+        versionName = "1.11.0-rc12"
     }
 
     signingConfigs {

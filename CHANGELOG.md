@@ -5,6 +5,15 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc12
+
+A small update to 1.11.0-rc11. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Highlights** has three new sections: subscriptions every 28 days or every 2 years, the amount dial, and sound and feel. Open it from Notices
+- Find a category, the search beside Category, is listed among the smaller changes
+
+Everything else is as in 1.11.0-rc11 and 1.11.0-rc10 below.
+
 ## 1.11.0-rc11
 
 A quick fix for 1.11.0-rc10. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
