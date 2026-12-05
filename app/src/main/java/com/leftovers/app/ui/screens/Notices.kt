@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.onSizeChanged
 import kotlin.math.cos
 import kotlin.math.sin
 import dev.chrisbanes.haze.hazeSource
@@ -209,7 +211,7 @@ fun NoticesScreen(onBack: () -> Unit, viewModel: NoticesViewModel = androidx.lif
             },
             androidx.compose.animation.core.tween(600), label = "tint",
         )
-        LedgerGrid(tint, Modifier.fillMaxSize().hazeSource(haze, zIndex = 0f).layerBackdrop(ground))
+        LedgerGrid({ tint }, Modifier.fillMaxSize().hazeSource(haze, zIndex = 0f).layerBackdrop(ground))
         CompositionLocalProvider(
             com.leftovers.app.ui.components.LocalHazeState provides haze,
             com.leftovers.app.ui.components.LocalBackgroundBackdrop provides (if (android.os.Build.VERSION.SDK_INT >= 33) ground else null),
@@ -358,20 +360,40 @@ private fun StatusLine(text: String, color: Color, pulsing: Boolean) {
  * heavier in the colour of how things stand. Drawn from a fixed landscape, so it's the same every time; it doesn't move.
  */
 @Composable
-private fun LedgerGrid(tint: Color, modifier: Modifier) {
+private fun LedgerGrid(tint: () -> Color, modifier: Modifier) {
     val c = LocalAppColors.current
     val strength = if (c.isDark) 1f else 0.7f
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // The map's lines are worked out once, away from the screen's thread, and fade in when ready: thousands of
+    // little segments, too many to find while the page opens.
+    var area by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val lines by androidx.compose.runtime.produceState<Pair<androidx.compose.ui.graphics.Path, androidx.compose.ui.graphics.Path>?>(null, area) {
+        if (area.width > 0 && area.height > 0) {
+            val cell = with(density) { 9.dp.toPx() }
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { contours(area.width.toFloat(), area.height.toFloat(), cell, 30) }
+        }
+    }
+    val shown by androidx.compose.animation.core.animateFloatAsState(if (lines != null) 1f else 0f, androidx.compose.animation.core.tween(500), label = "lines")
     androidx.compose.foundation.layout.Box(
-        modifier.drawWithCache {
-            val (minor, major) = contours(size.width, size.height, 9.dp.toPx(), 30)
-            val thin = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx())
-            val thick = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+        modifier.onSizeChanged { area = it }.drawWithCache {
+            val l = lines
+            // Drawn once into layers; after that each frame only places them, and the colour is a filter on top, so
+            // the page's colour fading in doesn't draw every line again.
+            val minorLayer = obtainGraphicsLayer()
+            val majorLayer = obtainGraphicsLayer()
+            if (l != null) {
+                val thin = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx())
+                val thick = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx())
+                minorLayer.record { drawPath(l.first, c.textPrimary.copy(alpha = 0.075f * strength), style = thin) }
+                majorLayer.record { drawPath(l.second, Color.White, style = thick) }
+            }
             onDrawBehind {
+                val t = tint()
                 drawRect(c.background)
-                // A wash of [tint] from the top, behind the number, and a quieter one of the app's own light at the bottom.
+                // A wash of the tint from the top, behind the number, and a quieter one of the app's own light at the bottom.
                 drawRect(
                     androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(tint.copy(alpha = 0.24f * strength), tint.copy(alpha = 0.07f * strength), Color.Transparent),
+                        listOf(t.copy(alpha = 0.24f * strength), t.copy(alpha = 0.07f * strength), Color.Transparent),
                         center = androidx.compose.ui.geometry.Offset(size.width * 0.2f, size.height * 0.08f),
                         radius = size.width * 1.15f,
                     ),
@@ -383,8 +405,13 @@ private fun LedgerGrid(tint: Color, modifier: Modifier) {
                         radius = size.width * 0.95f,
                     ),
                 )
-                drawPath(minor, c.textPrimary.copy(alpha = 0.075f * strength), style = thin)
-                drawPath(major, tint.copy(alpha = 0.30f * strength), style = thick)
+                if (l != null) {
+                    minorLayer.alpha = shown
+                    drawLayer(minorLayer)
+                    majorLayer.alpha = shown
+                    majorLayer.colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(t.copy(alpha = 0.30f * strength), androidx.compose.ui.graphics.BlendMode.SrcIn)
+                    drawLayer(majorLayer)
+                }
             }
         },
     )
