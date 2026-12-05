@@ -5,6 +5,19 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc13
+
+A small update to 1.11.0-rc12. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **New versions are told about on the phone too**: a notification once for each new version opens Updates to download and install it. Opening Updates clears it along with the bell's dot
+- Coming back to the app looks for a new version, so the bell's dot shows without pulling down Home
+- **Highlights** opens by itself after an update that adds new sections to it
+- Updates opens without a stutter
+- The dials tick on every phone as each mark passes, with a crisp tick where the phone supports it
+- Settings search finds every setting, such as Haptic feedback, Sounds and Reset app, and words like vibration, mute or blur
+
+Everything else is as in 1.11.0-rc12, 1.11.0-rc11 and 1.11.0-rc10 below.
+
 ## 1.11.0-rc12
 
 A small update to 1.11.0-rc11. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
