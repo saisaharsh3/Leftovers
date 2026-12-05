@@ -26,6 +26,22 @@ class SharedOwedTest {
     }
 
     @Test
+    fun `a crafted link with an impossible amount leaves that line out`() {
+        fun link(vararg amounts: Long): String {
+            val e = org.json.JSONArray()
+            amounts.forEachIndexed { i, a -> e.put(org.json.JSONArray().put("id$i").put(a).put(20_760).put("").put(0)) }
+            return SharedOwed.PAGE + "#" + SharedOwed.encode(org.json.JSONObject().put("v", 1).put("c", "INR").put("e", e).toString())
+        }
+        // The largest the dial allows, either way, comes through exactly.
+        assertEquals(listOf(999_999_999_00L, -999_999_999_00L), SharedOwed.parse(link(999_999_999_00L, -999_999_999_00L))!!.lines.map { it.amountMinor })
+        // One past it, or a number that would overflow a total, is left out; the rest of the link still reads.
+        assertEquals(listOf(25_000L), SharedOwed.parse(link(999_999_999_01L, Long.MAX_VALUE, Long.MIN_VALUE, 25_000))!!.lines.map { it.amountMinor })
+        assertEquals(25_000L, SharedOwed.parse(link(Long.MAX_VALUE, 25_000))!!.netMinor)
+        // Nothing sensible left: no link at all.
+        assertNull(SharedOwed.parse(link(Long.MAX_VALUE)))
+    }
+
+    @Test
     fun `the app's own link reads the same as the page's`() {
         val code = SharedOwed.link("pixel-8-abc234", "INR", listOf(lent))!!.substringAfter('#')
         assertEquals(SharedOwed.parse("${SharedOwed.PAGE}#$code"), SharedOwed.parse("leftovers://owed?d=$code"))

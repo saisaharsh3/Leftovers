@@ -28,6 +28,17 @@ class BackupCryptoTest {
         assertThrows(BackupPasswordException::class.java) { BackupCrypto.decrypt(sealed, "wrong") }
     }
 
+    @Test fun anEditedFileCantAskForEndlessWork() {
+        // Billions of rounds would hang the import; it stops at the cap and fails like a wrong password, quickly.
+        val huge = BackupCrypto.encrypt(backup, "pw").put("iterations", Int.MAX_VALUE)
+        assertThrows(BackupPasswordException::class.java) { BackupCrypto.decrypt(huge, "pw") }
+        // Nonsense counts don't crash it either.
+        val zero = BackupCrypto.encrypt(backup, "pw").put("iterations", 0)
+        assertThrows(BackupPasswordException::class.java) { BackupCrypto.decrypt(zero, "pw") }
+        // A real backup, at 150,000, still opens.
+        assertEquals(backup, BackupCrypto.decrypt(BackupCrypto.encrypt(backup, "pw"), "pw"))
+    }
+
     @Test fun plainBackupsAreNotEncrypted() {
         assertFalse(BackupCrypto.isEncrypted(JSONObject(backup)))
     }

@@ -19,6 +19,9 @@ class BackupPasswordException(message: String) : Exception(message)
  */
 object BackupCrypto {
     private const val ITERATIONS = 150_000
+    // What a file may ask for: every Leftovers backup has 150,000, and an edited file asking for billions would hang
+    // the import. Asked for more, it's opened with this many, so it just fails as a wrong password.
+    private const val MAX_ITERATIONS = 1_000_000
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
     fun isEncrypted(json: JSONObject) = json.optBoolean("encrypted", false)
@@ -45,7 +48,7 @@ object BackupCrypto {
         val salt = b64.decode(wrapper.getString("salt"))
         val iv = b64.decode(wrapper.getString("iv"))
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(password, salt, wrapper.optInt("iterations", ITERATIONS)), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.DECRYPT_MODE, key(password, salt, wrapper.optInt("iterations", ITERATIONS).coerceIn(1, MAX_ITERATIONS)), GCMParameterSpec(128, iv))
         return try {
             String(cipher.doFinal(b64.decode(wrapper.getString("data"))))
         } catch (e: AEADBadTagException) {
