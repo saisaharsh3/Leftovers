@@ -39,7 +39,7 @@ private suspend fun autoAdd(
     // (#64) gets this month's entry; one already logged on its day moves to today, with this amount.
     val subs = container.planning.recurring.first()
     com.leftovers.app.data.SubscriptionMatch.waiting(parsed.amountMinor, parsed.isIncome, parsed.merchant, today, subs)?.let { w ->
-        container.planning.payRecurring(w.subscription.toRecurring(), w.month, parsed.amountMinor, today, payAccount)
+        container.planning.payRecurring(w.subscription.toRecurring(), w.charge, parsed.amountMinor, today, payAccount)
         container.sms.dismiss(suggestionId)
         return true
     }

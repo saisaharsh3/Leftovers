@@ -22,7 +22,7 @@ fun forecastMonthEnd(balanceMinor: Long, items: List<TransactionItem>, recurring
         .sumOf { it.amountMinor }
     val daily = spent / today.dayOfMonth
     val daysLeft = month.lengthOfMonth() - today.dayOfMonth
-    fun pending(type: TxType) = subs.filter { it.type == type && it.toRecurring().isPendingIn(month) }.sumOf { it.amountMinor }
+    fun pending(type: TxType) = subs.filter { it.type == type }.sumOf { it.toRecurring().pendingIn(month) * it.amountMinor }
     return balanceMinor - daily * daysLeft - pending(TxType.EXPENSE) + pending(TxType.INCOME)
 }
 
@@ -41,7 +41,7 @@ fun projectedMonthSpend(items: List<TransactionItem>, recurring: List<RecurringI
     val bills = spent.filter(::isBill).sumOf { it.amountMinor }
     val daily = spent.filterNot(::isBill).sumOf { it.amountMinor }
     val pace = daily * month.lengthOfMonth() / today.dayOfMonth.coerceAtLeast(3)
-    val due = subs.filter { it.type == TxType.EXPENSE && it.toRecurring().isPendingIn(month) }.sumOf { it.amountMinor }
+    val due = subs.filter { it.type == TxType.EXPENSE }.sumOf { it.toRecurring().pendingIn(month) * it.amountMinor }
     return bills + maxOf(pace, daily) + due
 }
 

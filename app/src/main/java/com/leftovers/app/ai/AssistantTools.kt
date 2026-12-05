@@ -480,7 +480,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                 val list = container.planning.recurring.first()
                 Prepared.Answer(JSONArray(list.map { r ->
                     JSONObject().put("id", r.id).put("name", scrub(r.name)).put("amount", major(r.amountMinor)).put("type", r.type.name.lowercase())
-                        .put("every", cycleName(r.everyMonths))
+                        .put("every", if (r.everyDays > 0 && !r.once) com.leftovers.app.ui.screens.everyDaysText(r.everyDays) else cycleName(r.everyMonths))
                         .put("category", r.categoryName).put("day_of_month", r.dayOfMonth).put("active", r.active)
                         .put("next_charge", if (r.active) r.toRecurring().nextChargeDate().toString() else JSONObject.NULL)
                 }).toString(), "${list.size} subscriptions")

@@ -78,13 +78,25 @@ class SubscriptionMatchTest {
         val rent = RecurringItem(5, "Rent", 1_800_000, TxType.EXPENSE, 1, 1, "2026-10", "2026-10", true, 1, null, "Home", "", 0, manual = true)
         // Paid on 3 Nov for November's rent (due the 1st).
         val w = SubscriptionMatch.waiting(1_800_000, false, "IMPS to SHARMA RENT", java.time.LocalDate.of(2026, 11, 3).toEpochDay(), listOf(rent))!!
-        assertEquals("2026-11", w.month.toString())
+        assertEquals(java.time.LocalDate.of(2026, 11, 1), w.charge)
         // Paid a few days early, on 28 Oct: still November's, as October is paid.
-        assertEquals("2026-11", SubscriptionMatch.waiting(1_800_000, false, "Rent", java.time.LocalDate.of(2026, 10, 28).toEpochDay(), listOf(rent))?.month.toString())
+        assertEquals("2026-11", SubscriptionMatch.waiting(1_800_000, false, "Rent", java.time.LocalDate.of(2026, 10, 28).toEpochDay(), listOf(rent))?.charge.toString().take(7))
         // Not one that logs itself, nor a different payment.
         assertNull(SubscriptionMatch.waiting(1_800_000, false, "Rent", java.time.LocalDate.of(2026, 11, 3).toEpochDay(), listOf(rent.copy(manual = false))))
         assertNull(SubscriptionMatch.waiting(45_000, false, "Swiggy", java.time.LocalDate.of(2026, 11, 3).toEpochDay(), listOf(rent)))
         // Already paid for November: nothing waits.
         assertNull(SubscriptionMatch.waiting(1_800_000, false, "Rent", java.time.LocalDate.of(2026, 11, 3).toEpochDay(), listOf(rent.copy(lastPostedMonth = "2026-11"))))
+    }
+
+    @Test
+    fun `a weekly payment pays the nearest week still unpaid`() {
+        // ₹500 every Friday from 4 Dec, the 4th paid: the payment on Sat 12 Dec is for Fri 11 Dec.
+        val tuition = RecurringItem(6, "Tuition", 500_00, TxType.EXPENSE, 1, 4, "2026-12", "2026-12-04", true, 1, null, "Education", "", 0, manual = true, everyDays = 7)
+        val day = { d: Int -> java.time.LocalDate.of(2026, 12, d).toEpochDay() }
+        assertEquals(java.time.LocalDate.of(2026, 12, 11), SubscriptionMatch.waiting(500_00, false, "Tuition fee", day(12), listOf(tuition))?.charge)
+        // Paid on Thu 17 Dec with the 11th still unpaid: the nearest is the 18th, a day off, not the 11th.
+        assertEquals(java.time.LocalDate.of(2026, 12, 18), SubscriptionMatch.waiting(500_00, false, "Tuition", day(17), listOf(tuition))?.charge)
+        // The 11th paid: the payment on the 12th is for the 18th, within the week.
+        assertEquals(java.time.LocalDate.of(2026, 12, 18), SubscriptionMatch.waiting(500_00, false, "Tuition", day(12), listOf(tuition.copy(lastPostedMonth = "2026-12-11")))?.charge)
     }
 }

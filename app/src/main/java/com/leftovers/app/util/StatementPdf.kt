@@ -102,8 +102,8 @@ object StatementPdf {
         val budget = if (!plan.isSet) null else months.filter { it <= YearMonth.from(today) }.sumOf { plan.budgetFor(it, all) }
         // Subscriptions and recurring payments due in the period, up to today.
         val charges = months.flatMap { m ->
-            recurring.filter { it.active && !it.once && it.type == TxType.EXPENSE && it.toRecurring().isDueIn(m) }
-                .map { Charge(it.name, it.toRecurring().chargeDate(m), it.amountMinor) }
+            recurring.filter { it.active && !it.once && it.type == TxType.EXPENSE }
+                .flatMap { r -> r.toRecurring().chargesIn(m).map { Charge(r.name, it, r.amountMinor) } }
         }.filter { it.date <= today }.sortedBy { it.date }
         return Statement(
             month = month,

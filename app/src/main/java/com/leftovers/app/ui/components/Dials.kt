@@ -414,6 +414,9 @@ fun MonthDial(
     range: IntRange = 1..60,
     caption: String? = null,
     labelEvery: Int = 6,
+    /** What's counted, as one and as more: months by default, or days or weeks. */
+    unit: Pair<String, String> = "month" to "months",
+    markLabel: (Long) -> String = { m -> if (m % 12 == 0L) "${m / 12}y" else "${m}m" },
 ) {
     val c = LocalAppColors.current
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -430,7 +433,7 @@ fun MonthDial(
                 Text("$m", style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp), color = c.textPrimary)
             }
             Spacer(Modifier.width(8.dp))
-            Text(if (months == 1) "month" else "months", style = MaterialTheme.typography.titleMedium, color = c.textSecondary, modifier = Modifier.padding(bottom = 8.dp))
+            Text(if (months == 1) unit.first else unit.second, style = MaterialTheme.typography.titleMedium, color = c.textSecondary, modifier = Modifier.padding(bottom = 8.dp))
         }
         if (caption != null) Text(caption, style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
         Spacer(Modifier.height(8.dp))
@@ -440,7 +443,7 @@ fun MonthDial(
             first = range.first.toLong(),
             last = range.last.toLong(),
             majorEvery = labelEvery,
-            label = { m -> if (m % 12 == 0L) "${m / 12}y" else "${m}m" },
+            label = markLabel,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -728,6 +731,7 @@ fun <T> ChoiceRail(
     modifier: Modifier = Modifier,
     icon: (T) -> ImageVector? = { null },
     iconTint: (T) -> Color? = { null },
+    centered: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
@@ -738,7 +742,7 @@ fun <T> ChoiceRail(
             with(density) { measurer.measure(label(o), style).size.width.toDp() } + 36.dp + (if (icon(o) != null) 23.dp else 0.dp)
         }
         val fits = widths.fold(8.dp) { a, b -> a + b } <= maxWidth
-        if (fits) PillRail(options, selected, label, onSelect, Modifier.fillMaxWidth(), icon, iconTint)
+        if (fits) PillRail(options, selected, label, onSelect, Modifier.fillMaxWidth(), icon, iconTint, centered)
         else ChoiceWheel(options, selected, label, onSelect, widths, maxWidth, icon, iconTint)
     }
 }
@@ -873,6 +877,7 @@ private fun <T> PillRail(
     modifier: Modifier = Modifier,
     icon: (T) -> ImageVector? = { null },
     iconTint: (T) -> Color? = { null },
+    centered: Boolean = false,
 ) {
     val c = LocalAppColors.current
     val view = LocalView.current
@@ -912,6 +917,7 @@ private fun <T> PillRail(
                     )
                 }
             },
+        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
     ) {
         Row(
             Modifier

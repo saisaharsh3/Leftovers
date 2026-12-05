@@ -141,6 +141,8 @@ class BackupManager(
                         .put("every", r.everyMonths).put("account", r.accountId ?: JSONObject.NULL)
                         .put("rate", r.ratePercent ?: JSONObject.NULL)
                         .apply { if (r.manual) put("manual", true) }
+                        // Every so many days (#89); left out when by the month, so older versions read it as before.
+                        .apply { if (r.everyDays > 0) put("everyDays", r.everyDays) }
                 }))
                 put("goals", JSONArray(dao.goals().map { g ->
                     JSONObject().put("id", g.id).put("name", g.name).put("icon", g.emoji).put("color", g.color)
@@ -271,6 +273,7 @@ class BackupManager(
                     it.longOrNull("account"),
                     ratePercent = it.stringOrNull("rate"),
                     manual = it.optBoolean("manual"),
+                    everyDays = it.optInt("everyDays", 0).coerceAtLeast(0),
                 )
             }
             val goals = json.optJSONArray("goals")?.objects().orEmpty().map {

@@ -163,7 +163,7 @@ data class HomeUiState(
 )
 
 /** A subscription paid by hand whose day has come: which [month]'s, and its [date]. */
-data class DueBill(val item: RecurringItem, val month: YearMonth, val date: LocalDate)
+data class DueBill(val item: RecurringItem, val date: LocalDate)
 
 class HomeViewModel(
     private val repository: TransactionRepository,
@@ -237,7 +237,7 @@ class HomeViewModel(
             selectedAccount = selected,
             newDailyLimit = s.showNewDailyLimit,
             due = recurring.filter { it.active && it.manual }.mapNotNull { r ->
-                r.toRecurring().dueMonth(todayDate)?.let { m -> DueBill(r, m, r.toRecurring().chargeDate(m)) }
+                r.toRecurring().dueDate(todayDate)?.let { DueBill(r, it) }
             }.sortedBy { it.date },
             recurring = recurring,
             entries = all,
@@ -408,7 +408,7 @@ class HomeViewModel(
     fun payDue(d: DueBill, amountMinor: Long, epochDay: Long, accountId: Long?, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = d.item.toRecurring()
-            val id = planning.payRecurring(r, d.month, amountMinor, epochDay, accountId)
+            val id = planning.payRecurring(r, d.date, amountMinor, epochDay, accountId)
             onDone { planning.unpayRecurring(r, id) }
         }
     }
@@ -419,15 +419,7 @@ class HomeViewModel(
      */
     fun payEarly(item: RecurringItem, amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int? = null, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
-            val r = item.toRecurring()
-            val month = YearMonth.from(r.nextChargeDate())
-            val id = planning.payRecurring(r, month, amountMinor, epochDay, accountId)
-            // Its day moved to the day it was paid, if asked: from next time it's due then.
-            if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r.copy(dayOfMonth = moveTo, lastPostedMonth = month.toString()))
-            onDone {
-                planning.unpayRecurring(r, id)
-                if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r)
-            }
+            onDone(planning.payRecurringEarly(item.toRecurring(), amountMinor, epochDay, accountId, moveTo))
         }
     }
 
@@ -435,7 +427,7 @@ class HomeViewModel(
     fun skipDue(d: DueBill, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = d.item.toRecurring()
-            planning.skipRecurring(r, d.month)
+            planning.skipRecurring(r, d.date)
             onDone { planning.unpayRecurring(r, null) }
         }
     }
@@ -463,7 +455,7 @@ class HomeViewModel(
     fun linkPayment(s: SmsSuggestion, w: com.leftovers.app.data.SubscriptionMatch.Waiting, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = w.subscription.toRecurring()
-            val id = planning.payRecurring(r, w.month, s.amountMinor, s.epochDay, s.accountId)
+            val id = planning.payRecurring(r, w.charge, s.amountMinor, s.epochDay, s.accountId)
             sms.dismiss(s.id)
             onDone {
                 planning.unpayRecurring(r, id)

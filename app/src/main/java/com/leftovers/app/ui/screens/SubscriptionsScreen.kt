@@ -79,6 +79,7 @@ import com.leftovers.app.util.AmountInput
 import com.leftovers.app.util.LocalMoney
 import com.leftovers.app.util.friendlyLabel
 import com.leftovers.app.util.label
+import com.leftovers.app.util.shortLabel
 import com.leftovers.app.data.SettingsRepository
 import com.leftovers.app.data.SubscriptionSuggestion
 import com.leftovers.app.data.findLikelySubscriptions
@@ -130,23 +131,16 @@ class SubscriptionsViewModel(
     /** [item]'s next charge paid before its day (#85); see [HomeViewModel.payEarly]. [onDone] gets the Undo. */
     fun payEarly(item: RecurringItem, amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int? = null, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
-            val r = item.toRecurring()
-            val month = YearMonth.from(r.nextChargeDate())
-            val id = planning.payRecurring(r, month, amountMinor, epochDay, accountId)
-            // Its day moved to the day it was paid, if asked: from next time it's due then.
-            if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r.copy(dayOfMonth = moveTo, lastPostedMonth = month.toString()))
-            onDone {
-                planning.unpayRecurring(r, id)
-                if (moveTo != null && moveTo != r.dayOfMonth) planning.saveRecurring(r)
-            }
+            onDone(planning.payRecurringEarly(item.toRecurring(), amountMinor, epochDay, accountId, moveTo))
         }
     }
 
     fun setActive(item: RecurringItem, active: Boolean) {
         viewModelScope.launch {
-            // Resuming shouldn't back-charge the months it was paused for.
+            // Resuming shouldn't back-charge the months (or days) it was paused for.
             val updated = if (active && !item.active) {
-                item.toRecurring().copy(active = true, lastPostedMonth = YearMonth.now().minusMonths(1).toString())
+                val r = item.toRecurring()
+                r.copy(active = true, lastPostedMonth = if (r.byDays) LocalDate.now().minusDays(1).toString() else YearMonth.now().minusMonths(1).toString())
             } else {
                 item.toRecurring().copy(active = active)
             }
@@ -412,7 +406,7 @@ private fun DeductionCalendar(items: List<RecurringItem>, modifier: Modifier = M
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = startPage) { 12 }
     val scope = rememberCoroutineScope()
     val shown = thisMonth.plusMonths(pager.currentPage.toLong())
-    val goingOut = items.filter { it.type == TxType.EXPENSE && it.toRecurring().isDueIn(shown) }.sumOf { it.amountMinor }
+    val goingOut = items.filter { it.type == TxType.EXPENSE }.sumOf { it.toRecurring().chargesIn(shown).size * it.amountMinor }
 
     Glass(modifier.fillMaxWidth(), shape = RoundedCornerShape(30.dp)) {
         Column(Modifier.padding(vertical = 14.dp)) {
@@ -463,7 +457,8 @@ private fun MonthOfCharges(items: List<RecurringItem>, month: YearMonth, modifie
     val money = LocalMoney.current
     val today = LocalDate.now()
     val current = month == YearMonth.from(today)
-    val byDay = items.filter { it.toRecurring().isDueIn(month) }.groupBy { it.toRecurring().chargeDate(month).dayOfMonth }
+    // Each charge on its day: a weekly bill shows on every one of its days (#89).
+    val byDay = items.flatMap { r -> r.toRecurring().chargesIn(month).map { it.dayOfMonth to r } }.groupBy({ it.first }, { it.second })
     val leading = month.atDay(1).dayOfWeek.value - 1
     val cells: List<Int?> = List(leading) { null } + (1..month.lengthOfMonth()).toList()
     var selected by rememberSaveable(month.toString()) {
@@ -584,6 +579,7 @@ private fun RecurringRow(item: RecurringItem, onClick: () -> Unit, onToggle: (Bo
             Text(
                 when {
                     !item.active -> "Paused"
+                    item.everyDays > 0 && !item.once -> "${everyDaysText(item.everyDays).replaceFirstChar { it.uppercase() }} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                     item.everyMonths == 12 -> "Yearly · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                     item.everyMonths > 1 -> "${everyText(item.everyMonths).replaceFirstChar { it.uppercase() }} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                     else -> "Every ${ordinal(item.dayOfMonth)} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
@@ -634,8 +630,22 @@ private fun RecurringEditor(
     var day by rememberSaveable { mutableStateOf(initial.dayOfMonth) }
     val now = YearMonth.now()
     var every by rememberSaveable { mutableStateOf(initial.everyMonths.takeIf { it >= 1 } ?: 1) }
-    // Custom (#89): every N months or years, for what the quick picks don't cover (2 months, 15 months, 2 years).
-    var custom by rememberSaveable { mutableStateOf(every !in cycles) }
+    // Custom (#89): every N months or years, for what the quick picks don't cover (2 months, 15 months, 2 years), or
+    // every so many days or weeks (#89, #91): a 28-day recharge, a gym every 4 weeks, weekly, fortnightly.
+    var custom by rememberSaveable { mutableStateOf(every !in cycles || (initial.everyDays > 0 && initial.everyDays != 7)) }
+    // Weekly: every 7 days, one of the quick picks.
+    var weekly by rememberSaveable { mutableStateOf(initial.everyDays == 7) }
+    var unit by rememberSaveable {
+        mutableStateOf(when { initial.everyDays <= 0 -> MONTHS; initial.everyDays % 7 == 0 -> WEEKS; else -> DAYS })
+    }
+    var count by rememberSaveable {
+        mutableStateOf(when { initial.everyDays <= 0 -> 4; initial.everyDays % 7 == 0 -> initial.everyDays / 7; else -> initial.everyDays })
+    }
+    val byDays = weekly || (custom && unit != MONTHS)
+    val everyDays = when { weekly -> 7; !byDays -> 0; unit == WEEKS -> count * 7; else -> count }
+    // Every so many days: the day of the next charge, counted on from there.
+    var nextDay by rememberSaveable { mutableStateOf((if (!isNew && initial.everyDays > 0) initial.nextChargeDate() else today).toEpochDay()) }
+    var pickingDay by rememberSaveable { mutableStateOf(false) }
     // For bills every few months: the month of the next charge.
     var billMonth by rememberSaveable {
         mutableStateOf((if (initial.everyMonths > 1) YearMonth.from(initial.nextChargeDate()) else now).toString())
@@ -650,7 +660,7 @@ private fun RecurringEditor(
     var rateText by rememberSaveable { mutableStateOf(initial.ratePercent.orEmpty()) }
     val interestAccount = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
     val estimate = if (interest && type == TxType.INCOME) {
-        initial.copy(ratePercent = rateText.takeIf { it.isNotBlank() }, everyMonths = every).interestOn(interestAccount?.balanceMinor ?: 0L)
+        initial.copy(ratePercent = rateText.takeIf { it.isNotBlank() }, everyMonths = every, everyDays = everyDays).interestOn(interestAccount?.balanceMinor ?: 0L)
     } else null
     val amount = estimate ?: AmountInput.toMinor(amountText) ?: 0L
     // Months that can be picked for the next charge: the coming cycle, or the whole year for yearly bills.
@@ -658,7 +668,7 @@ private fun RecurringEditor(
     val monthChoices = (0 until if (every == 12) 12 else every.coerceAtMost(24)).map { now.plusMonths(it.toLong()) }
     val nextMonth = YearMonth.parse(billMonth).takeIf { it in monthChoices } ?: now
     val dueThisMonth = every == 1 || nextMonth == now
-    val dayPassed = dueThisMonth && day <= today.dayOfMonth
+    val dayPassed = if (byDays) LocalDate.ofEpochDay(nextDay) <= today else dueThisMonth && day <= today.dayOfMonth
 
     GlassSheet(onDismiss) {
         Column(
@@ -700,22 +710,44 @@ private fun RecurringEditor(
             // How often, on a rail that runs on sideways: five choices don't fit one bar on a phone.
             com.leftovers.app.ui.components.FormLabel("Repeats")
             com.leftovers.app.ui.components.ChoiceRail(
-                cycles + CUSTOM,
-                if (custom) CUSTOM else every,
-                { if (it == CUSTOM) "Custom" else cycleLabel(it) },
+                listOf(WEEKLY) + cycles + CUSTOM,
+                when { custom -> CUSTOM; weekly -> WEEKLY; else -> every },
+                { when (it) { CUSTOM -> "Custom"; WEEKLY -> "Weekly"; else -> cycleLabel(it) } },
                 { option ->
-                    if (option == CUSTOM) {
-                        custom = true
-                        if (every in cycles) every = 2
-                    } else {
-                        custom = false
-                        every = option
+                    when (option) {
+                        CUSTOM -> {
+                            custom = true
+                            weekly = false
+                            if (unit == MONTHS && every in cycles) every = 3
+                        }
+                        WEEKLY -> {
+                            weekly = true
+                            custom = false
+                        }
+                        else -> {
+                            weekly = false
+                            custom = false
+                            every = option
+                        }
                     }
                 },
+                centered = true,
             )
             if (custom) {
-                // Every N months, dragged on a tape marked in months and years, up to ten years.
-                com.leftovers.app.ui.components.MonthDial(every, { every = it }, range = 1..120, caption = if (every < 12 && 12 % every == 0) "${12 / every} times a year" else null, labelEvery = 12)
+                com.leftovers.app.ui.components.ChoiceRail(listOf(DAYS, WEEKS, MONTHS), unit, { listOf("Days", "Weeks", "Months")[it] }, { unit = it }, centered = true)
+                when (unit) {
+                    // Every N months, dragged on a tape marked in months and years, up to ten years.
+                    MONTHS -> com.leftovers.app.ui.components.MonthDial(every, { every = it }, range = 1..120, caption = if (every < 12 && 12 % every == 0) "${12 / every} times a year" else null, labelEvery = 12)
+                    // Every N weeks, up to a year of them; every N days, up to a year.
+                    WEEKS -> com.leftovers.app.ui.components.MonthDial(
+                        count.coerceIn(1, 52), { count = it }, range = 1..52, caption = timesAYear(count * 7), labelEvery = 4,
+                        unit = "week" to "weeks", markLabel = { "${it}w" },
+                    )
+                    else -> com.leftovers.app.ui.components.MonthDial(
+                        count.coerceIn(1, 365), { count = it }, range = 1..365, caption = timesAYear(count), labelEvery = 7,
+                        unit = "day" to "days", markLabel = { "${it}d" },
+                    )
+                }
             }
             if (type == TxType.INCOME) {
                 Chip(
@@ -742,15 +774,18 @@ private fun RecurringEditor(
                 )
             } else MoneyDial(
                 amountText, { amountText = it },
-                label = when (every) {
-                    1 -> "Amount every month"
-                    12 -> "Amount every year"
+                label = when {
+                    byDays -> "Amount " + everyDaysText(everyDays)
+                    every == 1 -> "Amount every month"
+                    every == 12 -> "Amount every year"
                     else -> "Amount every $every months"
                 },
             )
-            if (every > 1 && amount > 0 && !(interest && type == TxType.INCOME)) {
+            if ((byDays || every > 1) && amount > 0 && !(interest && type == TxType.INCOME)) {
+                // Every so many days, over the average month: ₹299 every 28 days is about ₹325 a month.
+                val share = if (byDays) initial.copy(amountMinor = amount, everyMonths = 1, everyDays = everyDays).monthlyShareMinor else amount / every
                 Text(
-                    "About ${LocalMoney.current.format(amount / every)} a month",
+                    "About ${LocalMoney.current.format(share)} a month",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                     modifier = Modifier.padding(start = 6.dp),
@@ -764,7 +799,36 @@ private fun RecurringEditor(
                 com.leftovers.app.ui.components.AccountCards(accountChoices(accounts), accountId, { accountId = it })
             }
 
-            if (every > 1) {
+            if (byDays) {
+                // The day of the next charge: today, tomorrow, or any day from a calendar; then every so many days.
+                val next = LocalDate.ofEpochDay(nextDay)
+                val quick = listOf(today, today.plusDays(1))
+                val other = next !in quick
+                com.leftovers.app.ui.components.FormLabel("Next charge")
+                com.leftovers.app.ui.components.ChoiceRail(
+                    quick + listOf<LocalDate?>(null),
+                    if (other) null else next,
+                    { d ->
+                        when (d) {
+                            null -> if (other) next.friendlyLabel() else "Another day"
+                            today -> "Today"
+                            else -> "Tomorrow"
+                        }
+                    },
+                    { d -> if (d == null) pickingDay = true else nextDay = d.toEpochDay() },
+                    icon = { if (it == null) Lucide.Calendar else null },
+                )
+                if (pickingDay) {
+                    DayPickerDialog(next, "Next charge", onPick = { nextDay = it.toEpochDay() }, onDismiss = { pickingDay = false }, latest = null)
+                }
+                Text(
+                    "${if (type == TxType.INCOME) "Received" else "Deducted"} ${when (next) { java.time.LocalDate.now() -> "today"; java.time.LocalDate.now().plusDays(1) -> "tomorrow"; else -> "on " + next.friendlyLabel() }}, then ${everyDaysText(everyDays)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            if (!byDays && every > 1) {
                 com.leftovers.app.ui.components.FormLabel(if (every == 12) "Month" else "Next charge")
                 // Yearly lists Jan–Dec; shorter cycles list the coming months.
                 com.leftovers.app.ui.components.ChoiceRail(
@@ -779,7 +843,7 @@ private fun RecurringEditor(
             }
             val monthName = nextMonth.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
             val dayText = if (day == 31) "the last day of" else day.toString()
-            Text(
+            if (!byDays) Text(
                 "${if (type == TxType.INCOME) "Received" else "Deducted"} on " + when (every) {
                     1 -> "the ${if (day == 31) "last day" else ordinal(day)} of every month"
                     12 -> "$dayText $monthName every year"
@@ -789,15 +853,19 @@ private fun RecurringEditor(
                 color = c.textSecondary,
                 modifier = Modifier.padding(start = 6.dp),
             )
-            DayOfMonthGrid(selected = day, onSelect = { day = it })
+            if (!byDays) DayOfMonthGrid(selected = day, onSelect = { day = it })
 
             if (isNew && dayPassed) {
                 Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Log ${if (every == 1) "this month's" else "this"} ${if (type == TxType.EXPENSE) "payment" else "income"} now", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                            Text("Log ${if (every == 1 && !byDays) "this month's" else "this"} ${if (type == TxType.EXPENSE) "payment" else "income"} now", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                             Text(
-                                if (day == today.dayOfMonth) "The ${ordinal(day)} is today" else "The ${ordinal(day)} has already passed this month",
+                                when {
+                                    byDays -> if (nextDay == today.toEpochDay()) "It's due today" else "${LocalDate.ofEpochDay(nextDay).friendlyLabel()} has already passed"
+                                    day == today.dayOfMonth -> "The ${ordinal(day)} is today"
+                                    else -> "The ${ordinal(day)} has already passed this month"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.textSecondary,
                             )
@@ -873,10 +941,13 @@ private fun RecurringEditor(
                     var saved = initial.copy(name = name.trim(), amountMinor = amount, type = type, categoryId = categoryId, dayOfMonth = day, startMonth = start, everyMonths = every,
                         accountId = if (interest && type == TxType.INCOME) accountId ?: interestAccount?.id else accountId,
                         ratePercent = rateText.takeIf { interest && type == TxType.INCOME && it.isNotBlank() },
-                        manual = manual && !(interest && type == TxType.INCOME))
+                        manual = manual && !(interest && type == TxType.INCOME), everyDays = 0,
+                        // Back to by the month from every so many days: the month of the last one logged counts as done.
+                        lastPostedMonth = if (initial.everyDays > 0) initial.lastPostedMonth?.take(7) else initial.lastPostedMonth)
+                    if (byDays) saved = everyFewDays(saved, LocalDate.ofEpochDay(nextDay), everyDays, today, logNow = !isNew || chargeThisMonth)
                     if (skipNext) {
                         // Marking the next charge as already logged skips it without touching the schedule.
-                        saved = saved.copy(lastPostedMonth = YearMonth.from(saved.nextChargeDate()).toString())
+                        saved = saved.copy(lastPostedMonth = saved.marker(saved.nextChargeDate()))
                     }
                     onSave(saved)
                 },
@@ -897,7 +968,42 @@ private fun RecurringEditor(
     }
 }
 
-private val cycles = listOf(1, 3, 6, 12)
+/** The quick picks by the month: monthly and yearly. Weekly is every 7 days; anything else is Custom. */
+private val cycles = listOf(1, 12)
+
+/** The Weekly choice. */
+private const val WEEKLY = -2
+
+/** In Custom, what's counted: days, weeks or months. */
+private const val DAYS = 0
+private const val WEEKS = 1
+private const val MONTHS = 2
+
+/** "every day", "every week", "every 2 weeks", "every 28 days". */
+internal fun everyDaysText(days: Int): String = when {
+    days <= 1 -> "every day"
+    days == 7 -> "every week"
+    days % 7 == 0 -> "every ${days / 7} weeks"
+    else -> "every $days days"
+}
+
+/** "About 13 times a year", for every so many days; null under once a year. */
+private fun timesAYear(days: Int): String? {
+    val times = 365.2425 / days.coerceAtLeast(1)
+    return if (times < 1) null else "About ${Math.round(times)} times a year"
+}
+
+/**
+ * [r] set to be charged every [days] days with its next charge on [next] (#89, #91). Charges whose day has passed are
+ * never logged as a backlog: at most the latest, when [logNow] (a new one, if asked; an edited one, as it's due).
+ */
+internal fun everyFewDays(r: com.leftovers.app.data.Recurring, next: LocalDate, days: Int, today: LocalDate, logNow: Boolean): com.leftovers.app.data.Recurring {
+    val latestPassed = if (next <= today) next.plusDays((today.toEpochDay() - next.toEpochDay()) / days * days) else null
+    return r.copy(
+        dayOfMonth = next.dayOfMonth, startMonth = YearMonth.from(next).toString(), everyMonths = 1, everyDays = days,
+        lastPostedMonth = latestPassed?.let { if (logNow) it.minusDays(1).toString() else it.toString() },
+    )
+}
 
 /** The Custom choice among [cycles]. */
 private const val CUSTOM = -1
@@ -1012,7 +1118,7 @@ internal fun SubscriptionCard(
             onDismiss()
         }
     }
-    val cycle = when (item.everyMonths) {
+    val cycle = if (item.everyDays > 0 && !item.once) everyDaysText(item.everyDays).replaceFirstChar { it.uppercase() } else when (item.everyMonths) {
         0 -> "Once"
         1 -> "Monthly"
         12 -> "Yearly"
@@ -1085,7 +1191,11 @@ internal fun SubscriptionCard(
                     RowDivider(inset = 0.dp)
                     SubscriptionFact(
                         if (income) "Paid on" else "Charged on",
-                        if (item.everyMonths == 1) "the ${ordinal(item.dayOfMonth)}, monthly" else "the ${ordinal(item.dayOfMonth)}, ${everyText(item.everyMonths)}",
+                        when {
+                            item.everyDays > 0 -> "${next?.friendlyLabel() ?: item.toRecurring().firstCharge.friendlyLabel()}, ${everyDaysText(item.everyDays)}"
+                            item.everyMonths == 1 -> "the ${ordinal(item.dayOfMonth)}, monthly"
+                            else -> "the ${ordinal(item.dayOfMonth)}, ${everyText(item.everyMonths)}"
+                        },
                     )
                     RowDivider(inset = 0.dp)
                     SubscriptionFact("Since", started)
@@ -1175,19 +1285,27 @@ internal fun PayBillSheet(
                 com.leftovers.app.ui.components.FormLabel(if (income) "Paid into" else "Paid from")
                 com.leftovers.app.ui.components.AccountCards(accountChoices(accounts), account, { it?.let { id -> account = id } })
             }
-            // Paid before its day: keep the day it's due, or move it to the day it was paid from now on.
-            val paidOn = LocalDate.ofEpochDay(day).dayOfMonth
-            if (early && paidOn != item.dayOfMonth) {
+            // Paid before its day: keep the day it's due, or move it to the day it was paid from now on. Every so many
+            // days (#89): the next one as planned, or counted from the day it was paid.
+            val paidDate = LocalDate.ofEpochDay(day)
+            val paidOn = paidDate.dayOfMonth
+            val byDays = item.toRecurring().byDays
+            val canMove = early && (if (byDays) paidDate != dueDate else paidOn != item.dayOfMonth)
+            if (canMove) {
                 com.leftovers.app.ui.components.FormLabel("Next time")
                 com.leftovers.app.ui.components.ChoiceRail(
                     listOf(false, true), moveDay,
-                    { if (it) "On the ${paidOn.ordinalText()} from now on" else "On the ${item.dayOfMonth.ordinalText()}, as usual" },
+                    {
+                        if (byDays) {
+                            if (it) "On ${paidDate.plusDays(item.everyDays.toLong()).shortLabel()}" else "On ${dueDate.plusDays(item.everyDays.toLong()).shortLabel()}, as usual"
+                        } else if (it) "On the ${paidOn.ordinalText()} from now on" else "On the ${item.dayOfMonth.ordinalText()}, as usual"
+                    },
                     { moveDay = it },
                 )
             }
             PrimaryButton(if (income) "Received" else "Paid", {
                 onDismiss()
-                onPaid(amount, day, account, if (early && moveDay && paidOn != item.dayOfMonth) paidOn else null)
+                onPaid(amount, day, account, if (canMove && moveDay) paidOn else null)
             }, Modifier.fillMaxWidth(), enabled = amount > 0, icon = Lucide.Check)
         }
     }
