@@ -5,6 +5,14 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc11
+
+A quick fix for 1.11.0-rc10. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **A flicked dial rolls on:** flick the amount dial (or any dial) and it spins on fast, then slows gradually to rest. In rc10 it stopped as soon as the finger let go. Grab it mid-roll to stop it there
+
+Everything else is as in 1.11.0-rc10 below: subscriptions every so many days, weeks, months or years, sounds, haptic feedback levels and more.
+
 ## 1.11.0-rc10
 
 A new pre-release before 1.11.0, with sounds, subscriptions every few days or weeks, and the dial made smoother. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
