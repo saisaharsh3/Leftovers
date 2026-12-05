@@ -514,7 +514,8 @@ fun HomeScreen(
     // Dev builds): after that it's in Updates → Highlights. Seen before this change, the full version was kept.
     // Kept as "highlights:1.10": what the old What's new sheet left ("1.10.0-dev.185") isn't the page having been seen.
     // The page's own version, not the app's: 1.10.1 brought no new page, so it doesn't open again after updating.
-    val seenKey = "highlights:" + com.leftovers.app.util.WhatsNew.HIGHLIGHTS
+    // A new edition of the same version's page (sections added in a pre-release) opens it once more.
+    val seenKey = com.leftovers.app.util.WhatsNew.seenKey
     if (state.loaded && state.whatsNewSeen != seenKey && !freshInstall) {
         WhatsNewDialog { viewModel.closeWhatsNew(seenKey) }
     }

@@ -121,14 +121,23 @@ class AppContainer(private val context: Context) {
             ?.takeIf { com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(context, it) }
             ?.also { settings.setUpdateAvailable(com.leftovers.app.util.UpdateCheck.encode(it)) }
 
+    /**
+     * The automatic look for a newer version, when the app opens or comes back from the background: always for
+     * Leftovers Dev, for the app when "Tell me about new versions" is on, at most every three hours. One found
+     * lights the bell's dot at once.
+     */
+    suspend fun autoUpdateCheck() {
+        if ((com.leftovers.app.util.UpdateCheck.isDevBuild(context) || settings.settings.first().updateCheck) &&
+            com.leftovers.app.util.UpdateCheck.autoCheckDue(context)
+        ) lookForUpdate()
+    }
+
     fun start() {
         // A newer version, when the app opens: always for Leftovers Dev (testers get it from GitHub, and a new build
         // comes out most days), and for the app when "Tell me about new versions" is on. Otherwise only when asked.
         scope.launch {
             delay(STARTUP_QUIET_MS)
-            if ((com.leftovers.app.util.UpdateCheck.isDevBuild(context) || settings.settings.first().updateCheck) &&
-                com.leftovers.app.util.UpdateCheck.autoCheckDue(context)
-            ) lookForUpdate()
+            autoUpdateCheck()
         }
         // Housekeeping waits until the first screen is up, so it doesn't compete with drawing it.
         scope.launch {
@@ -172,7 +181,7 @@ class AppContainer(private val context: Context) {
             delay(STARTUP_QUIET_MS)
             settings.settings.map { it.updateCheck }
                 .distinctUntilChanged()
-                .collect { com.leftovers.app.util.UpdateCheck.schedule(context, it) }
+                .collect { com.leftovers.app.util.UpdateCheck.schedule(context, it || com.leftovers.app.util.UpdateCheck.isDevBuild(context)) }
         }
         scope.launch {
             delay(STARTUP_QUIET_MS)

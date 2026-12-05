@@ -16,6 +16,8 @@ object AppShortcuts {
     const val EXTRA_SCREEN = "open_screen"
     const val SCREEN_INCOME = "add_income"
     const val SCREEN_SHOPPING = "shopping"
+    /** Not on the icon: where the new-version notification opens. */
+    const val SCREEN_UPDATES = "updates"
 
     fun publish(context: Context) {
         fun intent(screen: String?) = Intent(context, MainActivity::class.java)

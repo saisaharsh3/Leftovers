@@ -16,6 +16,15 @@ object WhatsNew {
      */
     const val HIGHLIGHTS = "1.11"
 
+    /**
+     * Which edition of this version's page: raised when sections are added to it (as in a later pre-release), so it
+     * opens by itself once more after that update. Back to 1 with a new [HIGHLIGHTS].
+     */
+    const val EDITION = 2
+
+    /** What's kept once the page has been seen: "highlights:1.11", then "highlights:1.11/2" for its second edition. */
+    val seenKey: String get() = "highlights:$HIGHLIGHTS" + if (EDITION > 1) "/$EDITION" else ""
+
     /** The big changes, each a section of Highlights: its kicker, title and line. */
     data class Headline(val kicker: String, val title: String, val text: String)
 

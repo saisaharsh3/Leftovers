@@ -78,7 +78,8 @@ object UpdateCheck {
             wm.cancelUniqueWork(WORK_NAME)
             return
         }
-        val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(7, TimeUnit.DAYS)
+        // Leftovers Dev twice a day, as a new build comes out most days; the app once a week.
+        val request = (if (isDevBuild(context)) PeriodicWorkRequestBuilder<UpdateCheckWorker>(12, TimeUnit.HOURS) else PeriodicWorkRequestBuilder<UpdateCheckWorker>(7, TimeUnit.DAYS))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
@@ -161,39 +162,62 @@ object UpdateCheck {
         return false
     }
 
+    private const val NOTIFICATION_ID = 61
+
+    /**
+     * A notification that [release] is out, once for each version (or Dev build), alongside the bell's dot. Tapping
+     * it opens Updates, where it downloads and installs.
+     */
+    suspend fun notifyOnce(context: Context, settings: com.leftovers.app.data.SettingsRepository, release: Release) {
+        val key = "${release.version}@${release.publishedAt}"
+        if (settings.settings.first().updateNotified == key) return
+        notify(context, release)
+        settings.setUpdateNotified(key)
+    }
+
     fun notify(context: Context, release: Release) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val open = PendingIntent.getActivity(
             context, 21,
-            Intent(Intent.ACTION_VIEW, Uri.parse(release.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(context, com.leftovers.app.MainActivity::class.java)
+                .setAction(Intent.ACTION_VIEW)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(AppShortcuts.EXTRA_SCREEN, AppShortcuts.SCREEN_UPDATES),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val here = SelfUpdate.installer != null && release.apk.isNotEmpty()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_wallet)
             .setContentTitle(if (release.version.startsWith("Dev")) "A new Leftovers ${release.version} is out" else "Leftovers ${release.version} is out")
-            .setContentText(if (release.version.startsWith("Dev")) "Tap to download it." else "Tap to see what's new. F-Droid and Obtainium will offer it too.")
+            .setContentText(
+                when {
+                    here -> "Tap to download and install it."
+                    release.version.startsWith("Dev") -> "Tap to download it."
+                    else -> "Tap to see what's new. F-Droid and Obtainium will offer it too."
+                },
+            )
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(61, notification)
+        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
     }
+
+    /** Updates was opened: the notification goes with the dot. */
+    fun clearNotification(context: Context) = NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
 }
 
 class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val settings = (applicationContext as LeftoversApp).container.settings
         val s = settings.settings.first()
-        if (!s.updateCheck) return Result.success()
+        if (!s.updateCheck && !UpdateCheck.isDevBuild(applicationContext)) return Result.success()
         val release = UpdateCheck.latest(applicationContext).getOrElse { return Result.retry() }
-        // Each version (or Dev build) is told about once.
-        val key = "${release.version}@${release.publishedAt}"
-        // Kept for Home's notices too.
-        if (UpdateCheck.isNewerThanInstalled(applicationContext, release)) settings.setUpdateAvailable(UpdateCheck.encode(release))
-        if (UpdateCheck.isNewerThanInstalled(applicationContext, release) && s.updateNotified != key) {
-            UpdateCheck.notify(applicationContext, release)
-            settings.setUpdateNotified(key)
+        // Kept for the bell's dot and Updates too; each version (or Dev build) is told about once.
+        if (UpdateCheck.isNewerThanInstalled(applicationContext, release)) {
+            settings.setUpdateAvailable(UpdateCheck.encode(release))
+            UpdateCheck.notifyOnce(applicationContext, settings, release)
         }
         return Result.success()
     }

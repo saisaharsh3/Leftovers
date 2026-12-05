@@ -186,6 +186,8 @@ fun NoticesScreen(onBack: () -> Unit, viewModel: NoticesViewModel = androidx.lif
     var highlights by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(update) {
         update?.let(viewModel::seen)
+        // Seen here: its notification goes too.
+        UpdateCheck.clearNotification(context)
         // Found before the app could install updates itself, so without the file to download: look again for it.
         if (update != null && update.apk.isEmpty() && com.leftovers.app.util.SelfUpdate.installer != null) viewModel.checkForUpdate(context)
     }

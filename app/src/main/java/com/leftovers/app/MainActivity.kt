@@ -311,6 +311,8 @@ class MainActivity : FragmentActivity() {
         // Background email checks can be held back for hours to save battery; opening the app catches up.
         container.emailAccount.connection.value?.let { com.leftovers.app.util.EmailSync.checkSoon(this, it.lastCheckedAt) }
         if (backgroundedAt > 0) {
+            // Back from the background: a newer version out since shows on the bell without pulling down Home.
+            lifecycleScope.launch { runCatching { container.autoUpdateCheck() } }
             val away = SystemClock.elapsedRealtime() - backgroundedAt
             // Picking a photo or sharing a file leaves the app on purpose; that doesn't lock it, unless it's long.
             val ownTrip = openedOwnScreenAt > 0 && away < OWN_SCREEN_GRACE_MS
