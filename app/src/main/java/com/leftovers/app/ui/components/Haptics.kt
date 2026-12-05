@@ -36,10 +36,14 @@ object Haptics {
     }
 
     /** Plays [kind] at [scale] (0 to 1) on the motor. False when the phone can't, so its own effect is used. */
-    private fun motor(view: View, kind: Feel, scale: Float): Boolean {
+    private fun motor(view: View, kind: Feel, scale: Float, plain: Boolean = false): Boolean {
         val vibrator = view.context.getSystemService(Vibrator::class.java) ?: return false
         if (!vibrator.hasVibrator()) return false
-        val effect = runCatching { composed(vibrator, kind, scale) ?: oneShot(vibrator, kind, scale) }.getOrNull() ?: return false
+        val effect = runCatching {
+            composed(vibrator, kind, scale) ?: oneShot(vibrator, kind, scale)
+                // [plain]: a short pulse even where the motor's strength can't be set.
+                ?: if (plain) VibrationEffect.createOneShot(10, VibrationEffect.DEFAULT_AMPLITUDE) else null
+        }.getOrNull() ?: return false
         return runCatching {
             if (Build.VERSION.SDK_INT >= 33) {
                 vibrator.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
@@ -109,10 +113,21 @@ object Haptics {
         feel(view, if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK, Feel.CLICK)
     }
 
-    /** A mark passed on a dial or wheel: the lightest tick, with a detent's click. */
+    @Volatile private var lastDetent = 0L
+
+    /**
+     * A mark passed on a dial or wheel: a light tick on the motor at every level, with a detent's click. Not the
+     * phone's own tick effect, which many phones play faintly or not at all, leaving a dial that turns without a feel.
+     * A fast flick passes many marks: at most one every 25 ms, so they don't run together into a buzz.
+     */
     fun detent(view: View) {
         Sounds.play(Sounds.Kind.TICK)
-        feel(view, if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.CLOCK_TICK, Feel.TICK)
+        if (!enabled) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastDetent < 25) return
+        lastDetent = now
+        val scale = when (level) { 0 -> 0.35f; 2 -> 1f; else -> 0.65f }
+        if (!motor(view, Feel.TICK, scale, plain = true)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     /** A small step, like Undo. */
