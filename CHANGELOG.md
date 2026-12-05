@@ -5,6 +5,18 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc15
+
+A small update to 1.11.0-rc14. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Sums on the keypad are pieces you can touch**: tap any number in a sum to change it, and the total follows as you type. Tap an operator to switch it between + − × ÷
+- Numbers and operators glide into place, the total rolls digit by digit, and pressing = drops the sum into the amount
+- A long sum shows two lines and melts away softly at the edges, without crowding the screen
+- A sum that comes to less than nothing says so, instead of showing ₹0
+- Rolling numbers across the app blur slightly as they move
+
+Everything else is as in 1.11.0-rc14 and the pre-releases below.
+
 ## 1.11.0-rc14
 
 A small update to 1.11.0-rc13. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
