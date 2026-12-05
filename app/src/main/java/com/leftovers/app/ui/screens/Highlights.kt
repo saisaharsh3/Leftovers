@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -132,7 +134,11 @@ fun HighlightsScreen(onClose: () -> Unit) {
                 item { TheRest(onClose) }
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(12.dp).align(Alignment.TopEnd)) {
-                com.leftovers.app.ui.components.RoundButton(Lucide.X, "Close", onClose, size = 40.dp, tint = inkLight, container = Color.White.copy(alpha = 0.14f))
+                // Solid, not glass: glass shows the wallpaper through it, streaky against this dark page.
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(Color(0xF22C2C2E)).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).pressable(onClose),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Lucide.X, contentDescription = "Close", tint = inkLight, modifier = Modifier.size(18.dp)) }
             }
         }
     }
@@ -347,8 +353,8 @@ private fun RepeatPills() {
 @Composable
 private fun Pill(text: String, icon: ImageVector, filled: Boolean) {
     Row(
-        Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(if (filled) lime else Color.White.copy(alpha = 0.16f))
-            .border(1.dp, if (filled) Color.Transparent else Color.White.copy(alpha = 0.35f), CircleShape),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(if (filled) lime else Color.White.copy(alpha = 0.16f))
+            .border(1.dp, if (filled) Color.Transparent else Color.White.copy(alpha = 0.35f), RoundedCornerShape(26.dp)).padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = if (filled) onLime else Color.White, modifier = Modifier.size(18.dp))
@@ -381,9 +387,9 @@ private fun Basket(list: LazyListState, index: Int) {
         Spacer(Modifier.height(12.dp))
         val t = ease((p - 0.9f) / 0.1f)
         Box(
-            Modifier.fillMaxWidth().height(48.dp).graphicsLayer { alpha = t }.clip(CircleShape).background(lime),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer { alpha = t }.clip(RoundedCornerShape(24.dp)).background(lime).padding(horizontal = 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
-        ) { Text("Add ${m.formatWhole(items.sumOf { it.third })} to spending", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = onLime) }
+        ) { Text("Add ${m.formatWhole(items.sumOf { it.third })} to spending", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), color = onLime) }
     }
 }
 
@@ -493,18 +499,20 @@ private fun ChargeTimeline(list: LazyListState, index: Int) {
                 val k = ease((p - 0.62f - i * 0.07f) / 0.16f)
                 // Falls from above and squashes a little as it lands.
                 val land = if (k in 0.01f..0.99f) kotlin.math.sin(k * Math.PI).toFloat() * 0.25f else 0f
-                Column(
-                    Modifier.padding(start = (w * (d.toFloat() / days) - 26.dp).coerceAtLeast(0.dp)).width(52.dp).graphicsLayer {
+                // The marker sits at the same height whatever the text size; a larger date grows upwards, on one line.
+                Box(
+                    Modifier.padding(start = (w * (d.toFloat() / days) - 26.dp).coerceAtLeast(0.dp)).width(52.dp).height(51.dp).graphicsLayer {
                         alpha = k
                         translationY = (1f - k) * -90f
                         scaleX = 1f + land
                         scaleY = 1f - land
                     },
-                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(label, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = inkLight)
-                    Spacer(Modifier.height(6.dp))
-                    Box(Modifier.size(30.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)).border(1.5.dp, color, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(
+                        label, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = inkLight, maxLines = 1, softWrap = false,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp).wrapContentSize(Alignment.BottomCenter, unbounded = true),
+                    )
+                    Box(Modifier.align(Alignment.BottomCenter).size(30.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)).border(1.5.dp, color, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Lucide.Repeat, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
                     }
                 }
@@ -514,9 +522,9 @@ private fun ChargeTimeline(list: LazyListState, index: Int) {
         val t = ease((p - 0.9f) / 0.1f)
         // $29.99 every 28 days: 13.04 a year, $32.60 over the average month.
         Box(
-            Modifier.fillMaxWidth().height(48.dp).graphicsLayer { alpha = t }.clip(CircleShape).background(lime),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).graphicsLayer { alpha = t }.clip(RoundedCornerShape(24.dp)).background(lime).padding(horizontal = 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
-        ) { Text("${m.format(2_999)} every 28 days · about ${m.format(3_260)} a month", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = onLime) }
+        ) { Text("${m.format(2_999)} every 28 days · about ${m.format(3_260)} a month", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), color = onLime) }
     }
 }
 
