@@ -66,6 +66,8 @@ data class AppSettings(
     val soundLevel: Int = 1,
     /** Vibrations as things are tapped, turned, chosen and saved. */
     val haptics: Boolean = true,
+    /** How strong they are: 0 low, 1 medium (the phone's own), 2 high. */
+    val hapticLevel: Int = 1,
     /** Activity shows every entry rather than one month's: the last choice, kept (#41). */
     val activityAllTime: Boolean = false,
     val defaultAccountId: Long,
@@ -196,6 +198,7 @@ class SettingsRepository(context: Context) {
             sounds = p[SOUNDS] ?: true,
             soundLevel = (p[SOUND_LEVEL] ?: 1).coerceIn(0, 2),
             haptics = p[HAPTICS] ?: true,
+            hapticLevel = (p[HAPTIC_LEVEL] ?: 1).coerceIn(0, 2),
             activityAllTime = p[ACTIVITY_ALL_TIME] ?: false,
             defaultAccountId = p[DEFAULT_ACCOUNT] ?: 1L,
             reminderEnabled = p[REMINDER] ?: false,
@@ -323,6 +326,7 @@ class SettingsRepository(context: Context) {
     suspend fun setSounds(enabled: Boolean) = store.edit { it[SOUNDS] = enabled }
     suspend fun setSoundLevel(level: Int) = store.edit { it[SOUND_LEVEL] = level.coerceIn(0, 2) }
     suspend fun setHaptics(enabled: Boolean) = store.edit { it[HAPTICS] = enabled }
+    suspend fun setHapticLevel(level: Int) = store.edit { it[HAPTIC_LEVEL] = level.coerceIn(0, 2) }
     suspend fun setAppSize(size: AppSize) = store.edit { it[APP_SIZE] = size.name }
 
     /** Keeps what [accountId]'s bank said its balance was, as of [at]; only a newer figure replaces it. */
@@ -480,6 +484,7 @@ class SettingsRepository(context: Context) {
         val SOUNDS = booleanPreferencesKey("sounds")
         val SOUND_LEVEL = intPreferencesKey("sound_level")
         val HAPTICS = booleanPreferencesKey("haptics")
+        val HAPTIC_LEVEL = intPreferencesKey("haptic_level")
         val BANK_BALANCES = stringPreferencesKey("bank_balances")
         val ACTIVITY_ALL_TIME = booleanPreferencesKey("activity_all_time")
         val SENT_ALERTS = stringSetPreferencesKey("sent_alerts")

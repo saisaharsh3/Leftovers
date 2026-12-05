@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only used by the optional AI assistant and email detection, after the user connects them. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Haptics set to Low or High in Settings: the motor at a chosen strength (the phone's own effects have none). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Only used when the user turns on bank SMS detection. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

@@ -136,6 +136,7 @@ class MainActivity : FragmentActivity() {
                     com.leftovers.app.ui.components.Sounds.enabled = s.sounds
                     com.leftovers.app.ui.components.Sounds.level = s.soundLevel
                     com.leftovers.app.ui.components.Haptics.enabled = s.haptics
+                    com.leftovers.app.ui.components.Haptics.level = s.hapticLevel
                 }
                 val hazeState = rememberHazeState()
                 val showLock = s.appLock && locked

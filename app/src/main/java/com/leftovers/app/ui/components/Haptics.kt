@@ -1,6 +1,8 @@
 package com.leftovers.app.ui.components
 
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.Composable
@@ -15,21 +17,80 @@ object Haptics {
     /** Set from Settings: off, the app vibrates for nothing. */
     @Volatile var enabled: Boolean = true
 
-    /** The phone's own effect [type], unless haptics are off in Settings. */
-    fun feel(view: View, type: Int) {
-        if (enabled) view.performHapticFeedback(type)
+    /** Low (0), medium (1) or high (2), from Settings. Medium is the phone's own effects. */
+    @Volatile var level: Int = 1
+
+    /** How a moment feels, for Low and High, which play it on the motor at their own strength. */
+    enum class Feel { TICK, CLICK, DOUBLE, HEAVY }
+
+    /** The phone's own effect [type] at Medium, or [kind] played lighter or stronger; nothing if haptics are off. */
+    fun feel(view: View, type: Int, kind: Feel = feelOf(type)) {
+        if (!enabled) return
+        if (level == 1 || !motor(view, kind, if (level == 0) 0.3f else 1f)) view.performHapticFeedback(type)
+    }
+
+    private fun feelOf(type: Int): Feel = when (type) {
+        HapticFeedbackConstants.LONG_PRESS -> Feel.HEAVY
+        HapticFeedbackConstants.CLOCK_TICK, HapticFeedbackConstants.KEYBOARD_TAP -> Feel.TICK
+        else -> if (Build.VERSION.SDK_INT >= 30 && type == HapticFeedbackConstants.REJECT) Feel.HEAVY else Feel.CLICK
+    }
+
+    /** Plays [kind] at [scale] (0 to 1) on the motor. False when the phone can't, so its own effect is used. */
+    private fun motor(view: View, kind: Feel, scale: Float): Boolean {
+        val vibrator = view.context.getSystemService(Vibrator::class.java) ?: return false
+        if (!vibrator.hasVibrator()) return false
+        val effect = runCatching { composed(vibrator, kind, scale) ?: oneShot(vibrator, kind, scale) }.getOrNull() ?: return false
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                vibrator.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(effect, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    // The crisp, designed primitives, where the phone has them (Android 11 and up, on most newer phones).
+    private fun composed(vibrator: Vibrator, kind: Feel, scale: Float): VibrationEffect? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val click = VibrationEffect.Composition.PRIMITIVE_CLICK
+        val tick = VibrationEffect.Composition.PRIMITIVE_TICK
+        val heavy = if (Build.VERSION.SDK_INT >= 31) VibrationEffect.Composition.PRIMITIVE_THUD else click
+        val used = when (kind) { Feel.TICK -> intArrayOf(tick); Feel.HEAVY -> intArrayOf(heavy); else -> intArrayOf(click) }
+        if (!vibrator.areAllPrimitivesSupported(*used)) return null
+        return VibrationEffect.startComposition().apply {
+            when (kind) {
+                Feel.TICK -> addPrimitive(tick, scale)
+                Feel.CLICK -> addPrimitive(click, scale * 0.8f)
+                Feel.DOUBLE -> { addPrimitive(click, scale * 0.7f); addPrimitive(click, scale, 70) }
+                Feel.HEAVY -> addPrimitive(heavy, scale)
+            }
+        }.compose()
+    }
+
+    // Otherwise a short pulse, its strength set where the motor allows it.
+    private fun oneShot(vibrator: Vibrator, kind: Feel, scale: Float): VibrationEffect? {
+        if (!vibrator.hasAmplitudeControl()) return null
+        val amplitude = (255 * scale).toInt().coerceIn(1, 255)
+        return when (kind) {
+            Feel.TICK -> VibrationEffect.createOneShot(8, amplitude)
+            Feel.CLICK -> VibrationEffect.createOneShot(14, amplitude)
+            Feel.HEAVY -> VibrationEffect.createOneShot(26, amplitude)
+            Feel.DOUBLE -> VibrationEffect.createWaveform(longArrayOf(0, 12, 60, 16), intArrayOf(0, (amplitude * 0.7f).toInt().coerceAtLeast(1), 0, amplitude), -1)
+        }
     }
 
     /** Something was done: an entry saved or deleted, money paid back. */
     fun confirm(view: View) {
         Sounds.play(Sounds.Kind.CONFIRM)
-        feel(view, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK)
+        feel(view, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK, Feel.DOUBLE)
     }
 
     /** Something couldn't be done. */
     fun reject(view: View) {
         Sounds.play(Sounds.Kind.REJECT)
-        feel(view, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)
+        feel(view, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS, Feel.HEAVY)
     }
 
     /** A switch turned on or off. */
@@ -38,19 +99,20 @@ object Haptics {
         feel(view, 
             if (Build.VERSION.SDK_INT >= 34) (if (on) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF)
             else HapticFeedbackConstants.CLOCK_TICK,
+            Feel.CLICK,
         )
     }
 
     /** A choice among options: a segment, a chip. */
     fun select(view: View) {
         Sounds.play(Sounds.Kind.SELECT)
-        feel(view, if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK)
+        feel(view, if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK, Feel.CLICK)
     }
 
     /** A mark passed on a dial or wheel: the lightest tick, with a detent's click. */
     fun detent(view: View) {
         Sounds.play(Sounds.Kind.TICK)
-        feel(view, if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.CLOCK_TICK)
+        feel(view, if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.CLOCK_TICK, Feel.TICK)
     }
 
     /** A small step, like Undo. */
@@ -62,7 +124,7 @@ object Haptics {
     /** Something deleted: a soft drop away rather than the save's chime. */
     fun delete(view: View) {
         Sounds.play(Sounds.Kind.DELETE)
-        feel(view, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK)
+        feel(view, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK, Feel.HEAVY)
     }
 }
 

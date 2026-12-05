@@ -349,6 +349,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setHaptics(enabled) }
     }
 
+    fun setHapticLevel(level: Int) {
+        viewModelScope.launch { settingsRepository.setHapticLevel(level) }
+    }
+
     fun setExactAmounts(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setExactAmounts(enabled) }
     }
@@ -1258,6 +1262,23 @@ fun SettingsScreen(
                             }
                             RowDivider()
                             ToggleRow(Lucide.Vibrate, "Haptic feedback", s.haptics, viewModel::setHaptics, detail = "A tick you feel as dials turn, things are chosen and saved")
+                            androidx.compose.animation.AnimatedVisibility(s.haptics) {
+                                val view = androidx.compose.ui.platform.LocalView.current
+                                com.leftovers.app.ui.components.ChoiceRail(
+                                    listOf(0, 1, 2),
+                                    s.hapticLevel,
+                                    { listOf("Low", "Medium", "High")[it] },
+                                    { level ->
+                                        viewModel.setHapticLevel(level)
+                                        // A moment later, a sample at the new strength, so the choice can be judged.
+                                        com.leftovers.app.ui.components.Haptics.level = level
+                                        view.postDelayed({
+                                            com.leftovers.app.ui.components.Haptics.feel(view, android.view.HapticFeedbackConstants.CONTEXT_CLICK, com.leftovers.app.ui.components.Haptics.Feel.DOUBLE)
+                                        }, 220)
+                                    },
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                )
+                            }
 
                             RowDivider()
                             NavRow(Lucide.Tag, "Categories", null, onManageCategories)
