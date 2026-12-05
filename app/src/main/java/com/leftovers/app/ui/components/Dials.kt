@@ -114,11 +114,19 @@ fun ValueTape(
     var mark by remember { mutableStateOf(kotlin.math.round(position).toLong()) }
     val lo = first.toFloat()
     val hi = last.toFloat()
-    // Changed from outside (typed, or a −/+ button): the tape glides there.
+    // Changed from outside (typed, or a −/+ button): the tape glides there, ticking as each mark passes.
     LaunchedEffect(position) {
         if (!dragging) {
+            if (kotlin.math.abs(pos.value - position) > 0.001f) {
+                pos.animateTo(position, spring(dampingRatio = 1f, stiffness = 700f)) {
+                    val m = kotlin.math.round(value).toLong()
+                    if (m != mark) {
+                        mark = m
+                        Haptics.detent(view)
+                    }
+                }
+            }
             mark = kotlin.math.round(position).toLong()
-            if (kotlin.math.abs(pos.value - position) > 0.001f) pos.animateTo(position, spring(dampingRatio = 1f, stiffness = 700f))
         }
     }
     fun report(at: Float) {
@@ -292,7 +300,6 @@ fun AmountDial(
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             NudgeButton(Lucide.Minus, "Less", onPress = { focus.clearFocus() }) {
-                Haptics.detent(view)
                 onTextChange(fromMinor(amountAt((kotlin.math.ceil(at).toLong() - 1).coerceAtLeast(0))))
             }
             ValueTape(
@@ -306,7 +313,6 @@ fun AmountDial(
                 onGrab = { focus.clearFocus() },
             )
             NudgeButton(Lucide.Plus, "More", onPress = { focus.clearFocus() }) {
-                Haptics.detent(view)
                 onTextChange(fromMinor(amountAt((kotlin.math.floor(at).toLong() + 1).coerceAtMost(lastAmountMark))))
             }
         }

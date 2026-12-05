@@ -86,4 +86,24 @@ class EnvelopeCapTest {
         assertEquals(100_00, tight.dailyLimit)
         assertTrue(tight.byBalance)
     }
+
+    @Test
+    fun aTagEnvelopeInTheMainAccountIgnoresTheRestOfThatAccount() {
+        // #87, asked by a tester: ₹10,000 for #trip, paid from the main account. Only #trip spending from main uses it.
+        val trip = range.copy(rangeMinor = 10_000_00, rangeTag = "trip", rangeAccount = 1)
+        val income = spend(5_000_00, 1, "salary").copy(id = 9, type = TxType.INCOME)
+        val items = envelopeScoped(listOf(spend(1_000_00, 1, "flights #trip"), spend(2_000_00, 1, "groceries"), income), trip)
+        val main = { balance: Long -> listOf(acc(1, balance)).availableFor(trip) }
+        // Plenty in main: ₹2,000 of groceries and money coming in change nothing; ₹9,000 left over 21 days.
+        val roomy = dailyBudget(10_000_00, items, today = today, periodEnd = range.rangeTo!!, available = main(47_000_00))!!
+        assertEquals((10_000_00 - 1_000_00) / 21, roomy.dailyLimit)
+        assertFalse(roomy.byBalance)
+        // The same with no other spending at all: the groceries really don't count.
+        val tripOnly = envelopeScoped(listOf(spend(1_000_00, 1, "flights #trip")), trip)
+        assertEquals(roomy.dailyLimit, dailyBudget(10_000_00, tripOnly, today = today, periodEnd = range.rangeTo!!, available = main(47_000_00))!!.dailyLimit)
+        // Only if main falls below what the envelope has left (₹5,000 < ₹9,000) is the day limited by what's there.
+        val short = dailyBudget(10_000_00, items, today = today, periodEnd = range.rangeTo!!, available = main(5_000_00))!!
+        assertEquals(5_000_00 / 21, short.dailyLimit)
+        assertTrue(short.byBalance)
+    }
 }
