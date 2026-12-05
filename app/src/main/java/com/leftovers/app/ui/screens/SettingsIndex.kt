@@ -68,7 +68,7 @@ object SettingsIndex {
             Entry("Home screen widgets", APPEARANCE, Lucide.Palette, "widget launcher"),
             Entry("Hide amounts when the app opens", SECURITY, Lucide.EyeOff, "blur balance privacy eye screenshot someone looking"),
             Entry("App lock", SECURITY, Lucide.Lock, "pin password fingerprint face biometric privacy lock options lock after timeout delay"),
-            Entry("Block screenshots", SECURITY, Lucide.Camera, "privacy recent apps screen record"),
+            Entry("Block screenshots", SECURITY, Lucide.Camera, "privacy recent apps screen record allow screenshots app lock"),
             Entry("Remind me before bills", REMINDERS, Lucide.Repeat, "recurring subscription due notification"),
             Entry("Daily reminder", REMINDERS, Lucide.Bell, "notification log every day remind me at time"),
             Entry("Budget alerts", REMINDERS, Lucide.Bell, "limit overspend notification warning"),

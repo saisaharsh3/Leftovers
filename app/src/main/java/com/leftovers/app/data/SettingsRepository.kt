@@ -77,8 +77,13 @@ data class AppSettings(
     val appLock: Boolean,
     /** Privacy mode (#73): amounts start hidden each time the app opens. */
     val hideAmountsOnOpen: Boolean = false,
-    /** No screenshots or screen recording, and a blank preview in Recents (#44); always so with [appLock]. */
+    /** No screenshots or screen recording, and a blank preview in Recents (#44), without [appLock]. */
     val blockScreenshots: Boolean = false,
+    /**
+     * The same with [appLock] on, where it's on unless turned off. Off, screenshots work, and Recents still shows a
+     * blank preview where Android can (13 and later).
+     */
+    val blockScreenshotsLocked: Boolean = true,
     /** How long the app can be away before it locks again: 0 is straight away. */
     val lockAfterSeconds: Int = 0,
     /** With an app PIN or password, fingerprint or face can unlock too. */
@@ -206,6 +211,7 @@ class SettingsRepository(context: Context) {
             appLock = p[APP_LOCK] ?: false,
             hideAmountsOnOpen = p[HIDE_AMOUNTS] ?: false,
             blockScreenshots = p[BLOCK_SCREENSHOTS] ?: false,
+            blockScreenshotsLocked = p[BLOCK_SCREENSHOTS_LOCKED] ?: true,
             lockAfterSeconds = p[LOCK_AFTER] ?: 0,
             lockFingerprint = p[LOCK_FINGERPRINT] ?: true,
             smsDetection = p[SMS] ?: false,
@@ -344,6 +350,7 @@ class SettingsRepository(context: Context) {
     suspend fun setAppLock(enabled: Boolean) = store.edit { it[APP_LOCK] = enabled }
     suspend fun setHideAmountsOnOpen(enabled: Boolean) = store.edit { it[HIDE_AMOUNTS] = enabled }
     suspend fun setBlockScreenshots(enabled: Boolean) = store.edit { it[BLOCK_SCREENSHOTS] = enabled }
+    suspend fun setBlockScreenshotsLocked(enabled: Boolean) = store.edit { it[BLOCK_SCREENSHOTS_LOCKED] = enabled }
 
     suspend fun setLockAfter(seconds: Int) = store.edit { it[LOCK_AFTER] = seconds }
 
@@ -512,6 +519,7 @@ class SettingsRepository(context: Context) {
         val APP_LOCK = booleanPreferencesKey("app_lock")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts_on_open")
         val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
+        val BLOCK_SCREENSHOTS_LOCKED = booleanPreferencesKey("block_screenshots_locked")
         val LOCK_AFTER = androidx.datastore.preferences.core.intPreferencesKey("lock_after_seconds")
         val LOCK_FINGERPRINT = booleanPreferencesKey("lock_fingerprint")
         val SMS = booleanPreferencesKey("sms_detection")

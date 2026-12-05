@@ -375,6 +375,10 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setBlockScreenshots(enabled) }
     }
 
+    fun setBlockScreenshotsLocked(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setBlockScreenshotsLocked(enabled) }
+    }
+
     fun setLockAfter(seconds: Int) {
         viewModelScope.launch { settingsRepository.setLockAfter(seconds) }
     }
@@ -986,8 +990,16 @@ fun SettingsScreen(
                                         null -> "Phone lock"
                                     } + " · " + lockAfterLabel(s.lockAfterSeconds).lowercase(),
                                 ) { showLockOptions = true }
+                                // With app lock they're blocked unless this is turned off; the Recents preview stays
+                                // blank either way where Android allows it.
+                                RowDivider()
+                                ToggleRow(
+                                    Lucide.Camera, "Block screenshots", s.blockScreenshotsLocked, viewModel::setBlockScreenshotsLocked,
+                                    detail = if (s.blockScreenshotsLocked) "Screenshots and screen recording are blocked while App lock is on"
+                                    else "Screenshots are allowed. Recent apps still hides your balances" +
+                                        if (android.os.Build.VERSION.SDK_INT < 33) " on Android 13 and later" else "",
+                                )
                             } else {
-                                // App lock blocks them already; without it, this can.
                                 RowDivider()
                                 ToggleRow(Lucide.Camera, "Block screenshots", s.blockScreenshots, viewModel::setBlockScreenshots)
                             }

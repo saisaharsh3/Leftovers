@@ -122,13 +122,16 @@ class MainActivity : FragmentActivity() {
                     ThemeMode.DARK -> true
                 }
 
-                // With app lock on, or screenshots blocked, hide balances from the Recents preview and block screenshots.
-                LaunchedEffect(s.appLock, s.blockScreenshots) {
-                    if (s.appLock || s.blockScreenshots) {
+                // Screenshots blocked (on by default with app lock): none, nor screen recording, and a blank Recents
+                // preview. With app lock on but screenshots allowed, Recents still shows a blank preview (Android 13+).
+                LaunchedEffect(s.appLock, s.blockScreenshots, s.blockScreenshotsLocked) {
+                    val block = if (s.appLock) s.blockScreenshotsLocked else s.blockScreenshots
+                    if (block) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
+                    if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!s.appLock)
                 }
 
                 val money = remember(s.currencyCode, s.exactAmounts) { Money(s.currencyCode, s.exactAmounts) }

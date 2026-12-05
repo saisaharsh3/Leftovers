@@ -82,6 +82,19 @@ class AmountSumTest {
         assertEquals(106_67L, AmountSum.evaluate(AmountSum.turnOperator(p, 1).whole))
     }
 
+    @Test fun saysWhyThereIsNoTotal() {
+        // The sum from a phone: 32,626 × 6,26,232 × 2,62,326 − … is far past the most an amount can be.
+        assertEquals(AmountSum.Problem.TOO_BIG, AmountSum.problem("32626×626232×262326−623262−323262"))
+        assertEquals(AmountSum.Problem.TOO_BIG, AmountSum.problem("0−999999999.99−0.01"))
+        assertEquals(AmountSum.Problem.DIVIDE_BY_ZERO, AmountSum.problem("50÷0"))
+        assertEquals(AmountSum.Problem.GAP, AmountSum.problem("120+−3"))
+        // A total, even below zero, or nothing typed: no problem.
+        assertNull(AmountSum.problem("100−400"))
+        assertNull(AmountSum.problem("999999999.99"))
+        assertNull(AmountSum.problem(""))
+        assertNull(AmountSum.problem("120+"))
+    }
+
     @Test fun readsWithSpaces() {
         assertEquals("1,200 + 45 ×", AmountSum.pretty("1200+45×") { if (it == "1200") "1,200" else it })
     }

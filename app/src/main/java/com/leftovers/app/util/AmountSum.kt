@@ -18,7 +18,20 @@ object AmountSum {
      * Like [evaluate], but a sum that comes to less than nothing gives its value below zero (-30_000 for "100−400"),
      * so it can be shown as that rather than as nothing. Still null for ÷ 0, a gap, or past the most an amount can be.
      */
-    fun signed(expression: String): Long? {
+    fun signed(expression: String): Long? = (work(expression) as? Worked.Value)?.minor
+
+    /** Why a sum has no total, to say so: a number not typed yet, ÷ 0, or more than an amount can be. */
+    enum class Problem { GAP, DIVIDE_BY_ZERO, TOO_BIG }
+
+    /** What's in the way of [expression]'s total, or null when it has one (or is empty). */
+    fun problem(expression: String): Problem? = (work(expression) as? Worked.Stuck)?.problem
+
+    private sealed interface Worked {
+        data class Value(val minor: Long) : Worked
+        data class Stuck(val problem: Problem) : Worked
+    }
+
+    private fun work(expression: String): Worked? {
         val e = expression.trimEnd { it in OPERATORS }
         if (e.isEmpty()) return null
         val numbers = ArrayList<BigDecimal>()
@@ -26,14 +39,14 @@ object AmountSum {
         val current = StringBuilder()
         for (ch in e) {
             if (ch in OPERATORS) {
-                numbers += current.toString().toBigDecimalOrNull() ?: return null
+                numbers += current.toString().toBigDecimalOrNull() ?: return Worked.Stuck(Problem.GAP)
                 ops += ch
                 current.clear()
             } else {
                 current.append(ch)
             }
         }
-        numbers += current.toString().toBigDecimalOrNull() ?: return null
+        numbers += current.toString().toBigDecimalOrNull() ?: return Worked.Stuck(Problem.GAP)
         // × and ÷ first, then + and − from left to right.
         val terms = arrayListOf(numbers[0])
         val signs = ArrayList<Char>()
@@ -42,7 +55,7 @@ object AmountSum {
             when (op) {
                 '×' -> terms[terms.lastIndex] = terms.last().multiply(n)
                 '÷' -> {
-                    if (n.signum() == 0) return null
+                    if (n.signum() == 0) return Worked.Stuck(Problem.DIVIDE_BY_ZERO)
                     terms[terms.lastIndex] = terms.last().divide(n, 10, RoundingMode.HALF_UP)
                 }
                 else -> {
@@ -54,8 +67,8 @@ object AmountSum {
         var total = terms[0]
         signs.forEachIndexed { i, op -> total = if (op == '+') total.add(terms[i + 1]) else total.subtract(terms[i + 1]) }
         val minor = total.movePointRight(2).setScale(0, RoundingMode.HALF_UP)
-        if (minor.abs() > MAX) return null
-        return minor.toLong()
+        if (minor.abs() > MAX) return Worked.Stuck(Problem.TOO_BIG)
+        return Worked.Value(minor.toLong())
     }
 
     /** "120+45×3" as its numbers and operators: ["120", "+", "45", "×", "3"]. */

@@ -1469,10 +1469,11 @@ fun EditorScreen(
             // A sum on the keypad: what's been added so far, and what it comes to.
             // While it leaves (= pressed, or erased back to one number) it keeps showing the sum it had.
             val inSum = viewModel.inSum
-            val lastSum = remember { arrayOfNulls<Any>(2) }
+            val lastSum = remember { arrayOfNulls<Any>(3) }
             if (inSum) {
                 lastSum[0] = viewModel.sumParts
                 lastSum[1] = com.leftovers.app.util.AmountSum.signed(viewModel.sumParts.whole)
+                lastSum[2] = com.leftovers.app.util.AmountSum.problem(viewModel.sumParts.whole)
             }
             AnimatedVisibility(
                 inSum,
@@ -1484,6 +1485,7 @@ fun EditorScreen(
                 com.leftovers.app.ui.components.SumTape(
                     parts = lastSum[0] as? com.leftovers.app.util.AmountSum.Parts ?: com.leftovers.app.util.AmountSum.Parts("", "", ""),
                     total = lastSum[1] as Long?,
+                    problem = lastSum[2] as com.leftovers.app.util.AmountSum.Problem?,
                     number = money::groupInput,
                     money = money::format,
                     onNumber = { i ->

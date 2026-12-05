@@ -86,6 +86,8 @@ import kotlinx.coroutines.delay
 fun SumTape(
     parts: AmountSum.Parts,
     total: Long?,
+    /** Why there's no total, when there isn't one: said in words, so the line never shows just a dash. */
+    problem: AmountSum.Problem? = null,
     number: (String) -> String,
     money: (Long) -> String,
     onNumber: (Int) -> Unit,
@@ -157,12 +159,21 @@ fun SumTape(
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.arrive(lag = born * 50L)) {
             val below = total != null && total < 0
-            val tint by animateColorAsState(if (below) c.warning else c.textPrimary, label = "totalTint")
+            val why = when (problem) {
+                AmountSum.Problem.TOO_BIG -> "too big for one amount"
+                AmountSum.Problem.DIVIDE_BY_ZERO -> "can't divide by 0"
+                else -> null
+            }
+            val tint by animateColorAsState(if (below || why != null) c.warning else c.textPrimary, label = "totalTint")
             Text("=", style = MaterialTheme.typography.titleLarge, color = c.textTertiary)
             Spacer(Modifier.width(8.dp))
+            if (why != null) {
+                Text(why, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium), color = tint)
+                return@Row
+            }
             RollingText(
                 text = when {
-                    total == null -> "—"
+                    total == null -> "…"
                     below -> "−" + money(-total)
                     else -> money(total)
                 },
