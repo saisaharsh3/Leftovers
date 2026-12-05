@@ -40,13 +40,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -85,12 +97,39 @@ fun SumTape(
     // Pieces already there when the strip appears come in one after another; anything added later comes in at once.
     val born = remember { layout.numbers.size * 2 - 1 }
     val scroll = rememberScrollState()
+    val viewport = remember { mutableIntStateOf(0) }
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.maxValue }.collect { scroll.animateScrollTo(it, spring(dampingRatio = 1f, stiffness = 500f)) }
     }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         FlowRow(
-            Modifier.fillMaxWidth().heightIn(max = 92.dp).verticalScroll(scroll),
+            Modifier
+                .fillMaxWidth()
+                // Two lines at most, so a long sum never crowds the amount and the rows below it.
+                .heightIn(max = 76.dp)
+                // A line partly out of view melts away at the edge instead of being cut off: the top fades while
+                // there's more above, the bottom while there's more below, each easing in as it's needed.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val fade = 22.dp.toPx()
+                    val top = (scroll.value / fade).coerceIn(0f, 1f)
+                    val bottom = ((scroll.maxValue - scroll.value) / fade).coerceIn(0f, 1f)
+                    if (top > 0f || bottom > 0f) {
+                        val h = size.height
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 1f - top),
+                                (fade / h).coerceAtMost(0.5f) to Color.Black,
+                                (1f - fade / h).coerceAtLeast(0.5f) to Color.Black,
+                                1f to Color.Black.copy(alpha = 1f - bottom),
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                }
+                .onSizeChanged { viewport.intValue = it.height }
+                .verticalScroll(scroll),
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -101,7 +140,7 @@ fun SumTape(
                         text = if (n.isEmpty()) "" else number(n),
                         active = i == layout.active,
                         onClick = { onNumber(i) },
-                        modifier = Modifier.arrive(lag = if (i * 2 < born) i * 2 * 50L else 0L),
+                        modifier = Modifier.arrive(lag = if (i * 2 < born) i * 2 * 50L else 0L).melt(scroll) { viewport.intValue },
                     )
                 }
                 if (i < layout.ops.size) {
@@ -109,7 +148,7 @@ fun SumTape(
                         OperatorChip(
                             layout.ops[i],
                             onClick = { onOperator(i) },
-                            modifier = Modifier.arrive(lag = if (i * 2 + 1 < born) (i * 2 + 1) * 50L else 0L, turn = true),
+                            modifier = Modifier.arrive(lag = if (i * 2 + 1 < born) (i * 2 + 1) * 50L else 0L, turn = true).melt(scroll) { viewport.intValue },
                         )
                     }
                 }
@@ -198,6 +237,32 @@ private fun OperatorChip(op: Char, onClick: () -> Unit, modifier: Modifier) {
             },
             label = "operator",
         ) { o -> Text(o.toString(), style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = c.accent) }
+    }
+}
+
+/**
+ * Melts away as it slides past the top or bottom of the strip: blurs, fades and shrinks a little the further out
+ * it goes, so a line half out of view is a soft haze rather than a cut. Sharp everywhere in view.
+ */
+private fun Modifier.melt(scroll: androidx.compose.foundation.ScrollState, viewport: () -> Int): Modifier = composed {
+    var y by remember { mutableFloatStateOf(0f) }
+    var h by remember { mutableFloatStateOf(1f) }
+    onPlaced {
+        y = it.positionInParent().y
+        h = it.size.height.toFloat().coerceAtLeast(1f)
+    }.graphicsLayer {
+        val view = viewport()
+        if (view <= 0) return@graphicsLayer
+        val top = y - scroll.value
+        val outAbove = (-top / (h * 0.9f)).coerceIn(0f, 1f)
+        val outBelow = ((top + h - view) / (h * 0.9f)).coerceIn(0f, 1f)
+        val k = maxOf(outAbove, outBelow)
+        alpha = 1f - 0.9f * k
+        val s = 1f - 0.1f * k
+        scaleX = s
+        scaleY = s
+        val blur = k * 7.dp.toPx()
+        renderEffect = if (Build.VERSION.SDK_INT >= 31 && blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
     }
 }
 

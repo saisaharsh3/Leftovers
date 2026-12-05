@@ -1457,12 +1457,13 @@ fun EditorScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             val display = money.groupInput(viewModel.amountText)
+            // A little smaller during a sum, so the sum above has room and nothing below is crowded.
             val targetSize = when (display.length) {
                 in 0..5 -> 64f
                 in 6..7 -> 54f
                 in 8..9 -> 44f
                 else -> 36f
-            }
+            } * if (viewModel.inSum) 0.8f else 1f
             // Ease between sizes as digits are added instead of jumping.
             val size by animateFloatAsState(targetSize, spring(dampingRatio = 0.9f, stiffness = 500f), label = "amountSize")
             // A sum on the keypad: what's been added so far, and what it comes to.
