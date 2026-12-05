@@ -630,19 +630,21 @@ private fun RecurringEditor(
     var day by rememberSaveable { mutableStateOf(initial.dayOfMonth) }
     val now = YearMonth.now()
     var every by rememberSaveable { mutableStateOf(initial.everyMonths.takeIf { it >= 1 } ?: 1) }
-    // Custom (#89): every N months or years, for what the quick picks don't cover (2 months, 15 months, 2 years), or
-    // every so many days or weeks (#89, #91): a 28-day recharge, a gym every 4 weeks, weekly, fortnightly.
-    var custom by rememberSaveable { mutableStateOf(every !in cycles || (initial.everyDays > 0 && initial.everyDays != 7)) }
-    // Weekly: every 7 days, one of the quick picks.
-    var weekly by rememberSaveable { mutableStateOf(initial.everyDays == 7) }
+    // Every so many days, weeks, months or years (#89, #91): a 28-day recharge, a gym every 4 weeks, weekly, every
+    // 3 months, every 2 years. Weekly is 1 week, monthly 1 month, yearly 1 year.
     var unit by rememberSaveable {
-        mutableStateOf(when { initial.everyDays <= 0 -> MONTHS; initial.everyDays % 7 == 0 -> WEEKS; else -> DAYS })
+        mutableStateOf(when {
+            initial.everyDays > 0 -> if (initial.everyDays % 7 == 0) WEEKS else DAYS
+            every % 12 == 0 -> YEARS
+            else -> MONTHS
+        })
     }
-    var count by rememberSaveable {
-        mutableStateOf(when { initial.everyDays <= 0 -> 4; initial.everyDays % 7 == 0 -> initial.everyDays / 7; else -> initial.everyDays })
-    }
-    val byDays = weekly || (custom && unit != MONTHS)
-    val everyDays = when { weekly -> 7; !byDays -> 0; unit == WEEKS -> count * 7; else -> count }
+    var weeks by rememberSaveable { mutableStateOf(if (initial.everyDays > 0 && initial.everyDays % 7 == 0) initial.everyDays / 7 else 1) }
+    var days by rememberSaveable { mutableStateOf(if (initial.everyDays > 0 && initial.everyDays % 7 != 0) initial.everyDays else 28) }
+    val byDays = unit == DAYS || unit == WEEKS
+    val everyDays = when (unit) { WEEKS -> weeks * 7; DAYS -> days; else -> 0 }
+    // In the unit chosen: 28 days reads "every 28 days" here, not "every 4 weeks".
+    val everyDaysWords = if (unit == DAYS && days > 1) "every $days days" else everyDaysText(everyDays)
     // Every so many days: the day of the next charge, counted on from there.
     var nextDay by rememberSaveable { mutableStateOf((if (!isNew && initial.everyDays > 0) initial.nextChargeDate() else today).toEpochDay()) }
     var pickingDay by rememberSaveable { mutableStateOf(false) }
@@ -707,47 +709,32 @@ private fun RecurringEditor(
                 Modifier.fillMaxWidth(),
             )
             GlassTextField(name, { name = it.take(30) }, placeholder = if (type == TxType.INCOME) "e.g. Salary" else "e.g. Netflix", label = "Name")
-            // How often, on a rail that runs on sideways: five choices don't fit one bar on a phone.
             com.leftovers.app.ui.components.FormLabel("Repeats")
             com.leftovers.app.ui.components.ChoiceRail(
-                listOf(WEEKLY) + cycles + CUSTOM,
-                when { custom -> CUSTOM; weekly -> WEEKLY; else -> every },
-                { when (it) { CUSTOM -> "Custom"; WEEKLY -> "Weekly"; else -> cycleLabel(it) } },
-                { option ->
-                    when (option) {
-                        CUSTOM -> {
-                            custom = true
-                            weekly = false
-                            if (unit == MONTHS && every in cycles) every = 3
-                        }
-                        WEEKLY -> {
-                            weekly = true
-                            custom = false
-                        }
-                        else -> {
-                            weekly = false
-                            custom = false
-                            every = option
-                        }
-                    }
+                listOf(DAYS, WEEKS, MONTHS, YEARS), unit, { listOf("Days", "Weeks", "Months", "Years")[it] },
+                { picked ->
+                    if (picked == YEARS && every % 12 != 0) every = 12
+                    unit = picked
                 },
                 centered = true,
             )
-            if (custom) {
-                com.leftovers.app.ui.components.ChoiceRail(listOf(DAYS, WEEKS, MONTHS), unit, { listOf("Days", "Weeks", "Months")[it] }, { unit = it }, centered = true)
-                when (unit) {
-                    // Every N months, dragged on a tape marked in months and years, up to ten years.
-                    MONTHS -> com.leftovers.app.ui.components.MonthDial(every, { every = it }, range = 1..120, caption = if (every < 12 && 12 % every == 0) "${12 / every} times a year" else null, labelEvery = 12)
-                    // Every N weeks, up to a year of them; every N days, up to a year.
-                    WEEKS -> com.leftovers.app.ui.components.MonthDial(
-                        count.coerceIn(1, 52), { count = it }, range = 1..52, caption = timesAYear(count * 7), labelEvery = 4,
-                        unit = "week" to "weeks", markLabel = { "${it}w" },
-                    )
-                    else -> com.leftovers.app.ui.components.MonthDial(
-                        count.coerceIn(1, 365), { count = it }, range = 1..365, caption = timesAYear(count), labelEvery = 7,
-                        unit = "day" to "days", markLabel = { "${it}d" },
-                    )
-                }
+            when (unit) {
+                // Every N days or weeks, up to a year of them.
+                DAYS -> com.leftovers.app.ui.components.MonthDial(
+                    days.coerceIn(1, 365), { days = it }, range = 1..365, caption = timesAYear(days), labelEvery = 7,
+                    unit = "day" to "days", markLabel = { "${it}d" },
+                )
+                WEEKS -> com.leftovers.app.ui.components.MonthDial(
+                    weeks.coerceIn(1, 52), { weeks = it }, range = 1..52, caption = timesAYear(weeks * 7), labelEvery = 4,
+                    unit = "week" to "weeks", markLabel = { "${it}w" },
+                )
+                // Every N months, on a tape marked in months and years.
+                MONTHS -> com.leftovers.app.ui.components.MonthDial(every, { every = it }, range = 1..120, caption = if (every < 12 && 12 % every == 0) "${12 / every} times a year" else null, labelEvery = 12)
+                // Every N years, up to ten.
+                else -> com.leftovers.app.ui.components.MonthDial(
+                    (every / 12).coerceIn(1, 10), { every = it * 12 }, range = 1..10, labelEvery = 5,
+                    unit = "year" to "years", markLabel = { "${it}y" },
+                )
             }
             if (type == TxType.INCOME) {
                 Chip(
@@ -775,10 +762,8 @@ private fun RecurringEditor(
             } else MoneyDial(
                 amountText, { amountText = it },
                 label = when {
-                    byDays -> "Amount " + everyDaysText(everyDays)
-                    every == 1 -> "Amount every month"
-                    every == 12 -> "Amount every year"
-                    else -> "Amount every $every months"
+                    byDays -> "Amount " + everyDaysWords
+                    else -> "Amount " + everyText(every)
                 },
             )
             if ((byDays || every > 1) && amount > 0 && !(interest && type == TxType.INCOME)) {
@@ -822,7 +807,7 @@ private fun RecurringEditor(
                     DayPickerDialog(next, "Next charge", onPick = { nextDay = it.toEpochDay() }, onDismiss = { pickingDay = false }, latest = null)
                 }
                 Text(
-                    "${if (type == TxType.INCOME) "Received" else "Deducted"} ${when (next) { java.time.LocalDate.now() -> "today"; java.time.LocalDate.now().plusDays(1) -> "tomorrow"; else -> "on " + next.friendlyLabel() }}, then ${everyDaysText(everyDays)}",
+                    "${if (type == TxType.INCOME) "Received" else "Deducted"} ${when (next) { java.time.LocalDate.now() -> "today"; java.time.LocalDate.now().plusDays(1) -> "tomorrow"; else -> "on " + next.friendlyLabel() }}, then $everyDaysWords",
                     style = MaterialTheme.typography.labelMedium,
                     color = c.textSecondary,
                     modifier = Modifier.padding(start = 6.dp),
@@ -968,16 +953,11 @@ private fun RecurringEditor(
     }
 }
 
-/** The quick picks by the month: monthly and yearly. Weekly is every 7 days; anything else is Custom. */
-private val cycles = listOf(1, 12)
-
-/** The Weekly choice. */
-private const val WEEKLY = -2
-
-/** In Custom, what's counted: days, weeks or months. */
+/** What a subscription repeats by: days, weeks, months or years. */
 private const val DAYS = 0
 private const val WEEKS = 1
 private const val MONTHS = 2
+private const val YEARS = 3
 
 /** "every day", "every week", "every 2 weeks", "every 28 days". */
 internal fun everyDaysText(days: Int): String = when {
@@ -1005,21 +985,12 @@ internal fun everyFewDays(r: com.leftovers.app.data.Recurring, next: LocalDate, 
     )
 }
 
-/** The Custom choice among [cycles]. */
-private const val CUSTOM = -1
-
 /** "every 2 months", "every 15 months", "every year", "every 2 years". */
 internal fun everyText(months: Int): String = when {
     months <= 1 -> "every month"
     months == 12 -> "every year"
     months % 12 == 0 -> "every ${months / 12} years"
     else -> "every $months months"
-}
-
-private fun cycleLabel(months: Int) = when (months) {
-    1 -> "Monthly"
-    12 -> "Yearly"
-    else -> "$months months"
 }
 
 /** "Looks like a subscription": add it with one tap, or say no and it won't ask again. */
