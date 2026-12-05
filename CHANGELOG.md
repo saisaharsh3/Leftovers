@@ -5,6 +5,26 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0-rc10
+
+A new pre-release before 1.11.0, with sounds, subscriptions every few days or weeks, and the dial made smoother. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Subscriptions every so many days, weeks, months or years** (#89, #91): a 28-day recharge, a gym every 4 weeks, weekly, every 3 months, every 2 years. Repeats picks Days, Weeks, Months or Years, each on its own dial. Each charge falls on its own date, so a month can have two or none, and the monthly total counts what it costs on average (₹299 every 28 days is about ₹325 a month). Choose the next charge as today, tomorrow or another day
+- **Sounds for every control:** a soft tap for buttons, a click for each key, a tick as dials and wheels turn, a pop when something is chosen, a chime when saved. Recorded sounds by Kenney (CC0). Only with the ringer on; Settings has Sounds (Quiet, Normal, Loud)
+- **Haptic feedback** in Settings: off, or Low, Medium and High
+- **The dial:** it follows a typed amount and ticks as it glides; a flick rolls on and slows; holding − or + keeps stepping, faster the longer it's held
+- **A search beside Category** turns the wheel to the first name that matches
+- Choices and rows of chips sit in the middle
+
+### What to test
+
+1. **Subscriptions every few days or weeks** (#89, #91): add one every 28 days or every 2 weeks. Do the calendar, the next charge and the monthly total look right? Does it log itself on its day?
+2. **Sounds and haptics:** with the ringer on, do the sounds feel right, not too loud or too many? Try Quiet, Normal and Loud, and Haptic feedback Low, Medium and High
+3. **The dial:** type an amount, flick, and hold − or +. Is it smooth?
+4. **Everyday use**, and everything from earlier pre-releases: see [#90](https://github.com/saisaharsh3/Leftovers/issues/90).
+
+Found something? [Open an issue](https://github.com/saisaharsh3/Leftovers/issues/new) with your phone, Android version and what you did. If everything works, a comment on #90 saying so helps just as much.
+
 ## 1.11.0-rc9
 
 A new pre-release before 1.11.0, with a new look for every pop-up. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
