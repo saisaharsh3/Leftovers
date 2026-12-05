@@ -347,6 +347,7 @@ fun GlassAlertDialog(
     @Suppress("UNUSED_PARAMETER") containerColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(30.dp),
 ) {
+    SilentOpenClose()
     val c = LocalAppColors.current
     val glassShape = RoundedCornerShape(30.dp)
     val blurs = rememberWindowBlur()
@@ -390,6 +391,7 @@ fun GlassDatePickerDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    SilentOpenClose()
     val c = LocalAppColors.current
     val glassShape = RoundedCornerShape(30.dp)
     val blurs = rememberWindowBlur()
@@ -449,10 +451,20 @@ private fun BlurBehindDialog(enabled: Boolean, appear: Animatable<Float, Animati
     }
 }
 
+/** Sheets and pop-ups open and close without a sound: the tap that opens or closes one stays silent. */
+@Composable
+private fun SilentOpenClose() {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.leftovers.app.ui.components.Sounds.hush()
+        onDispose { com.leftovers.app.ui.components.Sounds.hush() }
+    }
+}
+
 /** Bottom sheet with the app's dark glass styling. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    SilentOpenClose()
     // Liquid glass, like the tab bar and pop-ups: drawn on the app's own screen so it can bend it. Not from
     // inside a dialog, which is a window of its own and would be drawn over the sheet.
     val layer = com.leftovers.app.ui.components.LocalPopupLayer.current
@@ -529,6 +541,7 @@ fun MorphCard(
     /** The card's first frame is on screen: the tapped card can step aside now, so it never leaves a gap first. */
     onShown: () -> Unit = {},
     content: @Composable ColumnScope.(close: (then: () -> Unit) -> Unit) -> Unit) {
+    SilentOpenClose()
     val c = LocalAppColors.current
     // Liquid glass, like the tab bar: the card bends the screen behind it, which is blurred only lightly so the
     // bend still shows. Otherwise frosted glass over a more blurred screen.
@@ -544,6 +557,7 @@ fun MorphCard(
     fun close(then: () -> Unit = {}) {
         if (closing) return
         closing = true
+        com.leftovers.app.ui.components.Sounds.hush()
         scope.launch {
             var revealed = false
             // The tapped card comes back while the pop-up is still fading into it, so there's no empty gap.
@@ -733,6 +747,7 @@ private fun LiquidSheet(
     fun close() {
         if (closing) return
         closing = true
+        com.leftovers.app.ui.components.Sounds.hush()
         scope.launch {
             shown.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
             latestDismiss()

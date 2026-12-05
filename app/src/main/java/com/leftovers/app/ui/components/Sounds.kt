@@ -41,6 +41,7 @@ object Sounds {
     private val main = Handler(Looper.getMainLooper())
     private var lastTick = 0L
     @Volatile private var lastOther = 0L
+    @Volatile private var hushed = 0L
 
     /** Loads the sounds, once. */
     fun init(context: Context) {
@@ -79,11 +80,16 @@ object Sounds {
 
     /**
      * A button's tap. It waits a moment and stays quiet if the press made its own sound (a choice, a switch, a save),
-     * so each touch is heard once, as what it did.
+     * so each touch is heard once, as what it did, or if it opened or closed a sheet or pop-up, which make none.
      */
     fun tap() {
         if (!enabled) return
         val at = SystemClock.uptimeMillis()
-        main.postDelayed({ if (lastOther < at) play(Kind.TAP) }, 24)
+        main.postDelayed({ if (lastOther < at && hushed < at) play(Kind.TAP) }, 45)
+    }
+
+    /** A sheet or pop-up opened or closed: the tap that did it stays silent. */
+    fun hush() {
+        hushed = SystemClock.uptimeMillis()
     }
 }
