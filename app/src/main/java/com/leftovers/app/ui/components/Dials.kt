@@ -106,11 +106,14 @@ fun ValueTape(
     val view = LocalView.current
     val density = LocalDensity.current
     val gap = with(density) { 11.dp.toPx() }
-    val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(onMark)
     // Where the tape is, in marks: fractional while it moves, whole when it rests.
     val pos = remember { Animatable(position) }
     var dragging by remember { mutableStateOf(false) }
+    // Under the finger the tape follows it directly, not through queued animation steps that would land after the
+    // release and stop the roll a flick starts.
+    var held by remember { mutableStateOf(false) }
+    var heldAt by remember { androidx.compose.runtime.mutableFloatStateOf(position) }
     var mark by remember { mutableStateOf(kotlin.math.round(position).toLong()) }
     val lo = first.toFloat()
     val hi = last.toFloat()
@@ -145,26 +148,32 @@ fun ValueTape(
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { dx ->
-                    scope.launch {
-                        val next = (pos.value - dx / gap).coerceIn(lo, hi)
-                        pos.snapTo(next)
-                        report(next)
+                    if (held) {
+                        heldAt = (heldAt - dx / gap).coerceIn(lo, hi)
+                        report(heldAt)
                     }
                 },
                 onDragStarted = {
+                    // Grabbed, even mid-roll: it stops where it is and follows the finger from there.
+                    pos.stop()
+                    heldAt = pos.value
                     dragging = true
+                    held = true
                     onGrab()
                 },
                 onDragStopped = { velocity ->
                     // Thrown: it rolls on and slows gradually, ticking as it goes, then rests on the nearest mark.
                     // However it ends, even grabbed again mid-roll, it follows what's typed afterwards.
                     try {
+                        pos.snapTo(heldAt)
+                        held = false
                         pos.updateBounds(lo, hi)
                         pos.animateDecay(-velocity / gap, exponentialDecay(frictionMultiplier = 0.35f)) { report(this.value) }
                         val rest = kotlin.math.round(pos.value)
                         pos.animateTo(rest, spring(dampingRatio = 0.9f, stiffness = 600f)) { report(this.value) }
                         report(rest)
                     } finally {
+                        held = false
                         dragging = false
                     }
                 },
@@ -174,7 +183,7 @@ fun ValueTape(
     ) {
         Canvas(Modifier.matchParentSize()) {
             val mid = size.width / 2
-            val at = pos.value
+            val at = if (held) heldAt else pos.value
             val from = maxOf(first, kotlin.math.floor(at - mid / gap).toLong() - 1)
             val to = minOf(last, kotlin.math.ceil(at + mid / gap).toLong() + 1)
             val baseline = with(density) { 30.dp.toPx() }
