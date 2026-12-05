@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.leftovers.app.ui.icons.CategoryIcons
 import com.leftovers.app.ui.icons.Lucide
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import com.leftovers.app.ui.theme.LocalAppColors
 import com.leftovers.app.util.label
 import dev.chrisbanes.haze.hazeSource
@@ -409,6 +411,13 @@ fun RollingText(
             val chars = text.toList()
             chars.forEachIndexed { i, ch ->
                 key(chars.size - i) {
+                    // What this place held before and holds now: only a digit turning into another digit rolls.
+                    val was = remember { charArrayOf(ch, ch) }
+                    if (was[1] != ch) {
+                        was[0] = was[1]
+                        was[1] = ch
+                    }
+                    val rolling = was[0].isDigit() && was[1].isDigit()
                     val caretHere = when (caretAfter) {
                         null -> 0
                         -1 -> if (i == 0) -1 else 0
@@ -446,7 +455,22 @@ fun RollingText(
                         },
                         contentAlignment = Alignment.Center,
                         label = "roll",
-                    ) { c -> Text(c.toString(), style = fitted, color = color, maxLines = 1, softWrap = false) }
+                    ) { c ->
+                        // A rolling digit blurs along its path, as anything moving fast does, and is sharp at rest.
+                        val blur by transition.animateFloat(
+                            transitionSpec = { if (rolling) androidx.compose.animation.core.tween(200) else androidx.compose.animation.core.snap() },
+                            label = "rollBlur",
+                        ) { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
+                        Text(
+                            c.toString(), style = fitted, color = color, maxLines = 1, softWrap = false,
+                            modifier = Modifier.graphicsLayer {
+                                val y = blur * 5.dp.toPx()
+                                renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && y > 0.5f) {
+                                    androidx.compose.ui.graphics.BlurEffect(y * 0.15f, y, androidx.compose.ui.graphics.TileMode.Decal)
+                                } else null
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -54,6 +54,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -311,6 +315,7 @@ class EditorViewModel(
         val parsed = check.parsed ?: return check.reason
         onTypeChange(if (parsed.isIncome) TxType.INCOME else TxType.EXPENSE)
         sumPrefix = ""
+        sumSuffix = ""
         amountText = AmountInput.fromMinor(parsed.amountMinor)
         cursor = null
         if (parsed.merchant.isNotBlank()) note = parsed.merchant
@@ -333,6 +338,7 @@ class EditorViewModel(
         val amount = AmountInput.sanitize(number)?.takeIf { it.isNotEmpty() && it != "." }
         if (amount != null) {
             sumPrefix = ""
+            sumSuffix = ""
             amountText = AmountInput.fromMinor(AmountInput.toMinor(amount) ?: return@launch)
             cursor = null
             messageHint = null
@@ -456,22 +462,24 @@ class EditorViewModel(
     /** The amount set in one go ("Pay off" on a transfer): replaces what's typed, and any sum. */
     fun setAmount(minor: Long) {
         sumPrefix = ""
+        sumSuffix = ""
         amountText = if (minor > 0) AmountInput.fromMinor(minor) else ""
     }
 
     /** What was typed before Pay off or All of it filled the amount in, to put back when it's turned off. */
-    private var beforeQuick: Pair<String, String>? = null
+    private var beforeQuick: Triple<String, String, String>? = null
 
     /** Pay off or All of it: on, it fills in [minor], keeping what was typed; off again, that comes back. */
     fun toggleQuickAmount(minor: Long, on: Boolean) {
         if (on) {
-            val (text, prefix) = beforeQuick ?: ("" to "")
+            val (text, prefix, suffix) = beforeQuick ?: Triple("", "", "")
             amountText = text
             sumPrefix = prefix
+            sumSuffix = suffix
             beforeQuick = null
         } else {
             // Switching from one to the other keeps what was typed before the first.
-            if (beforeQuick == null) beforeQuick = amountText to sumPrefix
+            if (beforeQuick == null) beforeQuick = Triple(amountText, sumPrefix, sumSuffix)
             setAmount(minor)
         }
     }
@@ -641,6 +649,7 @@ class EditorViewModel(
         .put("kind", kind.name)
         .put("amount", amountText)
         .put("sum", sumPrefix)
+        .put("sumAfter", sumSuffix)
         .put("note", note)
         .put("day", date.toEpochDay())
         .put("account", accountId ?: -1L)
@@ -668,6 +677,7 @@ class EditorViewModel(
         d.optString("currency").takeIf { it.isNotEmpty() }.let { code -> useForeign(code, d.optString("rate")) }
         amountText = d.optString("amount")
         sumPrefix = d.optString("sum")
+        sumSuffix = d.optString("sumAfter")
         note = d.optString("note")
         date = LocalDate.ofEpochDay(d.optLong("day", date.toEpochDay()))
         categoryId = id("category") ?: categoryId
@@ -686,27 +696,63 @@ class EditorViewModel(
     var sumPrefix by mutableStateOf("")
         private set
 
-    val amountMinor: Long get() =
-        if (sumPrefix.isEmpty()) AmountInput.toMinor(amountText) ?: 0L
-        else com.leftovers.app.util.AmountSum.evaluate(sumPrefix + amountText) ?: 0L
+    /** What comes after the number being typed, when one part way along the sum is being changed ("×3+40"), or empty. */
+    var sumSuffix by mutableStateOf("")
+        private set
 
-    /** + − × ÷: what's typed joins the sum and the next number starts; pressed again, the operator changes. */
+    /** Whether a sum is on the keypad. */
+    val inSum: Boolean get() = sumPrefix.isNotEmpty() || sumSuffix.isNotEmpty()
+
+    /** The sum split around the number being typed. */
+    val sumParts: com.leftovers.app.util.AmountSum.Parts get() = com.leftovers.app.util.AmountSum.Parts(sumPrefix, amountText, sumSuffix)
+
+    val amountMinor: Long get() =
+        if (!inSum) AmountInput.toMinor(amountText) ?: 0L
+        else com.leftovers.app.util.AmountSum.evaluate(sumParts.whole) ?: 0L
+
+    /** A number part way along the sum, tapped: it becomes the one the keypad types, and the total follows it. */
+    fun editSumNumber(index: Int) {
+        val p = com.leftovers.app.util.AmountSum.select(sumParts, index)
+        sumPrefix = p.before
+        amountText = p.current
+        sumSuffix = p.after
+        cursor = null
+    }
+
+    /** An operator in the sum, tapped: + − × ÷ in turn. */
+    fun turnSumOperator(index: Int) {
+        val p = com.leftovers.app.util.AmountSum.turnOperator(sumParts, index)
+        sumPrefix = p.before
+        sumSuffix = p.after
+    }
+
+    /**
+     * + − × ÷: what's typed joins the sum and the next number starts, after it (part way along, before what follows);
+     * pressed with nothing typed, the operator just before changes.
+     */
     fun onOperator(op: Char) {
         if (amountText.isEmpty()) {
             if (sumPrefix.isNotEmpty()) sumPrefix = sumPrefix.dropLast(1) + op
+            else if (sumSuffix.isNotEmpty()) sumSuffix = op + sumSuffix.drop(1)
             return
         }
-        if (sumPrefix.length > 120) return
+        if (sumParts.whole.length > 120) return
         sumPrefix += amountText + op
         amountText = ""
         cursor = null
     }
 
+    /** Counts each = that settled a sum, for the amount's little settle as the total lands in it. */
+    var settles by mutableIntStateOf(0)
+        private set
+
     /** =: the sum becomes the amount. */
     fun onEquals() {
-        if (sumPrefix.isEmpty()) return
-        val total = com.leftovers.app.util.AmountSum.evaluate(sumPrefix + amountText) ?: return
+        if (!inSum) return
+        val total = com.leftovers.app.util.AmountSum.evaluate(sumParts.whole) ?: return
+        settles++
         sumPrefix = ""
+        sumSuffix = ""
         amountText = if (total > 0) AmountInput.fromMinor(total) else ""
         cursor = null
     }
@@ -731,6 +777,15 @@ class EditorViewModel(
             cursor = null
             return
         }
+        // Erasing an empty first number: the operator after it goes, and the number after that is the one typed.
+        if (key == KeypadKey.Erase && amountText.isEmpty() && sumSuffix.isNotEmpty()) {
+            val rest = sumSuffix.drop(1)
+            val end = rest.indexOfFirst { it in com.leftovers.app.util.AmountSum.OPERATORS }.let { if (it < 0) rest.length else it }
+            amountText = rest.substring(0, end)
+            sumSuffix = rest.substring(end)
+            cursor = null
+            return
+        }
         val placed = cursor
         val result = applyKey(AmountEdit(amountText, placed ?: amountText.length), key) ?: return
         amountText = result.text
@@ -739,6 +794,7 @@ class EditorViewModel(
 
     fun clearAmount() {
         sumPrefix = ""
+        sumSuffix = ""
         amountText = ""
         cursor = null
     }
@@ -1410,20 +1466,44 @@ fun EditorScreen(
             // Ease between sizes as digits are added instead of jumping.
             val size by animateFloatAsState(targetSize, spring(dampingRatio = 0.9f, stiffness = 500f), label = "amountSize")
             // A sum on the keypad: what's been added so far, and what it comes to.
-            AnimatedVisibility(viewModel.sumPrefix.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                val sum = com.leftovers.app.util.AmountSum.pretty(viewModel.sumPrefix + viewModel.amountText, money::groupInput)
-                val shown = if (sum.length > 34) "…" + sum.takeLast(33) else sum
-                Text(
-                    buildAnnotatedString {
-                        append(shown)
-                        append("  =  ")
-                        withStyle(SpanStyle(color = c.textPrimary)) { append(money.format(viewModel.amountMinor)) }
+            // While it leaves (= pressed, or erased back to one number) it keeps showing the sum it had.
+            val inSum = viewModel.inSum
+            val lastSum = remember { arrayOfNulls<Any>(2) }
+            if (inSum) {
+                lastSum[0] = viewModel.sumParts
+                lastSum[1] = com.leftovers.app.util.AmountSum.signed(viewModel.sumParts.whole)
+            }
+            AnimatedVisibility(
+                inSum,
+                enter = fadeIn(tween(160)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 500f), expandFrom = Alignment.Bottom),
+                // Drops down into the amount below and melts away as the total lands there.
+                exit = fadeOut(tween(200)) + slideOutVertically(tween(260)) { it } + scaleOut(tween(260), targetScale = 0.9f) +
+                    shrinkVertically(tween(280, delayMillis = 60), shrinkTowards = Alignment.Bottom),
+            ) {
+                com.leftovers.app.ui.components.SumTape(
+                    parts = lastSum[0] as? com.leftovers.app.util.AmountSum.Parts ?: com.leftovers.app.util.AmountSum.Parts("", "", ""),
+                    total = lastSum[1] as Long?,
+                    number = money::groupInput,
+                    money = money::format,
+                    onNumber = { i ->
+                        Haptics.detent(view)
+                        viewModel.editSumNumber(i)
                     },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.textTertiary,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 6.dp),
+                    onOperator = { i ->
+                        Haptics.detent(view)
+                        viewModel.turnSumOperator(i)
+                    },
+                    modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp),
                 )
+            }
+            // The total landing in the amount: a brief swell that settles back.
+            val settle = remember { androidx.compose.animation.core.Animatable(1f) }
+            LaunchedEffect(viewModel.settles) {
+                if (viewModel.settles > 0) {
+                    settle.snapTo(1f)
+                    settle.animateTo(1.07f, tween(120))
+                    settle.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 380f))
+                }
             }
             // Long-press the amount to paste: a number becomes the amount, a bank message fills the entry in (#76).
             // The clipboard is only read when Paste is tapped.
@@ -1457,12 +1537,12 @@ fun EditorScreen(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = if (viewModel.isEditing) Modifier else Modifier.pointerInput(Unit) {
+                modifier = Modifier.graphicsLayer { scaleX = settle.value; scaleY = settle.value }.then(if (viewModel.isEditing) Modifier else Modifier.pointerInput(Unit) {
                     detectTapGestures(onLongPress = {
                         Haptics.feel(view, HapticFeedbackConstants.LONG_PRESS)
                         pasteOpen = true
                     })
-                },
+                }),
             ) {
                 // Tapping the symbol switches currency, for spending abroad.
                 Row(
