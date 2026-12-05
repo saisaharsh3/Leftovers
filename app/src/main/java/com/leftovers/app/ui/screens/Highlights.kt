@@ -96,14 +96,15 @@ private val onLime = Color(0xFF151A04)
 /** The page shows its amounts in US dollars, whatever currency the app is set to. */
 private val usd by lazy { com.leftovers.app.util.Money("USD") }
 
-/** Each section's glow, in turn: lime, sky, violet, amber, mint, coral, iris, rose, ice. */
+/** Each section's glow, in turn: lime, sky, teal, violet, tangerine, amber, mint, lavender, coral, iris, rose, ice. */
 private val glows = listOf(
-    Color(0xFFCDF46F), Color(0xFF5AB8FF), Color(0xFF9B7BFF), Color(0xFFFFB547), Color(0xFF4FE0B0),
-    Color(0xFFFF7A6B), Color(0xFF7A6CF0), Color(0xFFFF6FB1), Color(0xFF9FD8FF),
+    Color(0xFFCDF46F), Color(0xFF5AB8FF), Color(0xFF3DD6C6), Color(0xFF9B7BFF), Color(0xFFFF9447), Color(0xFFFFB547),
+    Color(0xFF4FE0B0), Color(0xFFC9A7FF), Color(0xFFFF7A6B), Color(0xFF7A6CF0), Color(0xFFFF6FB1), Color(0xFF9FD8FF),
 )
 
 /**
- * What's new in 1.11: dark sections, each glowing in its own colour. The version's digits drop in one by one over
+ * What's new in 1.11: dark sections, each glowing in its own colour. Later pre-releases add a subscription's charges
+ * dropping onto a timeline, a thrown dial slowing to rest, and rings rippling from a speaker. The version's digits drop in one by one over
  * three phones that tilt up into place; each headline sharpens out of a blur as it rises, under a coloured kicker;
  * the screens and cards swing up from a tilt; photos open from a circle. Then the smaller changes as cards, and
  * Continue.
@@ -118,13 +119,16 @@ fun HighlightsScreen(onClose: () -> Unit) {
                 item { Opening(list) }
                 item { Statement(list, 1, h[0].title, h[0].text, dark = true) { Shot(R.drawable.hl_shot_transfer, Modifier.width(250.dp)) } }
                 item { PhotoStatement(list, 2, R.drawable.hl_photo_moon, h[1].title, h[1].text) { RepeatPills() } }
-                item { Statement(list, 3, h[2].title, h[2].text, dark = false) { Shot(R.drawable.hl_shot_insights, Modifier.width(250.dp)) } }
-                item { Statement(list, 4, h[3].title, h[3].text, dark = true) { Basket(list, 4) } }
-                item { Statement(list, 5, h[4].title, h[4].text, dark = false) { MessageToEntry(list, 5) } }
-                item { Statement(list, 6, h[5].title, h[5].text, dark = true) { CountUp(list, 6) } }
-                item { Statement(list, 7, h[6].title, h[6].text, dark = false) { Hidden(list, 7) } }
-                item { Statement(list, 8, h[7].title, h[7].text, dark = true) { Chat(list, 8) } }
-                item { PhotoStatement(list, 9, R.drawable.hl_photo_paper, h[8].title, h[8].text) { SizePills() } }
+                item { Statement(list, 3, h[2].title, h[2].text, dark = true) { ChargeTimeline(list, 3) } }
+                item { Statement(list, 4, h[3].title, h[3].text, dark = false) { Shot(R.drawable.hl_shot_insights, Modifier.width(250.dp)) } }
+                item { Statement(list, 5, h[4].title, h[4].text, dark = true) { Flick(list, 5) } }
+                item { Statement(list, 6, h[5].title, h[5].text, dark = true) { Basket(list, 6) } }
+                item { Statement(list, 7, h[6].title, h[6].text, dark = false) { MessageToEntry(list, 7) } }
+                item { Statement(list, 8, h[7].title, h[7].text, dark = true) { Ripples() } }
+                item { Statement(list, 9, h[8].title, h[8].text, dark = true) { CountUp(list, 9) } }
+                item { Statement(list, 10, h[9].title, h[9].text, dark = false) { Hidden(list, 10) } }
+                item { Statement(list, 11, h[10].title, h[10].text, dark = true) { Chat(list, 11) } }
+                item { PhotoStatement(list, 12, R.drawable.hl_photo_paper, h[11].title, h[11].text) { SizePills() } }
                 item { TheRest(onClose) }
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(12.dp).align(Alignment.TopEnd)) {
@@ -455,6 +459,149 @@ private fun Hidden(list: LazyListState, index: Int) {
                     Text(label, style = TextStyle(fontSize = 13.sp), color = greyDark)
                     Text(m.formatWhole(v), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), color = inkDark, modifier = sharp.then(soft))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * A subscription every 28 days on three months of days: each charge drops onto its date with a bounce, one after
+ * another, January catching two, then what it costs over the average month.
+ */
+@Composable
+private fun ChargeTimeline(list: LazyListState, index: Int) {
+    val p = arrival(list, index)
+    val m = usd
+    // 1 Dec to 28 Feb: 90 days. A charge on the 4th of December, then every 28 days.
+    val days = 90
+    val charges = listOf(3 to "Dec 4", 31 to "Jan 1", 59 to "Jan 29", 87 to "Feb 26")
+    val color = Color(0xFF3DD6C6)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1C1C1E)).padding(horizontal = 18.dp, vertical = 20.dp)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(96.dp)) {
+            val w = maxWidth
+            // The months under the line, with a mark where each begins.
+            listOf(0 to "Dec", 31 to "Jan", 62 to "Feb").forEach { (d, name) ->
+                Box(Modifier.padding(start = w * (d.toFloat() / days)).padding(top = 62.dp)) {
+                    Column {
+                        Box(Modifier.width(1.dp).height(10.dp).background(Color.White.copy(alpha = 0.25f)))
+                        Text(name, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = greyLight)
+                    }
+                }
+            }
+            Box(Modifier.padding(top = 61.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)))
+            charges.forEachIndexed { i, (d, label) ->
+                val k = ease((p - 0.62f - i * 0.07f) / 0.16f)
+                // Falls from above and squashes a little as it lands.
+                val land = if (k in 0.01f..0.99f) kotlin.math.sin(k * Math.PI).toFloat() * 0.25f else 0f
+                Column(
+                    Modifier.padding(start = (w * (d.toFloat() / days) - 26.dp).coerceAtLeast(0.dp)).width(52.dp).graphicsLayer {
+                        alpha = k
+                        translationY = (1f - k) * -90f
+                        scaleX = 1f + land
+                        scaleY = 1f - land
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(label, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = inkLight)
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)).border(1.5.dp, color, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Lucide.Repeat, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        val t = ease((p - 0.9f) / 0.1f)
+        // $29.99 every 28 days: 13.04 a year, $32.60 over the average month.
+        Box(
+            Modifier.fillMaxWidth().height(48.dp).graphicsLayer { alpha = t }.clip(CircleShape).background(lime),
+            contentAlignment = Alignment.Center,
+        ) { Text("${m.format(2_999)} every 28 days · about ${m.format(3_260)} a month", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = onLime) }
+    }
+}
+
+/**
+ * The amount dial thrown: once it's in view the ruler runs off fast and slows to rest, the needle still, the number
+ * climbing with it.
+ */
+@Composable
+private fun Flick(list: LazyListState, index: Int) {
+    val p = arrival(list, index)
+    val m = usd
+    val at = remember { Animatable(0f) }
+    val shown = p > 0.72f
+    // Slowing as a thrown wheel does: quick at first, easing out over the last of it.
+    LaunchedEffect(shown) { if (shown) at.animateTo(42f, tween(2200, easing = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f))) }
+    val c = Color(0xFFFF9447)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1C1C1E)).padding(vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Amount", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = greyLight)
+        Text(m.formatWhole(kotlin.math.round(at.value).toLong() * 1_000), style = TextStyle(fontSize = 52.sp, lineHeight = 58.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.Bold), color = inkLight)
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(58.dp)) {
+            val gap = 11.dp.toPx()
+            val mid = size.width / 2
+            val base = 30.dp.toPx()
+            val pos = at.value
+            val from = kotlin.math.floor(pos - mid / gap).toInt() - 1
+            val to = kotlin.math.ceil(pos + mid / gap).toInt() + 1
+            for (i in maxOf(0, from)..to) {
+                val x = mid + (i - pos) * gap
+                val edge = (1f - kotlin.math.abs(x - mid) / mid).coerceIn(0f, 1f)
+                val major = i % 10 == 0
+                val h = (if (major) 22 else if (i % 5 == 0) 15 else 9).dp.toPx()
+                drawLine(Color.White.copy(alpha = (if (major) 0.75f else 0.3f) * edge), androidx.compose.ui.geometry.Offset(x, base - h), androidx.compose.ui.geometry.Offset(x, base), strokeWidth = (if (major) 2f else 1.5f).dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            drawLine(c, androidx.compose.ui.geometry.Offset(mid, 2.dp.toPx()), androidx.compose.ui.geometry.Offset(mid, base + 2.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawCircle(c, radius = 4.dp.toPx(), center = androidx.compose.ui.geometry.Offset(mid, 2.dp.toPx()))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("−", "+").forEach { sign ->
+                Box(Modifier.size(42.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text(sign, style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium), color = inkLight)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Sound and touch: rings ripple out from a speaker, over and over, and the phone beside it shivers with each one;
+ * under them, haptics Low, Medium or High.
+ */
+@Composable
+private fun Ripples() {
+    val t = rememberDrift(2400)
+    val c = Color(0xFFC9A7FF)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(160.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    repeat(3) { i ->
+                        val k = (t + i / 3f) % 1f
+                        drawCircle(c.copy(alpha = (1f - k) * 0.55f), radius = size.minDimension / 2 * (0.3f + 0.7f * k), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                    }
+                }
+                Box(Modifier.size(56.dp).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.Volume2, contentDescription = null, tint = onLime, modifier = Modifier.size(26.dp))
+                }
+            }
+            // A short buzz each time a ring leaves: side to side, dying away.
+            val buzz = (t * 3f) % 1f
+            Box(
+                Modifier.size(64.dp).graphicsLayer { translationX = if (buzz < 0.2f) kotlin.math.sin(buzz * 90f) * 6.dp.toPx() * (1f - buzz / 0.2f) else 0f }
+                    .clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.1f)).border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Lucide.Vibrate, contentDescription = null, tint = inkLight, modifier = Modifier.size(28.dp)) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("Low", "Medium", "High").forEach { name ->
+                val on = name == "Medium"
+                Box(
+                    Modifier.weight(1f).height(48.dp).clip(CircleShape).background(if (on) lime else Color.White.copy(alpha = 0.16f))
+                        .border(1.dp, if (on) Color.Transparent else Color.White.copy(alpha = 0.35f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Text(name, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = if (on) onLime else Color.White) }
             }
         }
     }

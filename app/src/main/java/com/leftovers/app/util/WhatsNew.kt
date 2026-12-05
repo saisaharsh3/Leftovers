@@ -22,9 +22,12 @@ object WhatsNew {
     val headlines = listOf(
         Headline("Transfers", "Moving money, its own page.", "Spending, Income or Transfer on the add screen. Swap the accounts, see both balances before and after, pay off a card in one tap, or do a recent one again."),
         Headline("Repeating transfers", "Savings on payday, by themselves.", "Turn on Repeat and a transfer happens every month on its day, catching up if the app wasn't opened. Into a dollar or euro account, say what the bank really gave."),
+        Headline("Subscriptions", "Every 28 days, or every 2 years.", "Repeats in days, weeks, months or years, each on its own dial. A 28-day recharge or a gym every 4 weeks falls on its own dates, and the monthly total counts the average."),
         Headline("Insights", "Your money, at a glance.", "Your balance over time, money in and out by month, any period, account or category, and a financial health score with one thing that would lift it."),
+        Headline("The dial", "Amounts on a dial.", "Drag the ruler, or flick it and it rolls on and slows to rest, with a tick you feel at each mark. Accounts come as cards, categories on a wheel."),
         Headline("Shopping list", "From list to spending.", "What to buy, how much and where, last time's prices, a limit for the shop, and the basket added to your spending in one go."),
         Headline("Bank messages", "Paste it, or share it in.", "Share a bank message into Leftovers, or long-press the amount to paste one, and the entry fills itself in. Detected payments: add all the plain ones at once."),
+        Headline("Sound and feel", "Every tap, heard and felt.", "Soft recorded sounds for buttons, keys, dials and saves, only when the ringer is on, and haptics Low, Medium or High. Both in Settings."),
         Headline("Safe to spend", "Never more than you have.", "It's capped at what's really in your accounts, a bill paid today doesn't eat today's allowance, and a bill paid early isn't counted again on its day."),
         Headline("Privacy", "Hide the big numbers.", "The eye on Home blurs your balances and the month's totals, for screenshots or when someone's looking, and it stays hidden until you show them."),
         Headline("The assistant", "Charts and reports.", "It draws charts from your entries and makes PDF, Excel and Word files, in a side panel of chats like other AI apps."),
@@ -39,6 +42,7 @@ object WhatsNew {
         Note("calendar", "No-spend days", "Marked on the calendar, to keep the streak going."),
         Note("smartphone", "App icon shortcuts", "Hold the icon for Add spending, Add income or the shopping list."),
         Note("globe", "More countries", "Bank messages in more currencies and languages."),
+        Note("search", "Find a category", "A search beside Category turns the wheel to it."),
         Note("wallet", "Many accounts", "With more than six, choosing one opens a list with a search."),
         Note("palette", "Nothing cut off", "Long amounts and labels shrink to fit on smaller phones."),
     )
