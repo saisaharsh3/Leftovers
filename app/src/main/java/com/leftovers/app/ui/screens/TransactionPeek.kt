@@ -218,8 +218,10 @@ fun TransactionPeekCard(
     val main = if (item.splitOf != null) all.firstOrNull { it.id == item.splitOf } ?: item else item
     val bill = listOf(main) + all.filter { it.splitOf == main.id }
     val debtList by viewModel.debts.collectAsStateWithLifecycle()
-    val shares = debtList.filter { it.splitOf == main.id && !it.repayment }
+    val shares = debtList.filter { it.splitOf == main.id && !it.repayment && !it.unpaid }
     val isBill = bill.size > 1 || shares.isNotEmpty()
+    // Not paid yet: what's owed for it goes with the entry, and comes back with Undo.
+    val later = debtList.filter { it.unpaid && it.splitOf != null && bill.any { b -> b.id == it.splitOf } }
     var askDelete by remember { mutableStateOf(false) }
     val oneBill by viewModel.oneBill.collectAsStateWithLifecycle()
 
@@ -279,7 +281,8 @@ fun TransactionPeekCard(
             val code = item.foreignCurrency
             Text(
                 listOfNotNull(
-                    item.date.friendlyLabel() + " · " + item.timeLabel(),
+                    item.date.friendlyLabel() + " · " + item.timeLabel() +
+                        (later.firstOrNull { it.splitOf == main.id && !it.settled }?.let { d -> if (d.amountMinor < 0) " · to pay ${d.person}" else " · ${d.person} to pay" } ?: ""),
                     if (foreign != null && code != null) "paid ${Money(code).format(foreign)}" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
@@ -411,14 +414,15 @@ fun TransactionPeekCard(
                 SecondaryButton("Only this", {
                     close {
                         viewModel.delete(listOf(item))
-                        undo.show("Entry deleted") { viewModel.restore(listOf(item)) }
+                        val back = later.filter { it.splitOf == item.id }
+                        undo.show("Entry deleted") { viewModel.restore(listOf(item)); viewModel.restoreShares(back) }
                     }
                 }, Modifier.weight(1f))
                 PrimaryButton("Whole bill", {
                     close {
                         viewModel.delete(bill)
                         viewModel.deleteShares(shares)
-                        undo.show("Bill deleted") { viewModel.restore(bill); viewModel.restoreShares(shares) }
+                        undo.show("Bill deleted") { viewModel.restore(bill); viewModel.restoreShares(shares + later) }
                     }
                 }, Modifier.weight(1f), icon = Lucide.Trash2)
             }
@@ -432,7 +436,7 @@ fun TransactionPeekCard(
                     if (isBill) askDelete = true
                     else close {
                         viewModel.delete(listOf(item))
-                        undo.show("Entry deleted") { viewModel.restore(listOf(item)) }
+                        undo.show("Entry deleted") { viewModel.restore(listOf(item)); viewModel.restoreShares(later) }
                     }
                 }, size = round)
                 // As text and a link a friend's Leftovers can add it from.

@@ -1295,7 +1295,7 @@ fun SettingsScreen(
                             RowDivider()
                             NavRow(Lucide.Tag, "Categories", null, onManageCategories)
                             RowDivider()
-                            NavRow(Lucide.Wallet, "Accounts", "Cash, bank, cards", onOpenAccounts)
+                            NavRow(Lucide.Wallet, "Own & owe", "Accounts, cards, loans, investments", onOpenAccounts)
                         }
                     }
                 }

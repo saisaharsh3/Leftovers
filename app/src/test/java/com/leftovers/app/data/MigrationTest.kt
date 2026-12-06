@@ -134,4 +134,23 @@ class MigrationTest {
             assertEquals(0, it.getInt(0))
         }
     }
+
+    @Test fun version35MakesEveryAccountCashAndNothingUnpaid() {
+        helper.createDatabase(name, 34).apply {
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (1, 'Bank', 'landmark', 0, 500000, 0, NULL, NULL, NULL, 0, 0, 0)")
+            execSQL("INSERT INTO debts (id, person, amountMinor, note, epochDay, settled, createdAt, receiptPath, accountId, repayment, splitOf, pending, settledOn, sharedId) VALUES (1, 'Nick', 30000, '', 20000, 0, 1, NULL, 1, 0, NULL, 0, NULL, NULL)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 35, true, *ALL_MIGRATIONS)
+        db.query("SELECT kind, openingMinor FROM accounts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals("cash", it.getString(0))
+            assertEquals(500000L, it.getLong(1))
+        }
+        db.query("SELECT unpaid, amountMinor FROM debts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+            assertEquals(30000L, it.getLong(1))
+        }
+    }
 }

@@ -303,6 +303,10 @@ interface DebtDao {
     @Query("UPDATE debts SET accountId = :accountId WHERE id IN (:ids)")
     suspend fun setAccount(ids: List<Long>, accountId: Long)
 
+    /** What was owed for an entry not paid yet, when the entry goes. */
+    @Query("DELETE FROM debts WHERE unpaid = 1 AND splitOf = :entryId")
+    suspend fun deleteUnpaidFor(entryId: Long)
+
     /** A deleted account's entries stay in Money owed, just no longer tied to an account. */
     @Query("UPDATE debts SET accountId = NULL WHERE accountId = :accountId")
     suspend fun unlinkAccount(accountId: Long)

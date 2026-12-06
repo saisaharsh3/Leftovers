@@ -220,6 +220,8 @@ data class HistoryUiState(
     val oneBill: Boolean = true,
     /** What people owe for bills split with them, by the entry (your share) each came from. */
     val shares: Map<Long, List<com.leftovers.app.data.Debt>> = emptyMap(),
+    /** Entries not paid yet, by the entry: who's still to be paid, or still to pay. */
+    val unpaid: Map<Long, com.leftovers.app.data.Debt> = emptyMap(),
     /** False until the entries have been read, for the first moment after Activity opens. */
     val loaded: Boolean = false,
 )
@@ -310,7 +312,7 @@ class HistoryViewModel(
                     // By amount: one list. A split bill counts as its whole amount and keeps its parts under it.
                     val ids = filtered.map { it.id }.toSet()
                     // A bill split with people counts as what you paid in all.
-                    val owedFor = debts.filter { it.splitOf != null && !it.repayment }.groupBy { it.splitOf!! }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
+                    val owedFor = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
                     val bills = if (!oneBill) filtered.map { listOf(it) }
                     else filtered.filter { it.splitOf == null || it.splitOf !in ids }
                         .map { main -> listOf(main) + filtered.filter { it.splitOf == main.id } }
@@ -329,7 +331,8 @@ class HistoryViewModel(
                     .map { FilterOption(it.categoryId, it.categoryName, it.categoryEmoji, it.categoryColor) },
                 tags = all.allTags(),
                 oneBill = oneBill,
-                shares = debts.filter { it.splitOf != null && !it.repayment }.groupBy { it.splitOf!! },
+                shares = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! },
+                unpaid = debts.filter { it.unpaid && !it.settled && it.splitOf != null }.associateBy { it.splitOf!! },
                 loaded = true,
             )
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
@@ -563,7 +566,7 @@ fun HistoryScreen(
                     }
                 }
                 // Each split bill on a card of its own: the entry, its parts, and who owes for it (#36).
-                val cards = billCards(group.items, state.shares, state.oneBill)
+                val cards = billCards(group.items, state.shares, state.oneBill, state.unpaid)
                 cards.forEachIndexed { cardIndex, card ->
                     // A split bill is its row and where its money went; its parts and shares aren't rows of their own.
                     val bill = card.drop(1).any { it.under() }

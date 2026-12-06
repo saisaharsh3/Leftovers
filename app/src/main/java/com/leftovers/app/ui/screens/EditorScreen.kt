@@ -357,6 +357,35 @@ class EditorViewModel(
     /** Editing a bill split with people: what each of them owes for it, as saved. */
     private var savedShares: List<Debt> = emptyList()
 
+    /**
+     * Not paid yet (spending) or not received yet (income): it counts today, but no account changes until it's paid.
+     * Who it's owed to, or by, is in Own & owe meanwhile, and settling it there picks the account.
+     */
+    var later by mutableStateOf(false)
+        private set
+    var laterParty by mutableStateOf("")
+    var needParty by mutableStateOf(false)
+        private set
+    /** Editing an entry not paid yet: what's owed for it, as saved. */
+    private var savedUnpaid: Debt? = null
+
+    fun leaveLater() {
+        later = false
+        needParty = false
+    }
+
+    fun chooseLater() {
+        later = true
+        // A bill to pay later isn't also split with people, or repeated every month.
+        repeatMonthly = false
+        clearPeople()
+    }
+
+    fun typeParty(text: String) {
+        laterParty = text.take(30)
+        needParty = false
+    }
+
     /** The entry being edited is a split bill: it has parts or shares that a transfer couldn't keep. */
     val isSplitBill: Boolean get() = savedParts.isNotEmpty() || savedShares.isNotEmpty()
     val splitTotal: Long get() = splits.sumOf { it.amountMinor }
@@ -402,6 +431,8 @@ class EditorViewModel(
      * currency, at its rate; moving away from one switches back, unless another currency was picked by hand.
      */
     fun chooseAccount(id: Long?) {
+        later = false
+        needParty = false
         val before = accounts.value.firstOrNull { it.id == accountId }?.currency
         accountId = id
         val code = accounts.value.firstOrNull { it.id == id }?.currency
@@ -578,7 +609,13 @@ class EditorViewModel(
                     receiptPath = tx.receiptPath
                     originalReceipt = tx.receiptPath
                     val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
-                    val shares = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
+                    val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
+                    val shares = linked.filterNot { it.unpaid }
+                    linked.firstOrNull { it.unpaid }?.let { d ->
+                        savedUnpaid = d
+                        later = true
+                        laterParty = d.person
+                    }
                     if (parts.isNotEmpty() || shares.isNotEmpty()) {
                         savedParts = parts
                         savedShares = shares
@@ -1142,9 +1179,14 @@ class EditorViewModel(
             needCategory = true
             return false
         }
+        val party = laterParty.trim().takeIf { later }
+        if (later && party.isNullOrEmpty()) {
+            needParty = true
+            return false
+        }
         val parts = if (repeatMonthly) emptyList() else splits.toList()
         // Others' shares go to Money owed; only your own share is your expense.
-        val sharers = if (repeatMonthly || type != TxType.EXPENSE) emptyList()
+        val sharers = if (repeatMonthly || type != TxType.EXPENSE || later) emptyList()
         else people.map { it to shareOf(it) }.filter { it.second > 0 }
         val yours = totalMinor - sharers.sumOf { it.second }
         // The original amount abroad is kept only when this entry is the whole bill.
@@ -1157,7 +1199,8 @@ class EditorViewModel(
         val savedAmount = yours - parts.sumOf { it.amountMinor }
         val savedDate = date
         viewModelScope.launch {
-            val account = settledAccount()
+            // Not paid yet: no account until it's settled.
+            val account = if (party != null) null else settledAccount()
             val mainId = repository.saveTransaction(
                 Transaction(
                     id = if (isEditing) id else 0,
@@ -1206,6 +1249,14 @@ class EditorViewModel(
                 )
             }
             savedShares.filter { s -> sharers.none { it.first.equals(s.person, ignoreCase = true) } }.forEach { planning.deleteDebt(it) }
+            // The whole bill is owed to them (or by them, for income), linked to this entry so it changes and goes with it.
+            val whole = savedAmount + parts.sumOf { it.amountMinor }
+            if (party != null) {
+                planning.saveDebt(com.leftovers.app.data.unpaidFor(savedType, whole, party, owedNote, savedDate.toEpochDay(), mainId, savedUnpaid))
+            } else {
+                // Paid from an account after all.
+                savedUnpaid?.let { planning.deleteDebt(it) }
+            }
             if (smsId > 0) sms.dismiss(smsId)
             val repeats = repeatMonthly && !isEditing
             if (repeats) {
@@ -1230,6 +1281,8 @@ class EditorViewModel(
             onDone(
                 when {
                     isEditing && sharers.isEmpty() -> "Changes saved"
+                    party != null && savedType == TxType.EXPENSE -> "${describe(whole)} added · to pay $party later, in Own & owe"
+                    party != null -> "${describe(whole)} added · $party still to pay you, in Own & owe"
                     sharers.isNotEmpty() && sharers.map { it.second }.distinct().size == 1 -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
                         "${sharers.joinToString(" and ") { it.first }} ${if (sharers.size == 1) "owes" else "owe"} you ${describe(sharers[0].second)}${if (sharers.size > 1) " each" else ""}"
                     sharers.isNotEmpty() -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
@@ -1260,6 +1313,7 @@ class EditorViewModel(
             // A split bill goes as a whole: its parts, and what people owe for it.
             savedParts.forEach { repository.deleteTransaction(it) }
             savedShares.forEach { planning.deleteDebt(it) }
+            savedUnpaid?.let { planning.deleteDebt(it) }
             stopRepeating?.let { planning.deleteRecurring(it.toRecurring()) }
             onDone()
         }
@@ -1805,8 +1859,13 @@ fun EditorScreen(
                         modifier = Modifier.width(200.dp),
                     )
                 } else {
-                if (accounts.size > 1) {
-                    AccountPicker(accounts, viewModel.accountId) { viewModel.chooseAccount(it) }
+                if (accounts.isNotEmpty()) {
+                    AccountPicker(
+                        accounts, viewModel.accountId,
+                        later = if (viewModel.type == TxType.EXPENSE) "Not paid yet" else "Not received yet",
+                        laterSelected = viewModel.later,
+                        onLater = viewModel::chooseLater,
+                    ) { viewModel.chooseAccount(it) }
                 }
                 run {
                     val repeating = viewModel.repeatMonthly
@@ -1817,6 +1876,7 @@ fun EditorScreen(
                         {
                             viewModel.repeatMonthly = !repeating
                             if (!repeating) {
+                                viewModel.leaveLater()
                                 viewModel.splits.clear()
                                 viewModel.clearPeople()
                             }
@@ -1846,6 +1906,39 @@ fun EditorScreen(
                     else NamedRound(Lucide.Camera, "Photo", "Attach receipt", { receiptMenu = true }, tint = c.textSecondary)
                 } else {
                     ReceiptThumb(path, onOpen = { viewReceipt = true })
+                }
+            }
+            // Not paid yet: who it's owed to (or who owes it), picked from people and shops already in Own & owe.
+            AnimatedVisibility(viewModel.later && !viewModel.owed && !viewModel.transfer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                val knownPeople by viewModel.knownPeople.collectAsStateWithLifecycle()
+                val expense = viewModel.type == TxType.EXPENSE
+                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (viewModel.needParty) {
+                        Text(
+                            if (expense) "Add who you'll pay" else "Add who'll pay you",
+                            color = c.warning,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(start = 20.dp),
+                        )
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item {
+                            GlassTextField(
+                                viewModel.laterParty,
+                                viewModel::typeParty,
+                                placeholder = if (expense) "To pay, e.g. Bike shop" else "Who pays, e.g. Client",
+                                modifier = Modifier.width(210.dp),
+                            )
+                        }
+                        val typed = viewModel.laterParty.trim()
+                        items(knownPeople.filter { typed.isEmpty() || (it.contains(typed, ignoreCase = true) && !it.equals(typed, ignoreCase = true)) }.take(8), key = { it.lowercase() }) { name ->
+                            Chip(name, onClick = { viewModel.typeParty(name) })
+                        }
+                    }
                 }
             }
             // Lent or borrowed money still comes out of, or goes into, an account.
@@ -2359,10 +2452,19 @@ private fun NotePill(note: String, onClick: () -> Unit, modifier: Modifier = Mod
 
 /** The account this entry goes to; tap to pick another. */
 @Composable
-private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?, onSelect: (Long) -> Unit) {
+private fun AccountPicker(
+    accounts: List<AccountWithBalance>,
+    selectedId: Long?,
+    /** With a name, the list ends with a choice for not paid yet: no account until it's settled. */
+    later: String? = null,
+    laterSelected: Boolean = false,
+    onLater: () -> Unit = {},
+    onSelect: (Long) -> Unit,
+) {
     val c = LocalAppColors.current
     var open by remember { mutableStateOf(false) }
     val current = accounts.firstOrNull { it.id == selectedId } ?: accounts.first()
+    val showLater = later != null && laterSelected
     Box {
         Row(
             Modifier
@@ -2374,10 +2476,11 @@ private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?,
                 .padding(start = 12.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(CategoryIcons[current.icon], contentDescription = null, tint = Color(current.color), modifier = Modifier.size(16.dp))
+            if (showLater) Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+            else Icon(CategoryIcons[current.icon], contentDescription = null, tint = Color(current.color), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                current.name,
+                if (showLater) later!! else current.name,
                 style = MaterialTheme.typography.labelLarge,
                 color = c.textPrimary,
                 maxLines = 1,
@@ -2389,7 +2492,7 @@ private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?,
         }
         // A long list (more than six) opens as a sheet with a search, rather than a menu to scroll through.
         if (open && accounts.size > ACCOUNTS_IN_MENU) {
-            AccountSheet(accounts, current.id, onDismiss = { open = false }) {
+            AccountSheet(accounts, current.id.takeUnless { showLater }, later = later, laterSelected = showLater, onLater = { onLater(); open = false }, onDismiss = { open = false }) {
                 onSelect(it)
                 open = false
             }
@@ -2416,13 +2519,34 @@ private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?,
                         }
                     },
                     leadingIcon = { Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(18.dp)) },
-                    trailingIcon = if (a.id == current.id) {
+                    trailingIcon = if (a.id == current.id && !showLater) {
                         { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
                     } else {
                         null
                     },
                     onClick = {
                         onSelect(a.id)
+                        open = false
+                    },
+                )
+            }
+            if (later != null) {
+                androidx.compose.material3.HorizontalDivider(color = c.borderBottom)
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(later, color = c.textPrimary, maxLines = 1)
+                            Text("Settle it later from any account", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
+                        }
+                    },
+                    leadingIcon = { Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = if (showLater) {
+                        { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onLater()
                         open = false
                     },
                 )
@@ -2922,7 +3046,15 @@ private const val ACCOUNTS_IN_MENU = 6
 
 /** Every account, with its balance and a search, for someone with many of them. */
 @Composable
-private fun AccountSheet(accounts: List<AccountWithBalance>, selected: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+private fun AccountSheet(
+    accounts: List<AccountWithBalance>,
+    selected: Long?,
+    later: String? = null,
+    laterSelected: Boolean = false,
+    onLater: () -> Unit = {},
+    onDismiss: () -> Unit,
+    onPick: (Long) -> Unit,
+) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -2963,6 +3095,22 @@ private fun AccountSheet(accounts: List<AccountWithBalance>, selected: Long, onD
                                 Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
                             }
                         }
+                    }
+                }
+            }
+            if (later != null) {
+                Glass(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().pressable(onLater, pressedScale = 0.985f).padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(later, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text("Settle it later from any account", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        if (laterSelected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }

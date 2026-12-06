@@ -87,6 +87,7 @@ object Codec {
                     .put("opening", a.openingMinor).put("createdAt", a.createdAt).put("smsDigits", a.smsDigits.orNull())
                     .put("currency", a.currency.orNull()).put("openingNative", a.openingNative.orNull())
                     .put("outOfBudget", a.outOfBudget).put("outOfTotal", a.outOfTotal).put("position", a.position)
+                    .put("kind", a.kind)
             }))
             put("transactions", JSONArray(book.transactions.map { t ->
                 JSONObject().put("id", t.id).put("amount", t.amountMinor).put("type", t.type.name)
@@ -124,7 +125,7 @@ object Codec {
                     .put("day", d.epochDay).put("settled", d.settled).put("createdAt", d.createdAt)
                     .put("account", d.accountId.orNull()).put("repayment", d.repayment)
                     .put("splitOf", d.splitOf.orNull()).put("pending", d.pending)
-                    .put("settledOn", d.settledOn.orNull()).put("sharedId", d.sharedId.orNull())
+                    .put("settledOn", d.settledOn.orNull()).put("sharedId", d.sharedId.orNull()).put("unpaid", d.unpaid)
                     .put("receipts", JSONArray(d.photos.map { photoRef(it) }.filter { it != JSONObject.NULL }))
             }))
             if (photos.length() > 0) put("photos", photos)
@@ -186,6 +187,7 @@ object Codec {
                 it.getLong("id"), it.getString("name"), it.getString("icon"), it.getLong("color"), it.getLong("opening"), it.getLong("createdAt"), it.stringOrNull("smsDigits"),
                 currency = it.stringOrNull("currency"), openingNative = it.longOrNull("openingNative"),
                 outOfBudget = it.optBoolean("outOfBudget"), outOfTotal = it.optBoolean("outOfTotal"), position = it.optInt("position"),
+                kind = it.optString("kind").ifEmpty { "cash" },
             )
         }
         val transactions = json.getJSONArray("transactions").objects().map {
@@ -228,6 +230,7 @@ object Codec {
                 pending = it.optInt("pending", 0),
                 settledOn = it.longOrNull("settledOn"),
                 sharedId = it.stringOrNull("sharedId"),
+                unpaid = it.optBoolean("unpaid"),
             )
         }
         val deleted = json.optJSONArray("deleted")?.objects().orEmpty().map {

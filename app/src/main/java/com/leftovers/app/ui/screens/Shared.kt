@@ -902,6 +902,8 @@ sealed interface BillLine {
         val parts: List<TransactionItem>,
         val shares: List<com.leftovers.app.data.Debt>,
         val ofBill: Boolean = false,
+        /** Not paid yet (or not received yet): what's owed for it, while it's open. */
+        val later: com.leftovers.app.data.Debt? = null,
     ) : BillLine
     data class Share(val debt: com.leftovers.app.data.Debt, val main: TransactionItem) : BillLine
 }
@@ -910,9 +912,14 @@ sealed interface BillLine {
  * [items] as cards: entries on their own share a card, and each split bill gets one of its own, the entry
  * first, then its parts and the people who owe for it. With [oneBill] off, every entry is on its own line.
  */
-internal fun billCards(items: List<TransactionItem>, shares: Map<Long, List<com.leftovers.app.data.Debt>>, oneBill: Boolean): List<List<BillLine>> {
+internal fun billCards(
+    items: List<TransactionItem>,
+    shares: Map<Long, List<com.leftovers.app.data.Debt>>,
+    oneBill: Boolean,
+    unpaid: Map<Long, com.leftovers.app.data.Debt> = emptyMap(),
+): List<List<BillLine>> {
     // Separately, each entry has a line of its own, still marked as split, with the bill's whole amount (#36).
-    if (!oneBill) return listOf(items.map { BillLine.Entry(it, false, items.filter { p -> p.splitOf == it.id }, shares[it.id].orEmpty(), ofBill = it.splitOf != null) })
+    if (!oneBill) return listOf(items.map { BillLine.Entry(it, false, items.filter { p -> p.splitOf == it.id }, shares[it.id].orEmpty(), ofBill = it.splitOf != null, later = unpaid[it.id]) })
         .filter { it.isNotEmpty() }
     val ordered = splitOrder(items)
     val ids = ordered.map { it.id }.toSet()
@@ -924,10 +931,10 @@ internal fun billCards(items: List<TransactionItem>, shares: Map<Long, List<com.
         val parts = ordered.filter { it.splitOf == item.id }.sortedBy { it.id }
         val owed = shares[item.id].orEmpty()
         if (parts.isEmpty() && owed.isEmpty()) {
-            plain += BillLine.Entry(item, false, emptyList(), emptyList())
+            plain += BillLine.Entry(item, false, emptyList(), emptyList(), later = unpaid[item.id])
         } else {
             if (plain.isNotEmpty()) { cards += plain; plain = mutableListOf() }
-            cards += listOf<BillLine>(BillLine.Entry(item, false, parts, owed)) +
+            cards += listOf<BillLine>(BillLine.Entry(item, false, parts, owed, later = unpaid[item.id])) +
                 parts.map { BillLine.Entry(it, true, emptyList(), emptyList()) } +
                 owed.map { BillLine.Share(it, item) }
         }
@@ -939,6 +946,7 @@ internal fun billCards(items: List<TransactionItem>, shares: Map<Long, List<com.
 /** What a split bill's entry says under its title: how it was split, and the whole amount. */
 internal fun billSubtitle(whenText: String, line: BillLine.Entry): String = when {
     line.part -> "part of the split"
+    line.later != null -> "$whenText · " + if (line.later.amountMinor < 0) "to pay ${line.later.person}" else "${line.later.person} to pay"
     line.ofBill -> "$whenText · part of a split"
     // The whole amount is on the right, under this entry's share, so the line stays short enough to read.
     line.shares.isNotEmpty() -> "$whenText · split with ${line.shares.size}"

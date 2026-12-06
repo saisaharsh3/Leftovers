@@ -77,6 +77,7 @@ class AppContainer(private val context: Context) {
     val repository = TransactionRepository(
         database.transactionDao(), database.categoryDao(), database.recurringDao(), database.deletedDao(), syncRemoved,
         settings.settings.map { it.plan }.distinctUntilChanged(),
+        database.debtDao(),
     )
     val planning = PlanningRepository(database)
     val shopping = ShoppingRepository(database.shoppingDao(), repository)

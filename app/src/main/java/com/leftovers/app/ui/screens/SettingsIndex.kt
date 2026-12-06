@@ -85,7 +85,7 @@ object SettingsIndex {
             Entry("Show exact amounts", GENERAL, Lucide.Banknote, "decimals cents paise rounded round exact two 2"),
             Entry("Show a split bill as one entry", GENERAL, Lucide.Split, "split friends parts"),
             Entry("Categories", GENERAL, Lucide.Tag, "icons needs wants hide"),
-            Entry("Accounts", GENERAL, Lucide.Wallet, "cash bank card balance"),
+            Entry("Own & owe", GENERAL, Lucide.Wallet, "accounts cash bank card balance loan investments net worth assets liabilities"),
             Entry("Sounds", GENERAL, Lucide.Volume2, "sound audio click tap tick chime noise volume quiet normal loud mute silent ringer asmr"),
             Entry("Haptic feedback", GENERAL, Lucide.Vibrate, "haptics vibration vibrate feel tick buzz motor low medium high touch"),
             Entry("Back up", DATA, Lucide.Download, "backup save file google drive"),

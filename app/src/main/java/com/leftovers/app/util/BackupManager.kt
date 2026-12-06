@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.leftovers.app.data.Account
+import com.leftovers.app.data.AccountKind
 import com.leftovers.app.data.AppDatabase
 import com.leftovers.app.data.BackupDao
 import com.leftovers.app.data.BudgetPlan
@@ -114,6 +115,7 @@ class BackupManager(
                         .put("opening", a.openingMinor).put("createdAt", a.createdAt).put("smsDigits", a.smsDigits ?: JSONObject.NULL)
                         .put("currency", a.currency ?: JSONObject.NULL).put("openingNative", a.openingNative ?: JSONObject.NULL)
                         .put("outOfBudget", a.outOfBudget).put("outOfTotal", a.outOfTotal).put("position", a.position)
+                        .put("kind", a.kind)
                 }))
                 put("transactions", JSONArray(transactions.map { t ->
                     JSONObject().put("id", t.id).put("amount", t.amountMinor).put("type", t.type.name)
@@ -163,6 +165,7 @@ class BackupManager(
                         .put("pending", d.pending)
                         .put("settledOn", d.settledOn ?: JSONObject.NULL)
                         .put("sharedId", d.sharedId ?: JSONObject.NULL)
+                        .put("unpaid", d.unpaid)
                         .put("receipts", JSONArray(d.photos.map { photoRef(it) }.filter { it != JSONObject.NULL }))
                 }))
                 if (photos.length() > 0) put("photos", photos)
@@ -243,6 +246,7 @@ class BackupManager(
                     it.getLong("id"), it.getString("name"), it.getString("icon"), it.getLong("color"), it.getLong("opening"), it.getLong("createdAt"), it.stringOrNull("smsDigits"),
                     currency = it.stringOrNull("currency"), openingNative = it.longOrNull("openingNative"),
                     outOfBudget = it.optBoolean("outOfBudget"), outOfTotal = it.optBoolean("outOfTotal"), position = it.optInt("position"),
+                    kind = it.optString("kind").ifEmpty { AccountKind.CASH },
                 )
             }
             val transactions = json.getJSONArray("transactions").objects().map {
@@ -299,6 +303,7 @@ class BackupManager(
                     pending = it.optInt("pending", 0),
                     settledOn = it.longOrNull("settledOn"),
                     sharedId = it.stringOrNull("sharedId"),
+                    unpaid = it.optBoolean("unpaid"),
                 )
             }
 

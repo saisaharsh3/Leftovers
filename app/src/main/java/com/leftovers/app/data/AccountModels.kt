@@ -32,7 +32,37 @@ data class Account(
     @androidx.room.ColumnInfo(defaultValue = "0") val outOfTotal: Boolean = false,
     /** Where it comes in the list, as the user put it (#47); new accounts go last. */
     @androidx.room.ColumnInfo(defaultValue = "0") val position: Int = 0,
+    /** What it is, from [AccountKind]: money to spend, investments, things you own, or a card or loan you owe on. */
+    @androidx.room.ColumnInfo(defaultValue = "'cash'") val kind: String = "cash",
 )
+
+/**
+ * What an account holds. Cash and bank accounts are money to spend; investments (a demat account, PPF) and things
+ * (a bike, gold, at a value you set) are what else you own; a credit card or a loan is what you owe, its balance
+ * below zero by what's still to pay. Moving money between any of them is a transfer, never spending.
+ */
+object AccountKind {
+    const val CASH = "cash"
+    const val INVEST = "invest"
+    const val THING = "thing"
+    const val CARD = "card"
+    const val LOAN = "loan"
+    val all = listOf(CASH, INVEST, THING, CARD, LOAN)
+
+    /** A card or loan: what it shows is owed, not held. */
+    fun owes(kind: String) = kind == CARD || kind == LOAN
+
+    /** Investments, things and loans start out of Home's balance and the budget: they aren't money to spend. */
+    fun spendable(kind: String) = kind == CASH || kind == CARD
+
+    fun label(kind: String) = when (kind) {
+        INVEST -> "Investments"
+        THING -> "Things you own"
+        CARD -> "Credit card"
+        LOAN -> "Loan"
+        else -> "Cash or bank"
+    }
+}
 
 data class AccountWithBalance(
     val id: Long,
@@ -50,8 +80,9 @@ data class AccountWithBalance(
     /** With [currency]: the balance in that currency, which is what the account shows. */
     val nativeMinor: Long? = null,
     val position: Int = 0,
+    val kind: String = "cash",
 ) {
-    fun toAccount() = Account(id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position)
+    fun toAccount() = Account(id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position, kind)
 
     /** The balance as this account shows it: in its own currency when it has one, else in the app's. */
     fun shownBalance(appMoney: com.leftovers.app.util.Money, whole: Boolean = false): String {

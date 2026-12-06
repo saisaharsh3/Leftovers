@@ -433,7 +433,7 @@ fun LeftoversNavHost(
                             onOpenGoals = { nav.navigate(Routes.GOALS) },
                             onOpenGoal = { nav.navigate(Routes.goal(it)) },
                             onOpenCategories = { nav.navigate(Routes.CATEGORIES) },
-                            onOpenDebts = { nav.navigate(Routes.DEBTS) },
+                            onOpenOwnOwe = { nav.navigate(Routes.ACCOUNTS) },
                             onOpenShopping = { nav.navigate(Routes.SHOPPING) },
                         )
                     }
@@ -517,6 +517,7 @@ fun LeftoversNavHost(
                             onBack = back,
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
                             onTransfer = { nav.navigate(Routes.add(transfer = it ?: 0L)) },
+                            onOpenDebts = { nav.navigate(Routes.DEBTS) },
                         )
                     }
                     screen(Routes.RECAP, listOf(navArgument("month") { type = NavType.StringType })) { RecapScreen(onClose = back) }

@@ -228,7 +228,7 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    listOfNotNull("Split".takeIf { d.splitOf != null }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                    listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textSecondary,
                                     modifier = Modifier.weight(1f),
@@ -304,7 +304,7 @@ private fun SettledDetails(d: Debt, accounts: List<com.leftovers.app.data.Accoun
         "On" to LocalDate.ofEpochDay(d.epochDay).friendlyLabel(),
         "Settled" to (d.settledOn?.let { LocalDate.ofEpochDay(it).friendlyLabel() } ?: "Paid back"),
         (if (lent) "Paid from" else "Received into") to (accounts.firstOrNull { it.id == d.accountId }?.name ?: "No account"),
-        ("From" to "A split bill").takeIf { d.splitOf != null },
+        ("From" to "A split bill").takeIf { d.splitOf != null && !d.unpaid },
         "Added" to java.time.Instant.ofEpochMilli(d.createdAt).atZone(java.time.ZoneId.systemDefault()).let {
             it.toLocalDate().friendlyLabel() + " · " + it.toLocalTime().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
         },
@@ -531,8 +531,10 @@ fun SettleSheet(
     val owed = abs(balance.netMinor)
     val theyPay = balance.netMinor > 0
     var amountText by rememberSaveable { mutableStateOf(AmountInput.fromMinor(owed)) }
-    val noAccountYet = balance.entries.all { it.accountId == null }
-    var accountId by rememberSaveable { mutableStateOf(balance.entries.firstNotNullOfOrNull { it.accountId }) }
+    // A bill not paid yet (or income still to come) is paid from, or into, an account now: there's no "No account".
+    val unpaid = balance.entries.any { it.unpaid }
+    val noAccountYet = balance.entries.all { it.accountId == null } && !unpaid
+    var accountId by rememberSaveable { mutableStateOf(balance.entries.firstNotNullOfOrNull { it.accountId } ?: accounts.firstOrNull()?.id?.takeIf { unpaid }) }
     val amount = AmountInput.toMinor(amountText) ?: 0L
     val all = amount >= owed
     GlassSheet(onDismiss) {
@@ -540,14 +542,21 @@ fun SettleSheet(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(if (theyPay) "${balance.person} paid you back" else "You paid ${balance.person} back", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(
+                when {
+                    unpaid && theyPay -> "${balance.person} paid you"
+                    unpaid -> "You paid ${balance.person}"
+                    theyPay -> "${balance.person} paid you back"
+                    else -> "You paid ${balance.person} back"
+                },
+                style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             Text(
                 if (theyPay) "They owe you ${money.format(owed)}. Change the amount if they paid part of it." else "You owe ${money.format(owed)}. Change the amount if you paid part of it.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textSecondary,
             )
             MoneyDial(amountText, { amountText = it }, label = "Amount")
-            if (accounts.size > 1 || noAccountYet) {
+            if (accounts.size > 1 || noAccountYet || (unpaid && accounts.isNotEmpty())) {
                 com.leftovers.app.ui.components.FormLabel(if (theyPay) "Received into" else "Paid from")
                 com.leftovers.app.ui.components.AccountCards(
                     accountChoices(accounts) + listOfNotNull(com.leftovers.app.ui.components.AccountChoice(null, "No account", null, LocalAppColors.current.textTertiary, null).takeIf { noAccountYet }),

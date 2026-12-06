@@ -19,6 +19,8 @@ class TransactionRepository(
      * figure that follows the budget (Safe to spend, the bars, alerts, widgets) leaves them out.
      */
     private val plan: Flow<BudgetPlan> = kotlinx.coroutines.flow.flowOf(BudgetPlan()),
+    /** For entries not paid yet: what's owed for one goes with it. */
+    private val debtDao: DebtDao? = null,
 ) {
     val categories: Flow<List<Category>> = categoryDao.observeAll()
     val allTransactions: Flow<List<TransactionItem>> =
@@ -51,6 +53,7 @@ class TransactionRepository(
     suspend fun removeTransaction(transaction: Transaction) {
         removed?.add(transaction)
         transactionDao.delete(transaction)
+        debtDao?.deleteUnpaidFor(transaction.id)
     }
 
     /** Deletes an entry, keeping a copy in Deleted entries (with its receipt photo) so it can be restored. */
@@ -58,6 +61,7 @@ class TransactionRepository(
         deletedDao.upsert(DeletedTransaction.from(transaction))
         removed?.add(transaction)
         transactionDao.delete(transaction)
+        debtDao?.deleteUnpaidFor(transaction.id)
     }
 
     val deleted: Flow<List<DeletedItem>> = deletedDao.observeAll()

@@ -1,5 +1,6 @@
 package com.leftovers.app.ui.screens
 
+import com.leftovers.app.data.billsToPay
 import com.leftovers.app.ui.components.privateAmount
 import com.leftovers.app.ui.components.LocalUndo
 import androidx.compose.foundation.layout.asPaddingValues
@@ -131,6 +132,8 @@ data class HomeUiState(
     val oneBill: Boolean = true,
     /** What people owe for bills split with them, by the entry (your share) each came from. */
     val shares: Map<Long, List<com.leftovers.app.data.Debt>> = emptyMap(),
+    /** Entries not paid yet, by the entry: who's still to be paid, or still to pay. */
+    val unpaid: Map<Long, com.leftovers.app.data.Debt> = emptyMap(),
     val smsSuggestions: List<SmsSuggestion> = emptyList(),
     /** Last month, when its recap hasn't been seen yet. */
     val recapMonth: YearMonth? = null,
@@ -199,7 +202,7 @@ class HomeViewModel(
                 budget, budgetItems, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
                 billsToday = if (s.plan.envelope) 0L else budgetItems.billsOn(todayDate, recurring),
                 // Never more than the accounts hold, or an envelope's own account (#87).
-                available = accountList.availableFor(s.plan),
+                available = accountList.availableFor(s.plan, debts.billsToPay()),
             ),
             // Today's bills were set aside already, so they aren't counted against today (#74).
             spentToday = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.epochDay == todayDate.toEpochDay() }.sumOf { it.amountMinor } -
@@ -219,7 +222,8 @@ class HomeViewModel(
             else shownAll.filter { it.splitOf == null || shownAll.none { m -> m.id == it.splitOf } }.take(6)
                 .let { mains -> splitOrder(mains + shownAll.filter { p -> p.splitOf != null && mains.any { it.id == p.splitOf } }) },
             oneBill = s.splitsAsOneBill,
-            shares = debts.filter { it.splitOf != null && !it.repayment }.groupBy { it.splitOf!! },
+            shares = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! },
+            unpaid = debts.filter { it.unpaid && !it.settled && it.splitOf != null }.associateBy { it.splitOf!! },
             smsSuggestions = suggestions,
             recapMonth = month.minusMonths(1).takeIf { prev ->
                 todayDate.dayOfMonth <= 10 && s.recapSeen != prev.toString() && all.any { YearMonth.from(it.date) == prev }
@@ -609,7 +613,7 @@ fun HomeScreen(
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val tight = maxWidth < (300 * density.fontScale).dp
-                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { close(onOpenAccounts) }, m) }
+                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Own & owe", { close(onOpenAccounts) }, m) }
                 val transfer: @Composable () -> Unit = {
                     if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { onTransfer(selected?.id) } }, size = 56.dp)
                 }
@@ -751,7 +755,7 @@ fun HomeScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        listOfNotNull("Split bill".takeIf { d.splitOf != null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                     )
@@ -1095,7 +1099,7 @@ fun HomeScreen(
                 } else {
                     // Each split bill on a card of its own, as in Activity (#36).
                     Column(Modifier.appear(5), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        billCards(state.recent, state.shares, state.oneBill).forEach { card ->
+                        billCards(state.recent, state.shares, state.oneBill, state.unpaid).forEach { card ->
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
                                     // A split bill is one row here; where its money went is on its card and in Activity.
@@ -1375,7 +1379,7 @@ private fun OwedSummary(
                 com.leftovers.app.ui.components.ListRow(
                     b.person,
                     subtitle = latest?.let { d ->
-                        listOfNotNull("Split".takeIf { d.splitOf != null }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
+                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
                             if (b.entries.size > 1) " · +${b.entries.size - 1} more" else ""
                     },
                     leading = { IconTile(Lucide.HandCoins, if (theyOwe) c.positive else c.warning, size = 38.dp) },

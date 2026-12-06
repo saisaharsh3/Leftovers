@@ -58,7 +58,7 @@ class PlanningRepository(private val database: AppDatabase) {
             debtDao.delete(share)
             return { debtDao.upsert(share) }
         }
-        val others = debtDao.getAll().filter { it.splitOf == billId && !it.repayment && it.id != share.id }
+        val others = debtDao.getAll().filter { it.splitOf == billId && !it.repayment && !it.unpaid && it.id != share.id }
         val plan = SplitRemoval.plan(bill.amountMinor, share.amountMinor, others, spread)
         debtDao.delete(share)
         plan.shares.forEach { debtDao.upsert(it) }
@@ -98,7 +98,8 @@ class PlanningRepository(private val database: AppDatabase) {
                 Debt(
                     person = open.first().person.trim(),
                     amountMinor = if (net > 0) -paid else paid,
-                    note = "Paid back",
+                    // A bill paid, or income that came in, rather than money handed back.
+                    note = if (open.filter { !it.repayment }.all { it.unpaid }) (if (net > 0) "Received" else "Paid") else "Paid back",
                     epochDay = epochDay,
                     accountId = if (chosen) accountId else open.firstNotNullOfOrNull { it.accountId },
                     repayment = true,

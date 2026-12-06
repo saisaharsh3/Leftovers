@@ -75,7 +75,7 @@ object DebtReminder {
         val container = (context.applicationContext as com.leftovers.app.LeftoversApp).container
         val settings = container.settings
         val bill = container.repository.getTransaction(billId) ?: return null
-        val shares = container.planning.debts.first().filter { it.splitOf == billId && !it.repayment }
+        val shares = container.planning.debts.first().filter { it.splitOf == billId && !it.repayment && !it.unpaid }
         val split = Split(bill.amountMinor + shares.sumOf { kotlin.math.abs(it.amountMinor) }, shares.size + 1)
         val pay = if (settings.payShare()) settings.payDetails() else SharedOwed.Pay()
         val note = shares.firstOrNull { it.note.isNotBlank() }?.note ?: com.leftovers.app.data.noteText(bill.note)
@@ -93,7 +93,7 @@ object DebtReminder {
         return ids.mapNotNull { id ->
             // Your own share is the expense itself; everyone else's is a money-owed entry split from it.
             val mine = container.repository.getTransaction(id)?.amountMinor ?: return@mapNotNull null
-            val others = all.filter { it.splitOf == id && !it.repayment }
+            val others = all.filter { it.splitOf == id && !it.repayment && !it.unpaid }
             id to Split(mine + others.sumOf { kotlin.math.abs(it.amountMinor) }, others.size + 1)
         }.toMap()
     }

@@ -748,7 +748,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             val tx = repo.getTransaction(id) ?: throw IllegalArgumentException("No entry with id $id")
             val item = all.find { it.id == id }!!
             val parts = all.filter { it.splitOf == id }
-            val shares = container.planning.debts.first().filter { it.splitOf == id && !it.repayment }
+            val shares = container.planning.debts.first().filter { it.splitOf == id && !it.repayment && !it.unpaid }
             val whole = if (parts.isEmpty() && shares.isEmpty()) "" else
                 " (the whole split bill: ${money.format(tx.amountMinor + parts.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })}" +
                     (if (shares.isNotEmpty()) ", with ${shares.joinToString(" and ") { it.person }}'s share" + (if (shares.size > 1) "s" else "") else "") + ")"
@@ -952,7 +952,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             // A split bill: its parts and people's shares, as the app shows it.
             t.splitOf?.let { main -> it.put("part_of_bill", main) }
             val parts = all.filter { p -> p.splitOf == t.id }
-            val shares = debts.filter { d -> d.splitOf == t.id && !d.repayment }
+            val shares = debts.filter { d -> d.splitOf == t.id && !d.repayment && !d.unpaid }
             if (parts.isNotEmpty() || shares.isNotEmpty()) {
                 it.put("bill_total", major(t.amountMinor + parts.sumOf { p -> p.amountMinor } + shares.sumOf { d -> d.amountMinor }))
                 if (shares.isNotEmpty()) it.put("split_with", JSONObject().also { o -> shares.forEach { d -> o.put(scrub(d.person), major(d.amountMinor)) } })

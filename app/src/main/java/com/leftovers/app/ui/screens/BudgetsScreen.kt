@@ -1,5 +1,6 @@
 package com.leftovers.app.ui.screens
 
+import com.leftovers.app.data.billsToPay
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import android.Manifest
@@ -117,9 +118,9 @@ class BudgetsViewModel(
         settings.settings,
         repository.categories,
         repository.allTransactions,
-        combine(planning.recurring, accounts.accounts, ::Pair),
+        combine(planning.recurring, accounts.accounts, planning.debts, ::Triple),
         combine(planning.goals, planning.allDeposits, ::Pair),
-    ) { s, categories, all, (recurring, accountList), (goals, deposits) ->
+    ) { s, categories, all, (recurring, accountList, debts), (goals, deposits) ->
         val cycle = s.plan.cycleOf(LocalDate.now())
         val items = all.filter { it.date in cycle }
         val breakdown = s.plan.breakdownFor(cycle.month, all)
@@ -140,7 +141,7 @@ class BudgetsViewModel(
             // The same as Home: never more than the money there is (#87).
             today = dailyBudget(
                 budget, items, pending, periodEnd = cycle.end, billsToday = if (s.plan.envelope) 0L else items.billsOn(LocalDate.now(), recurring),
-                available = accountList.availableFor(s.plan),
+                available = accountList.availableFor(s.plan, debts.billsToPay()),
             ),
             pendingSubscriptions = pending,
             goalsMonthly = goals.filter { !it.reached }.sumOf { it.monthlyNeeded() },

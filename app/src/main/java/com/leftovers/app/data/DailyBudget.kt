@@ -90,8 +90,9 @@ fun List<TransactionItem>.billsOn(day: LocalDate, recurring: List<RecurringItem>
  * not it counts in Safe to spend, as the envelope's money is there (#87); otherwise [spendableMoney]. Null when the
  * balance isn't kept (no starting balance), so nothing caps it.
  */
-fun List<AccountWithBalance>.availableFor(plan: BudgetPlan): Long? {
-    val id = plan.rangeAccount?.takeIf { plan.envelope } ?: return spendableMoney()
+fun List<AccountWithBalance>.availableFor(plan: BudgetPlan, billsToPay: Long = 0): Long? {
+    // Bills not paid yet are spent but still in the accounts; an envelope's account never had them in it.
+    val id = plan.rangeAccount?.takeIf { plan.envelope } ?: return spendableMoney()?.minus(billsToPay)
     val account = firstOrNull { it.id == id } ?: return null
     return account.balanceMinor.takeIf { account.openingMinor != 0L || account.openingNative != null }
 }
