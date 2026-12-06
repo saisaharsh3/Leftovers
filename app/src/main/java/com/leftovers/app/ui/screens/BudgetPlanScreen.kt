@@ -330,8 +330,8 @@ fun BudgetPlanScreen(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 when (viewModel.carry) {
-                                    CarryMode.ASK -> "When a month ends, Home asks whether to add what's left to the next month."
-                                    CarryMode.ALWAYS -> "What's left is always added to the next month."
+                                    CarryMode.ASK -> "When a month ends, Home asks whether to add what's left to the next month, up to its own plan."
+                                    CarryMode.ALWAYS -> "What's left is always added to the next month, up to its own plan."
                                     CarryMode.NEVER -> "Every month starts fresh with its planned amount."
                                 } + " Overspending is never taken away.",
                                 style = MaterialTheme.typography.bodySmall,

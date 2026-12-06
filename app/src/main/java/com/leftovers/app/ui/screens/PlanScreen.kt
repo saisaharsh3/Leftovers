@@ -77,6 +77,8 @@ data class PlanUiState(
     val budget: Long = 0,
     val spent: Long = 0,
     val dailyLimit: Long = 0,
+    /** The money there is to spend ([availableFor]), or null when the balances aren't kept. */
+    val available: Long? = null,
     /** How much of the budget's days have gone, today included: where spending would be at an even pace. */
     val pace: Float? = null,
     val recurring: List<RecurringItem> = emptyList(),
@@ -102,8 +104,10 @@ class PlanViewModel(
         val cycle = s.plan.cycleOf(java.time.LocalDate.now())
         val items = all.filter { it.date in cycle }
         val budget = s.plan.budgetFor(cycle.month, all)
+        val available = accountList.availableFor(s.plan, debts.billsToPay())
         PlanUiState(
             loaded = true,
+            available = available,
             plan = s.plan,
             budget = budget,
             spent = items.filter { !it.outOfBudget }.totalOf(TxType.EXPENSE),
@@ -111,7 +115,7 @@ class PlanViewModel(
                 budget, items, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
                 billsToday = if (s.plan.envelope) 0L else items.billsOn(java.time.LocalDate.now(), recurring),
                 // The same as Home: never more than the money there is (#87).
-                available = accountList.availableFor(s.plan, debts.billsToPay()),
+                available = available,
             )?.dailyLimit ?: 0,
             pace = run {
                 val days = (cycle.end.toEpochDay() - cycle.start.toEpochDay() + 1).toFloat()
@@ -294,7 +298,8 @@ private fun planSummary(plan: BudgetPlan): String {
 private fun BudgetHero(state: PlanUiState, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
-    val left = state.budget - state.spent
+    val left = com.leftovers.app.data.leftToShow(state.budget, state.spent, state.available)
+    val byBalance = left < state.budget - state.spent
     val used = if (state.budget > 0) state.spent.toFloat() / state.budget else 1f
     Glass(modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(32.dp), onClick = onOpen) {
         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -302,7 +307,7 @@ private fun BudgetHero(state: PlanUiState, onOpen: () -> Unit, modifier: Modifie
                 Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (left < 0) "Over budget" else if (state.plan.mode == BudgetMode.MONTHLY || state.plan.mode == BudgetMode.YEARLY) "Left this month" else "Left to spend", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                     RollingText(money.format(abs(left)), MaterialTheme.typography.headlineLarge, if (left >= 0) c.textPrimary else c.negative)
-                    Text("of ${money.format(state.budget)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(if (byBalance) "Up to your balance" else "of ${money.format(state.budget)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     if (state.plan.mode != BudgetMode.MONTHLY) Text(planSummary(state.plan), style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1, textAlign = TextAlign.Center)
                 }
             }

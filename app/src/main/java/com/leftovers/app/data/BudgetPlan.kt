@@ -18,7 +18,10 @@ data class BudgetCycle(val month: YearMonth, val start: LocalDate, val end: Loca
  */
 enum class BudgetMode { MONTHLY, YEARLY, PERIOD, RANGE }
 
-/** What happens to money left unspent when a month ends. Overspending is never carried. */
+/**
+ * What happens to money left unspent when a month ends. Overspending is never carried, and a month takes in at most its
+ * own plan ([BudgetPlan.carryInto]), so it's never more than double what was planned for it.
+ */
 enum class CarryMode(val label: String) { ASK("Ask me"), ALWAYS("Always"), NEVER("Never") }
 
 enum class YearSplit(val title: String, val description: String) {
@@ -166,7 +169,7 @@ data class BudgetPlan(
             var m: YearMonth = start
             while (m < month) {
                 val left = (baseFor(m, items) + income(m) + carried - spent(m)).coerceAtLeast(0)
-                carried = if (carries(m)) left else 0
+                carried = if (carries(m)) carryInto(m.plusMonths(1), left, items) else 0
                 m = m.plusMonths(1)
             }
         }
@@ -179,7 +182,11 @@ data class BudgetPlan(
         return (budgetFor(month, items) - spent).coerceAtLeast(0)
     }
 
-    /** Last month's leftover, when the user still needs to decide whether to carry it into [now]. */
+    /** What carrying [left] into [month] adds to it: all of it, up to that month's own plan. */
+    fun carryInto(month: YearMonth, left: Long, items: List<TransactionItem>): Long =
+        left.coerceIn(0, baseFor(month, items).coerceAtLeast(0))
+
+    /** Last month's leftover, when the user still needs to decide whether to carry it into [now] ([carryInto] says how much would go). */
     fun pendingCarry(now: YearMonth, items: List<TransactionItem>): Long? {
         val prev = now.minusMonths(1)
         val start = carryFrom ?: return null

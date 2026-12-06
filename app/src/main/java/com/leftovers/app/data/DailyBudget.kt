@@ -68,6 +68,16 @@ fun dailyBudget(
 }
 
 /**
+ * What's left of the budget, as Plan and Budget show it: never more than the money there is ([available], as for
+ * Safe to spend, #87), so a big carry-over or extra income can't promise money that isn't in the accounts. Over budget
+ * is shown as it is. Null [available]: the balances aren't kept, so nothing caps it.
+ */
+fun leftToShow(budget: Long, spent: Long, available: Long?): Long {
+    val left = budget - spent
+    return if (left > 0 && available != null) minOf(left, available.coerceAtLeast(0)) else left
+}
+
+/**
  * Today's spending that a subscription logged (or a scheduled one-off): it was set aside from the month until today,
  * so [dailyBudget] keeps it out of today's allowance (#74).
  */

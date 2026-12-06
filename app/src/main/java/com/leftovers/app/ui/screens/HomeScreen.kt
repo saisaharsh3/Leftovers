@@ -147,6 +147,8 @@ data class HomeUiState(
     val tip: com.leftovers.app.data.Tips.Tip? = null,
     /** Last month's leftover, while the user hasn't decided whether to carry it over. */
     val carryPrompt: Long? = null,
+    /** How much of [carryPrompt] carrying adds: all of it, up to a month's plan. */
+    val carryAdds: Long = 0,
     /** The budget month [carryPrompt] would carry into: with a payday start it isn't always the calendar month. */
     val carryInto: YearMonth? = null,
     /** Sum of every account's balance; null until accounts load. */
@@ -191,6 +193,7 @@ class HomeViewModel(
         val cycle = s.plan.cycleOf(todayDate)
         val budgetItems = all.filter { it.date in cycle }
         val budget = s.plan.budgetFor(cycle.month, all)
+        val carryLeft = s.plan.pendingCarry(cycle.month, all)
         // Like switching wallets: the balance, spent, income and recent entries follow the chosen account.
         // The budget and safe-to-spend stay for all money together.
         val selected = accountList.firstOrNull { it.id == s.homeAccountId }
@@ -230,7 +233,8 @@ class HomeViewModel(
             recapMonth = month.minusMonths(1).takeIf { prev ->
                 todayDate.dayOfMonth <= 10 && s.recapSeen != prev.toString() && all.any { YearMonth.from(it.date) == prev }
             },
-            carryPrompt = s.plan.pendingCarry(cycle.month, all),
+            carryPrompt = carryLeft,
+            carryAdds = carryLeft?.let { s.plan.carryInto(cycle.month, it, all) } ?: 0,
             carryInto = cycle.month,
             whatsNewSeen = s.whatsNewSeen,
             updateFound = s.updateAvailable,
@@ -954,7 +958,11 @@ fun HomeScreen(
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text("$prev ended with ${money.format(left)} left", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                                    Text("Add it to $next's budget?", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                                    Text(
+                                        if (state.carryAdds < left) "Add ${money.format(state.carryAdds)} of it to $next's budget? A month takes in at most its own plan."
+                                        else "Add it to $next's budget?",
+                                        style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                                    )
                                 }
                             }
                             Spacer(Modifier.height(14.dp))

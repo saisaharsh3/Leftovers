@@ -106,7 +106,66 @@ class BudgetPlanTest {
         val items = listOf(tx(TxType.EXPENSE, 6_000, aug), tx(TxType.EXPENSE, 9_000, sep))
         val raised = plan.copy(monthlyMinor = 1_000_000, pastBase = plan.keptBases(oct))
         assertEquals(MonthBudget(1_000_000, 0, 5_000), raised.breakdownFor(oct, items))
-        // Without kept amounts, it would have been worked out at a million a month.
-        assertEquals(MonthBudget(1_000_000, 0, 1_985_000), plan.copy(monthlyMinor = 1_000_000).breakdownFor(oct, items))
+        // Without kept amounts, it would have been worked out at a million a month (and stopped at a month's plan).
+        assertEquals(MonthBudget(1_000_000, 0, 1_000_000), plan.copy(monthlyMinor = 1_000_000).breakdownFor(oct, items))
+    }
+
+    // A month takes in at most its own plan: months of spending nothing never make a budget more than double.
+    @Test fun aMonthTakesInAtMostItsOwnPlan() {
+        val items = listOf(tx(TxType.EXPENSE, 0, aug))
+        assertEquals(MonthBudget(10_000, 0, 10_000), plan.breakdownFor(sep, items)) // all of August's 10,000
+        // September had 20,000 and spent nothing: only 10,000 of it goes on.
+        assertEquals(MonthBudget(10_000, 0, 10_000), plan.breakdownFor(oct, items))
+        assertEquals(MonthBudget(10_000, 0, 10_000), plan.breakdownFor(YearMonth.of(2027, 8), items)) // a year on, the same
+    }
+
+    @Test fun justUnderTheCeilingCarriesInFull() {
+        assertEquals(9_999, plan.breakdownFor(sep, listOf(tx(TxType.EXPENSE, 1, aug))).carried)
+        assertEquals(10_000, plan.breakdownFor(sep, listOf(tx(TxType.EXPENSE, 0, aug))).carried)
+    }
+
+    // A budget typed as 10 crore by mistake and kept for a finished month: what it leaves can't flood the months after.
+    @Test fun aMistypedMonthCantFloodTheMonthsAfter() {
+        val typo = plan.copy(monthlyMinor = 7_000_000, pastBase = mapOf(aug to 10_000_000_000, sep to 10_000_000_000))
+        val items = listOf(tx(TxType.EXPENSE, 4_500_000, aug), tx(TxType.EXPENSE, 3_000_000, sep))
+        // September may take in up to its own 10 crore; October only up to its 70,000.
+        assertEquals(MonthBudget(7_000_000, 0, 7_000_000), typo.breakdownFor(oct, items))
+        assertEquals(14_000_000, typo.budgetFor(oct, items))
+    }
+
+    // The ceiling is the plan of the month the money goes into, which a custom split can make smaller or bigger.
+    @Test fun theCeilingIsTheReceivingMonthsPlan() {
+        val custom = BudgetPlan(
+            mode = BudgetMode.YEARLY, yearlyMinor = 1, split = YearSplit.CUSTOM, custom = mapOf(8 to 30_000, 9 to 5_000, 10 to 20_000),
+            carry = CarryMode.ALWAYS, carryFrom = aug,
+        )
+        val items = listOf(tx(TxType.EXPENSE, 0, aug))
+        assertEquals(5_000, custom.breakdownFor(sep, items).carried) // 30,000 left, September's plan is 5,000
+        assertEquals(10_000, custom.breakdownFor(oct, items).carried) // 5,000 + 5,000 left, under October's 20,000
+    }
+
+    @Test fun extraIncomeCarriesUpToTheCeilingToo() {
+        val items = listOf(tx(TxType.INCOME, 25_000, aug, addsToBudget = true))
+        assertEquals(10_000, plan.copy(extraIncome = true).breakdownFor(sep, items).carried)
+    }
+
+    // Asked whether to carry: the card says what was really left, and how much of it would go.
+    @Test fun askingSaysTheWholeLeftoverAndHowMuchWouldGo() {
+        val ask = plan.copy(carry = CarryMode.ASK, pastBase = mapOf(aug to 50_000))
+        val items = listOf(tx(TxType.EXPENSE, 20_000, aug))
+        assertEquals(30_000L, ask.pendingCarry(sep, items))
+        assertEquals(10_000, ask.carryInto(sep, 30_000, items))
+        assertEquals(4_000, ask.carryInto(sep, 4_000, items))
+        assertEquals(10_000, ask.copy(carryChoices = mapOf(aug to true)).breakdownFor(sep, items).carried)
+    }
+
+    // Left as Plan and Budget show it: never more than the money in the accounts.
+    @Test fun leftShownIsNeverMoreThanTheMoneyThereIs() {
+        assertEquals(94_525, leftToShow(140_000, 45_475, available = 202_659)) // plenty there: as it is
+        assertEquals(50_000, leftToShow(140_000, 45_475, available = 50_000)) // less there than the budget says
+        assertEquals(94_525, leftToShow(140_000, 45_475, available = null)) // balances not kept: nothing to cap by
+        assertEquals(0, leftToShow(140_000, 45_475, available = -3_000)) // accounts overdrawn
+        assertEquals(-5_000, leftToShow(10_000, 15_000, available = 1_000)) // over budget says by how much
+        assertEquals(0, leftToShow(10_000, 10_000, available = 500))
     }
 }

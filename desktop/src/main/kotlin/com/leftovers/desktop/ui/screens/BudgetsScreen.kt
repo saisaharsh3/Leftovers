@@ -385,8 +385,8 @@ private fun BudgetPlanPanel(visible: Boolean, view: View, onClose: () -> Unit) {
                 Segmented(CarryMode.entries.map { it to it.label }, carry, { carry = it })
                 Text(
                     when (carry) {
-                        CarryMode.ASK -> "When a month ends, Home asks whether to add what's left to the next month."
-                        CarryMode.ALWAYS -> "What's left is always added to the next month."
+                        CarryMode.ASK -> "When a month ends, Home asks whether to add what's left to the next month, up to its own plan."
+                        CarryMode.ALWAYS -> "What's left is always added to the next month, up to its own plan."
                         CarryMode.NEVER -> "Every month starts fresh with its planned amount."
                     },
                     style = T.type.small, color = c.text2,

@@ -94,6 +94,8 @@ data class BudgetsUiState(
     val overallBudget: Long = 0,
     val breakdown: MonthBudget = MonthBudget(0, 0, 0),
     val totalSpent: Long = 0,
+    /** The money there is to spend ([availableFor]), or null when the balances aren't kept. */
+    val available: Long? = null,
     val daysLeft: Int = 1,
     val today: DailyBudget? = null,
     val pendingSubscriptions: Long = 0,
@@ -126,6 +128,7 @@ class BudgetsViewModel(
         val breakdown = s.plan.breakdownFor(cycle.month, all)
         val budget = breakdown.total
         val pending = if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle)
+        val available = accountList.availableFor(s.plan, debts.billsToPay())
         val spentByCategory = items.filter { it.type == TxType.EXPENSE }
             .groupBy { it.categoryId }
             .mapValues { (_, list) -> list.sumOf { it.amountMinor } }
@@ -138,10 +141,11 @@ class BudgetsViewModel(
             // What uses the budget: not accounts left out of it (#33), nor spending outside an envelope (#42).
             totalSpent = items.filter { !it.outOfBudget }.totalOf(TxType.EXPENSE),
             daysLeft = cycle.daysLeft(),
+            available = available,
             // The same as Home: never more than the money there is (#87).
             today = dailyBudget(
                 budget, items, pending, periodEnd = cycle.end, billsToday = if (s.plan.envelope) 0L else items.billsOn(LocalDate.now(), recurring),
-                available = accountList.availableFor(s.plan, debts.billsToPay()),
+                available = available,
             ),
             pendingSubscriptions = pending,
             goalsMonthly = goals.filter { !it.reached }.sumOf { it.monthlyNeeded() },
@@ -222,7 +226,8 @@ fun BudgetsScreen(
                 }
             } else {
                 item {
-                    val left = state.overallBudget - state.totalSpent
+                    val left = com.leftovers.app.data.leftToShow(state.overallBudget, state.totalSpent, state.available)
+                    val byBalance = left < state.overallBudget - state.totalSpent
                     val used = if (state.overallBudget > 0) state.totalSpent.toFloat() / state.overallBudget else 1f
                     // Tapping the gauge opens the budget editor.
                     Glass(Modifier.sharedContainer("budget").fillMaxWidth().appear(0), strong = true, shape = RoundedCornerShape(32.dp), onClick = onEditPlan) {
@@ -239,6 +244,7 @@ fun BudgetsScreen(
                                     Text(if (left >= 0) "Left" else "Over by", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                                     RollingText(money.format(abs(left)), MaterialTheme.typography.displaySmall, if (left >= 0) c.textPrimary else c.negative)
                                     Text("Spent ${money.format(state.totalSpent)} of ${money.format(state.overallBudget)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, textAlign = TextAlign.Center)
+                                    if (byBalance) Text("Up to your balance", style = MaterialTheme.typography.labelSmall, color = c.accent, textAlign = TextAlign.Center)
                                 }
                             }
                             val b = state.breakdown
