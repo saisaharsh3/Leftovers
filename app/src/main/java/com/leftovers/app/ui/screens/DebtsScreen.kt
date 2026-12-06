@@ -228,7 +228,7 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                    listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textSecondary,
                                     modifier = Modifier.weight(1f),

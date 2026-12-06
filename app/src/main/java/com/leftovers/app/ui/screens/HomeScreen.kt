@@ -755,7 +755,7 @@ fun HomeScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                     )
@@ -1379,7 +1379,7 @@ private fun OwedSummary(
                 com.leftovers.app.ui.components.ListRow(
                     b.person,
                     subtitle = latest?.let { d ->
-                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
+                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
                             if (b.entries.size > 1) " · +${b.entries.size - 1} more" else ""
                     },
                     leading = { IconTile(Lucide.HandCoins, if (theyOwe) c.positive else c.warning, size = 38.dp) },

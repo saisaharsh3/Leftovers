@@ -207,4 +207,57 @@ class OwnOweTest {
         assertEquals(listOf("Nick"), db.debtDao().getAll().map { it.person })
         assertEquals(0L, db.debtDao().getAll().billsToPay())
     }
+
+    /** "How this balance adds up" must end at the balance the app shows, whatever was settled where. */
+    private suspend fun addsUp(id: Long) {
+        val account = db.accountDao().getAll().first { it.id == id }
+        val b = com.leftovers.app.ui.screens.balanceBreakdown(account, db.transactionDao().getAll(), db.transferDao().getAll(), db.debtDao().getAll())
+        assertEquals(balance(id), b.balance)
+    }
+
+    @Test fun theBreakdownAddsUpAfterBillsPaidLaterAndMoneyPaidBack() = runBlocking {
+        // A bill paid later from cash, in two parts.
+        notPaidYet(TxType.EXPENSE, 300_000, "Bike dealership")
+        planning.settleUp("Bike dealership", 100_000, accountId = 2, chosen = true, epochDay = day)
+        addsUp(2)
+        val part = db.debtDao().getAll().single { it.repayment }
+        assertTrue(part.unpaid) // settling a bill, not lending to the shop
+        planning.settleUp("Bike dealership", 200_000, accountId = 2, chosen = true, epochDay = day)
+        addsUp(2)
+        assertEquals(200_000L, balance(2))
+        // Fees that came in later, into the bank.
+        notPaidYet(TxType.INCOME, 50_000_000, "Client")
+        planning.settleUp("Client", 50_000_000, accountId = 1, chosen = true, epochDay = day)
+        addsUp(1)
+        // Lent from the bank, paid back into cash.
+        db.debtDao().upsert(Debt(person = "Nick", amountMinor = 40_000, accountId = 1))
+        addsUp(1)
+        planning.settleUp("Nick", 40_000, accountId = 2, chosen = true, epochDay = day)
+        addsUp(1)
+        addsUp(2)
+        // Lent with no account long ago, paid back into the bank.
+        db.debtDao().upsert(Debt(person = "Asha", amountMinor = 25_000, accountId = null))
+        planning.settleUp("Asha", 25_000, accountId = 1, chosen = true, epochDay = day)
+        addsUp(1)
+        addsUp(3)
+        addsUp(4)
+    }
+
+    @Test fun aBillToSomeoneYouAlsoLentToCountsOnlyWhatsLeftToPay() = runBlocking {
+        db.debtDao().upsert(Debt(person = "Ravi", amountMinor = 50_000, accountId = 1)) // lent ₹500
+        notPaidYet(TxType.EXPENSE, 300_000, "Ravi") // owe him ₹3,000 for a repair
+        // Net, you owe him ₹2,500: that's what's still to come out of the accounts.
+        assertEquals(250_000L, db.debtDao().getAll().billsToPay())
+        assertEquals(250_000L, sheet().owe.single { it.person == "Ravi" }.amountMinor)
+    }
+
+    @Test fun anAccountInAnotherCurrencyCountsConverted() {
+        // $100 at ₹84 is ₹8,400 in the app's currency; a $50 card balance owed is ₹4,200.
+        val dollars = AccountWithBalance(1, "Dollars", "wallet", 0, 840_000, 0, null, 840_000, currency = "USD", nativeMinor = 10_000)
+        val card = AccountWithBalance(2, "US card", "credit-card", 0, -420_000, 0, null, -420_000, currency = "USD", nativeMinor = -5_000, kind = AccountKind.CARD)
+        val s = ownAndOwe(listOf(dollars, card), emptyList())
+        assertEquals(840_000L, s.ownMinor)
+        assertEquals(420_000L, s.oweMinor)
+        assertEquals(420_000L, s.netWorthMinor)
+    }
 }

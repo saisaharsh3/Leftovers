@@ -102,12 +102,41 @@ data class BalanceBreakdown(
     /** Still open: money lent out of this account, and money borrowed into it. */
     val lent: Long = 0,
     val borrowed: Long = 0,
+    /**
+     * Settled through this account: bills logged as not paid yet and paid from it, income that came in later, and
+     * money paid back for entries that had no account. Out is positive. Money lent and paid back through the same
+     * account evens out and isn't here.
+     */
+    val settled: Long = 0,
     val entries: Int,
     /** Entries dated before the account was added, whose effect the opening balance may already include. */
     val olderCount: Int,
     val olderNet: Long,
 ) {
-    val balance: Long get() = opening + income - spent + transfersIn - transfersOut - lent + borrowed
+    val balance: Long get() = opening + income - spent + transfersIn - transfersOut - lent + borrowed - settled
+}
+
+/** Where [account]'s balance comes from: the same sums the balance itself is made of (see AccountDao). */
+fun balanceBreakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt>): BalanceBreakdown {
+    val mine = items.filter { it.accountId == account.id }
+    val here = debtList.filter { it.accountId == account.id }
+    // Still open with someone, as lent or borrowed; a part paid on a bill not paid yet is settling, not lending.
+    val open = here.filter { !it.settled && !(it.repayment && it.unpaid) }
+    val addedOn = java.time.Instant.ofEpochMilli(account.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
+    val older = mine.filter { it.epochDay < addedOn }
+    return BalanceBreakdown(
+        opening = account.openingMinor,
+        income = mine.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor },
+        spent = mine.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor },
+        transfersIn = transferList.filter { it.toAccountId == account.id }.sumOf { it.amountMinor },
+        transfersOut = transferList.filter { it.fromAccountId == account.id }.sumOf { it.amountMinor },
+        lent = open.filter { it.amountMinor > 0 }.sumOf { it.amountMinor },
+        borrowed = open.filter { it.amountMinor < 0 }.sumOf { -it.amountMinor },
+        settled = (here - open.toSet()).sumOf { it.amountMinor },
+        entries = mine.size,
+        olderCount = older.size,
+        olderNet = older.sumOf { if (it.type == TxType.INCOME) it.amountMinor else -it.amountMinor },
+    )
 }
 
 class AccountsViewModel(
@@ -132,24 +161,8 @@ class AccountsViewModel(
     val allTransactions: StateFlow<List<TransactionItem>> =
         transactions.allTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun breakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt> = debts.value): BalanceBreakdown {
-        val mine = items.filter { it.accountId == account.id }
-        val open = debtList.filter { it.accountId == account.id && !it.settled }
-        val addedOn = java.time.Instant.ofEpochMilli(account.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
-        val older = mine.filter { it.epochDay < addedOn }
-        return BalanceBreakdown(
-            opening = account.openingMinor,
-            income = mine.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor },
-            spent = mine.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor },
-            transfersIn = transferList.filter { it.toAccountId == account.id }.sumOf { it.amountMinor },
-            transfersOut = transferList.filter { it.fromAccountId == account.id }.sumOf { it.amountMinor },
-            lent = open.filter { it.amountMinor > 0 }.sumOf { it.amountMinor },
-            borrowed = open.filter { it.amountMinor < 0 }.sumOf { -it.amountMinor },
-            entries = mine.size,
-            olderCount = older.size,
-            olderNet = older.sumOf { if (it.type == TxType.INCOME) it.amountMinor else -it.amountMinor },
-        )
-    }
+    fun breakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt> = debts.value): BalanceBreakdown =
+        balanceBreakdown(account, items, transferList, debtList)
 
     val accounts: StateFlow<List<AccountWithBalance>> =
         repository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -620,7 +633,7 @@ fun AccountsScreen(
                     Text("About ${money.formatWhole(a.balanceMinor)} converted. In and out below are in ${money.symbol}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.privateAmount())
                 }
                 Text(
-                    "In ${money.formatWhole(b.income + b.transfersIn + b.borrowed)} · Out ${money.formatWhole(b.spent + b.transfersOut + b.lent)}",
+                    "In ${money.formatWhole(b.income + b.transfersIn + b.borrowed + maxOf(0, -b.settled))} · Out ${money.formatWhole(b.spent + b.transfersOut + b.lent + maxOf(0, b.settled))}",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                     modifier = Modifier.padding(top = 2.dp),
@@ -1113,6 +1126,9 @@ private fun BalanceBreakdownCard(b: BalanceBreakdown, createdAt: Long) {
             if (b.transfersOut > 0) line("Transfers out", b.transfersOut, "− ")
             if (b.lent > 0) line("Lent, not paid back yet", b.lent, "− ")
             if (b.borrowed > 0) line("Borrowed, not paid back yet", b.borrowed, "+ ")
+            // Bills paid later, income that came in later, and money paid back into another account.
+            if (b.settled > 0) line("Settled with people", b.settled, "− ")
+            if (b.settled < 0) line("Settled with people", -b.settled, "+ ")
             RowDivider(inset = 0.dp)
             Spacer(Modifier.height(4.dp))
             line("Balance", b.balance, "")

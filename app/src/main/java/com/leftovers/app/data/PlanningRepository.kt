@@ -94,15 +94,18 @@ class PlanningRepository(private val database: AppDatabase) {
                 return@withTransaction
             }
             val paid = (amountMinor ?: kotlin.math.abs(net)).coerceIn(1, kotlin.math.abs(net))
+            // Paying a bill logged as not paid yet (or income coming in): marked so, it's settling, not lending.
+            val forUnpaid = open.filter { !it.repayment }.all { it.unpaid }
             debtDao.upsert(
                 Debt(
                     person = open.first().person.trim(),
                     amountMinor = if (net > 0) -paid else paid,
                     // A bill paid, or income that came in, rather than money handed back.
-                    note = if (open.filter { !it.repayment }.all { it.unpaid }) (if (net > 0) "Received" else "Paid") else "Paid back",
+                    note = if (forUnpaid) (if (net > 0) "Received" else "Paid") else "Paid back",
                     epochDay = epochDay,
                     accountId = if (chosen) accountId else open.firstNotNullOfOrNull { it.accountId },
                     repayment = true,
+                    unpaid = forUnpaid,
                 ),
             )
             if (paid == kotlin.math.abs(net)) debtDao.settle(person, epochDay)
