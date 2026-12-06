@@ -351,7 +351,7 @@ fun AccountsScreen(
     }
 
     GlassScreen(
-        title = "Own & owe",
+        title = "Accounts",
         onBack = onBack,
         snackbar = snackbar,
         bottomBar = {

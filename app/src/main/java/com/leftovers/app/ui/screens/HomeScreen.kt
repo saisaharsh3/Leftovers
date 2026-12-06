@@ -613,7 +613,7 @@ fun HomeScreen(
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val tight = maxWidth < (300 * density.fontScale).dp
-                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Own & owe", { close(onOpenAccounts) }, m) }
+                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { close(onOpenAccounts) }, m) }
                 val transfer: @Composable () -> Unit = {
                     if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { onTransfer(selected?.id) } }, size = 56.dp)
                 }

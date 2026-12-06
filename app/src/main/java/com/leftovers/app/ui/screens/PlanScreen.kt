@@ -135,7 +135,7 @@ fun PlanScreen(
     onOpenGoals: () -> Unit,
     onOpenGoal: (Long) -> Unit,
     onOpenCategories: () -> Unit,
-    onOpenOwnOwe: () -> Unit,
+    onOpenDebts: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onOpenShopping: () -> Unit = {},
     viewModel: PlanViewModel = viewModel(factory = AppViewModelProvider.Factory),
@@ -251,18 +251,17 @@ fun PlanScreen(
             item {
                 Glass(Modifier.fillMaxWidth().appear(3)) {
                     Column(Modifier.padding(vertical = 6.dp)) {
-                        // Accounts, cards and loans, and what's owed either way (lent, borrowed, not paid yet), in one place.
                         ListRow(
-                            "Own & owe",
+                            "Money owed",
                             subtitle = when {
                                 state.owedToYou > 0 && state.youOwe > 0 -> "You're owed ${money.format(state.owedToYou)} · you owe ${money.format(state.youOwe)}"
                                 state.owedToYou > 0 -> "You're owed ${money.format(state.owedToYou)}"
                                 state.youOwe > 0 -> "You owe ${money.format(state.youOwe)}"
-                                else -> "Net worth, cards, loans and money owed"
+                                else -> "Lent and borrowed with friends"
                             },
-                            leading = { IconTile(Lucide.Wallet, c.textPrimary, size = 42.dp) },
+                            leading = { IconTile(Lucide.HandCoins, c.textPrimary, size = 42.dp) },
                             trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp)) },
-                            onClick = onOpenOwnOwe,
+                            onClick = onOpenDebts,
                         )
                         RowDivider()
                         ListRow(

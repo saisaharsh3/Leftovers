@@ -433,7 +433,7 @@ fun LeftoversNavHost(
                             onOpenGoals = { nav.navigate(Routes.GOALS) },
                             onOpenGoal = { nav.navigate(Routes.goal(it)) },
                             onOpenCategories = { nav.navigate(Routes.CATEGORIES) },
-                            onOpenOwnOwe = { nav.navigate(Routes.ACCOUNTS) },
+                            onOpenDebts = { nav.navigate(Routes.DEBTS) },
                             onOpenShopping = { nav.navigate(Routes.SHOPPING) },
                         )
                     }

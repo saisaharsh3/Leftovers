@@ -359,7 +359,7 @@ class EditorViewModel(
 
     /**
      * Not paid yet (spending) or not received yet (income): it counts today, but no account changes until it's paid.
-     * Who it's owed to, or by, is in Own & owe meanwhile, and settling it there picks the account.
+     * Who it's owed to, or by, is in Accounts meanwhile, and settling it there picks the account.
      */
     var later by mutableStateOf(false)
         private set
@@ -1281,8 +1281,8 @@ class EditorViewModel(
             onDone(
                 when {
                     isEditing && sharers.isEmpty() -> "Changes saved"
-                    party != null && savedType == TxType.EXPENSE -> "${describe(whole)} added · to pay $party later, in Own & owe"
-                    party != null -> "${describe(whole)} added · $party still to pay you, in Own & owe"
+                    party != null && savedType == TxType.EXPENSE -> "${describe(whole)} added · to pay $party later, in Accounts"
+                    party != null -> "${describe(whole)} added · $party still to pay you, in Accounts"
                     sharers.isNotEmpty() && sharers.map { it.second }.distinct().size == 1 -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
                         "${sharers.joinToString(" and ") { it.first }} ${if (sharers.size == 1) "owes" else "owe"} you ${describe(sharers[0].second)}${if (sharers.size > 1) " each" else ""}"
                     sharers.isNotEmpty() -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
@@ -1908,7 +1908,7 @@ fun EditorScreen(
                     ReceiptThumb(path, onOpen = { viewReceipt = true })
                 }
             }
-            // Not paid yet: who it's owed to (or who owes it), picked from people and shops already in Own & owe.
+            // Not paid yet: who it's owed to (or who owes it), picked from people and shops already in Money owed.
             AnimatedVisibility(viewModel.later && !viewModel.owed && !viewModel.transfer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 val knownPeople by viewModel.knownPeople.collectAsStateWithLifecycle()
                 val expense = viewModel.type == TxType.EXPENSE
