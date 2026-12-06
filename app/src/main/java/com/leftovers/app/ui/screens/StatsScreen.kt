@@ -1282,7 +1282,7 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
             }
             Spacer(Modifier.height(18.dp))
             // The five measures at a glance: each as wide as it counts, filled as far as it's doing.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 h.parts.forEach { part ->
                     Column(Modifier.weight(1f)) {
                         Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(c.glassStrong)) {
@@ -1297,6 +1297,8 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                             color = if (part.score == null) c.textTertiary.copy(alpha = 0.6f) else c.textTertiary,
                             maxLines = 1,
                             softWrap = false,
+                            // Shrinks to fit a narrow phone or a large font instead of being cut off.
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelSmall.fontSize),
                         )
                     }
                 }
