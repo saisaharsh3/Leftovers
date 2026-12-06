@@ -5,6 +5,40 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0
+
+Transfers, Insights, own and owe, and a dial for every amount. It installs over 1.10.1 or any 1.11.0 pre-release and keeps your data. Thank you to everyone who tested the pre-releases ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+**The big ones**
+
+- **Transfers have their own page** (#52, #83): Spending | Income | Transfer on the add screen, with swap, both balances before and after, Pay off and All of it; repeating transfers every month; and transfers between currencies that keep what the bank really gave
+- **Own & owe:** Accounts shows what you own and what you owe, with net worth at the top. An account can be cash or bank, investments, things you own, a credit card or a loan
+- **Insights redesigned:** balance over time (#72), money in and out, any period, several accounts or categories at once, and a financial health score (#73)
+- **Subscriptions every so many days, weeks, months or years** (#89, #91), and a bill can be paid early (#85)
+- **Amounts on a dial**, categories on a wheel, accounts as cards, and pop-ups that float, with sounds and haptic feedback you can tune
+- **A shopping list** with prices, aisles and a spend limit, added to your spending in one go
+- **Add from a bank message:** share one into Leftovers or paste it on the add screen (#76), and keypad sums you can touch (#79)
+- **Safe to spend is never more than your accounts hold** (#87), today's bills don't come out of today (#74), and bills not paid yet come off it and the month-end forecast
+- **New versions:** pull down on Updates to check, a banner while you use the app, a notification when you don't, and installing from inside the app in the `-ai` APK
+- **New here:** the first time you open each main page, a short sheet says what it is, what it can do and how, with each page step by step, with pictures, in Help & features
+
+**Everything new since 1.10.1**
+
+- Search Activity with filters like "food >500 last month", and pick several accounts and categories at once
+- Detected payments: the newest five on Home, See all for every one, and Add all with one Undo
+- Privacy mode hides the big totals and stays hidden after the app closes (#73); Display size Large, Standard or Small, and exact amounts with cents (#88)
+- Fits every phone: on a narrow screen the app is drawn a little smaller so the layout holds, and the phone's font size is followed up to 1.3x
+- Carrying over a budget has a ceiling: a month takes in at most its own plan, so a mistyped budget can't flood the months after. Left on Plan and Budget is never more than your accounts hold
+- A year's statement counts each month's budget once, and leaves out spending from accounts kept out of the budget
+- Money owed: bills paid later and income still to come in say To pay or To receive, settled with Paid or Received, and an account's "How this balance adds up" ends at its balance
+- The assistant draws charts, makes PDF, CSV, Excel and Word files, can open any page, and has guardrails: amounts far over usual and dates ahead are flagged before you confirm, and each delete takes its own tap
+- With App lock on, unlocking returns to where you were, and Block screenshots can be turned off
+- The add screen comes back as you left it if Android closes the app in the background
+- Share entries with a friend's Leftovers; app icon shortcuts; no-spend days on the calendar
+- Bank messages in more countries, currencies and languages; a note before asking for SMS access says what's read and kept; a privacy policy (PRIVACY.md)
+- Opening a tab from Help or the assistant works like tapping it, so back and the tab bar behave as usual
+- Fixed: carry-over with a payday start, changing a budget no longer changes what past months carried, long amounts no longer cut off, and a bill paid early several times shows the right next charge
+
 ## 1.11.0-rc16
 
 A small update to 1.11.0-rc15. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
