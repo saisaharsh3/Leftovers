@@ -20,7 +20,7 @@ object WhatsNew {
      * Which edition of this version's page: raised when sections are added to it (as in a later pre-release), so it
      * opens by itself once more after that update. Back to 1 with a new [HIGHLIGHTS].
      */
-    const val EDITION = 2
+    const val EDITION = 3
 
     /** What's kept once the page has been seen: "highlights:1.11", then "highlights:1.11/2" for its second edition. */
     val seenKey: String get() = "highlights:$HIGHLIGHTS" + if (EDITION > 1) "/$EDITION" else ""
@@ -41,6 +41,10 @@ object WhatsNew {
         Headline("Privacy", "Hide the big numbers.", "The eye on Home blurs your balances and the month's totals, for screenshots or when someone's looking, and it stays hidden until you show them."),
         Headline("The assistant", "Charts and reports.", "It draws charts from your entries and makes PDF, Excel and Word files, in a side panel of chats like other AI apps."),
         Headline("Your size", "Large, Standard or Small.", "Make the whole app bigger or smaller, like your phone's display size, and show amounts with their cents if you like."),
+        Headline("Own & owe", "All you have, and all you owe.", "Accounts holds cash and bank, investments, a car or gold at its value, and a card or a loan by what's owed. Your net worth sits on top."),
+        // Builds that install their own updates (the -ai APK, Dev) say so instead: see [updatesHeadline].
+        Headline("New versions", "Updates, its own page.", "The bell on Home opens Updates: what's new in each version, and word as soon as a newer one is out, as a banner while you use the app."),
+        Headline("New here", "Every page explains itself.", "The first time you open a page, a short sheet says what it is, what it can do and how. Help & features has each one step by step, with pictures."),
     )
 
     /** The smaller changes, listed after the big ones. */
@@ -54,7 +58,14 @@ object WhatsNew {
         Note("search", "Find a category", "A search beside Category turns the wheel to it."),
         Note("wallet", "Many accounts", "With more than six, choosing one opens a list with a search."),
         Note("palette", "Nothing cut off", "Long amounts and labels shrink to fit on smaller phones."),
+        Note("smartphone", "Fits every phone", "On a narrow screen the app draws a little smaller, so nothing moves."),
+        Note("search", "Pick several", "Filter Activity and Insights by more than one account or category."),
+        Note("coins", "Carry-over, kept sensible", "A month takes in at most its own plan from the month before."),
+        Note("handcoins", "To pay, to receive", "Bills paid later and income still to come, settled with one tap."),
     )
+
+    /** The New versions section for a build that downloads and installs its own updates. */
+    val updatesHeadline = Headline("New versions", "Update without leaving the app.", "Updates downloads the new version and installs it right here. One that comes out while you're using the app drops in as a banner, and a notification tells you when you're not.")
 
     /** The changes in a line each, for the AI assistant. */
     val notes: List<String> get() = headlines.map { "${it.kicker}: ${it.title} ${it.text}" } + items.map { "${it.title}: ${it.text}" }
