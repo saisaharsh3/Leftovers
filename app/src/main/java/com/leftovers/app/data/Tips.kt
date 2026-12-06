@@ -1,0 +1,36 @@
+package com.leftovers.app.data
+
+/**
+ * One-time tips on Home, each shown when it first becomes useful and never again once closed or followed. Only one
+ * at a time, the first that applies in this order.
+ */
+object Tips {
+    const val BUDGET = "budget"
+    const val OWED = "owed"
+    const val ACCOUNTS = "accounts"
+    const val DETECT = "detect"
+
+    data class Tip(val key: String, val text: String, val action: String)
+
+    /**
+     * The tip to show, or null. [entries]: how many entries there are; [planSet]: a budget is set; [owed]: anything
+     * lent or borrowed; [accounts]: how many accounts; [detecting]: payment detection is on.
+     */
+    fun next(
+        seen: Set<String>,
+        entries: Int,
+        planSet: Boolean,
+        owed: Boolean,
+        accounts: Int,
+        detecting: Boolean,
+    ): Tip? = listOfNotNull(
+        Tip(OWED, "Everyone you've lent to or borrowed from is kept in Money owed, with who owes whom.", "Open")
+            .takeIf { owed },
+        Tip(BUDGET, "Set a monthly budget, and Home shows what's safe to spend each day.", "Set a budget")
+            .takeIf { entries >= 5 && !planSet },
+        Tip(ACCOUNTS, "Have a bank account or card too? Add it, and see where all your money is.", "Add one")
+            .takeIf { entries >= 8 && accounts <= 1 },
+        Tip(DETECT, "Tired of typing? Leftovers can pick up payments from your bank's messages, on this phone only.", "Set up")
+            .takeIf { entries >= 10 && !detecting },
+    ).firstOrNull { it.key !in seen }
+}

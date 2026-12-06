@@ -147,6 +147,15 @@ data class AppSettings(
     val updateAvailable: String? = null,
     /** The newer version already seen in Notices, so the bell's dot goes once it has been. */
     val updateSeen: String? = null,
+    /**
+     * A page's intro the first time it's opened ([com.leftovers.app.util.PageIntros]): on for a new install, off for
+     * one from before them, whose user knows the app already.
+     */
+    val pageIntros: Boolean = false,
+    /** The pages whose intro has been shown and closed. */
+    val introsSeen: Set<String> = emptySet(),
+    /** One-time tips already shown and closed (see [Tips]). */
+    val tipsSeen: Set<String> = emptySet(),
 )
 
 class SettingsRepository(context: Context) {
@@ -245,16 +254,25 @@ class SettingsRepository(context: Context) {
             whatsNewSeen = p[WHATS_NEW_SEEN],
             updateAvailable = p[UPDATE_AVAILABLE],
             updateSeen = p[UPDATE_SEEN],
+            pageIntros = p[PAGE_INTROS] ?: false,
+            introsSeen = p[INTROS_SEEN].orEmpty(),
+            tipsSeen = p[TIPS_SEEN].orEmpty(),
         )
     }.sharedLive()
 
     /** Forgets every setting, as on a fresh install. */
     suspend fun clearAll() = store.edit { it.clear() }
 
+    /** First launch done: a new user, so each page introduces itself the first time it's opened. */
     suspend fun completeOnboarding(currencyCode: String) = store.edit {
         it[CURRENCY] = currencyCode
+        it[PAGE_INTROS] = true
         it[ONBOARDED] = true
     }
+
+    suspend fun introSeen(page: String) = store.edit { it[INTROS_SEEN] = it[INTROS_SEEN].orEmpty() + page }
+
+    suspend fun tipSeen(tip: String) = store.edit { it[TIPS_SEEN] = it[TIPS_SEEN].orEmpty() + tip }
 
     suspend fun setCurrency(code: String) = store.edit { it[CURRENCY] = code }
     suspend fun setThemeMode(mode: ThemeMode) = store.edit { it[THEME] = mode.name }
@@ -513,6 +531,9 @@ class SettingsRepository(context: Context) {
         val WHATS_NEW_SEEN = stringPreferencesKey("whats_new_seen")
         val UPDATE_AVAILABLE = stringPreferencesKey("update_available")
         val UPDATE_SEEN = stringPreferencesKey("update_seen")
+        val PAGE_INTROS = booleanPreferencesKey("page_intros")
+        val INTROS_SEEN = stringSetPreferencesKey("intros_seen")
+        val TIPS_SEEN = stringSetPreferencesKey("tips_seen")
         val DEFAULT_ACCOUNT = longPreferencesKey("default_account")
         val REMINDER = booleanPreferencesKey("reminder")
         val REMINDER_TIME = intPreferencesKey("reminder_time")

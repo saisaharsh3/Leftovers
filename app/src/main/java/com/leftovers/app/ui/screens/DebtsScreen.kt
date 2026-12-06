@@ -219,7 +219,9 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 Spacer(Modifier.padding(start = 8.dp))
                             }
                             // Nothing to pay back until an amount is in.
-                            if (!b.pendingOnly) Chip(if (b.netMinor > 0) "Received" else "Paid back", { settling = b.person }, icon = Lucide.Check)
+                            // A bill not paid yet is paid, not paid back; income not received yet is received.
+                            val bill = b.entries.filter { !it.repayment }.all { it.unpaid }
+                            if (!b.pendingOnly) Chip(if (b.netMinor > 0) "Received" else if (bill) "Paid" else "Paid back", { settling = b.person }, icon = Lucide.Check)
                         }
                         b.entries.forEach { d ->
                             RowDivider(inset = 16.dp)
@@ -238,7 +240,13 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 }
                                 Text(
                                     if (d.isPending) (if (d.theyOwe) "Lent · amount pending" else "Borrowed · amount pending")
-                                    else (if (d.repayment) (if (d.amountMinor < 0) "Received " else "Paid back ") else if (d.amountMinor > 0) "Lent " else "Borrowed ") + money.format(abs(d.amountMinor)),
+                                    else when {
+                                        d.repayment && d.amountMinor < 0 -> "Received "
+                                        d.repayment -> if (d.unpaid) "Paid " else "Paid back "
+                                        d.unpaid -> if (d.amountMinor > 0) "To receive " else "To pay "
+                                        d.amountMinor > 0 -> "Lent "
+                                        else -> "Borrowed "
+                                    } + money.format(abs(d.amountMinor)),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = c.textPrimary,
                                 )

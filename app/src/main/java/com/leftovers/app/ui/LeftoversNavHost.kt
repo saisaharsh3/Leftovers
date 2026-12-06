@@ -114,6 +114,7 @@ import com.leftovers.app.ui.screens.StatsScreen
 import com.leftovers.app.ui.screens.SubscriptionsScreen
 import com.leftovers.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private object Routes {
     const val HOME = "home"
@@ -136,9 +137,14 @@ private object Routes {
     const val ACCOUNTS = "accounts"
     const val RECAP = "recap/{month}"
     const val SETTINGS = "settings"
+    /** Settings opened at one of its pages ([SettingsIndex]'s titles). */
+    const val SETTINGS_PAGE = "settings-page/{page}"
+    fun settingsPage(page: String) = "settings-page/" + android.net.Uri.encode(page)
     const val NOTICES = "notices"
     const val CATEGORIES = "categories"
-    const val HELP = "help"
+    const val HELP = "help?focus={focus}"
+    /** Help & features; a page's intro key as [focus] opens it on that page's steps. */
+    fun help(focus: String = "") = "help?focus=$focus"
     const val ASSISTANT = "assistant?ask={ask}"
     /** Opens the assistant; a non-empty [ask] is sent as the first question. */
     fun assistant(ask: String = "") = "assistant?ask=" + android.net.Uri.encode(ask)
@@ -242,6 +248,15 @@ fun LeftoversNavHost(
         updateBanner = release
         delay(8000)
         updateBanner = null
+    }
+    // A page a new user hasn't opened before gets its intro once they've arrived, not over the way in.
+    var pageIntro by remember { mutableStateOf<com.leftovers.app.util.PageIntros.Intro?>(null) }
+    LaunchedEffect(currentRoute, appSettings?.pageIntros) {
+        pageIntro = null
+        val s = appSettings ?: return@LaunchedEffect
+        val due = com.leftovers.app.util.PageIntros.due(currentRoute, s.pageIntros, s.introsSeen) ?: return@LaunchedEffect
+        delay(650)
+        pageIntro = due
     }
     LaunchedEffect(toast) {
         if (toast != null) {
@@ -378,6 +393,7 @@ fun LeftoversNavHost(
                             onOpenDetected = { nav.navigate(Routes.DETECTED) },
                             onOpenRecap = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) },
+                            onOpenDetection = { nav.navigate(Routes.settingsPage(com.leftovers.app.ui.screens.SettingsIndex.DETECTION)) },
                             onTransfer = { nav.navigate(Routes.add(transfer = it ?: 0L)) },
                             onOpenAssistant = { nav.navigate(Routes.assistant()) },
                             onOpenDebts = { nav.navigate(Routes.DEBTS) },
@@ -396,7 +412,7 @@ fun LeftoversNavHost(
                                 is com.leftovers.app.ai.OpenTarget.Goal -> { nav.navigate(Routes.goal(target.id)); return@AssistantScreen }
                                 is com.leftovers.app.ai.OpenTarget.Subscription -> { nav.navigate(Routes.subscriptions(target.income, target.id)); return@AssistantScreen }
                                 is com.leftovers.app.ai.OpenTarget.Recap -> { nav.navigate(Routes.recap(target.period)); return@AssistantScreen }
-                                com.leftovers.app.ai.OpenTarget.Help -> { nav.navigate(Routes.HELP); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.Help -> { nav.navigate(Routes.help()); return@AssistantScreen }
                                 com.leftovers.app.ai.OpenTarget.Detected -> { nav.navigate(Routes.DETECTED); return@AssistantScreen }
                                 com.leftovers.app.ai.OpenTarget.AddIncome -> { nav.navigate(Routes.add(income = true)); return@AssistantScreen }
                                 com.leftovers.app.ai.OpenTarget.Transfer -> { nav.navigate(Routes.add(transfer = 0L)); return@AssistantScreen }
@@ -545,18 +561,34 @@ fun LeftoversNavHost(
                             onManageCategories = { nav.navigate(Routes.CATEGORIES) },
                             onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) },
                             onOpenDeleted = { nav.navigate(Routes.DELETED) },
-                            onOpenHelp = { nav.navigate(Routes.HELP) },
+                            onOpenHelp = { nav.navigate(Routes.help()) },
                         )
                     }
-                    screen(Routes.HELP) {
-                        com.leftovers.app.ui.screens.HelpScreen(onBack = back) { place ->
+                    screen(Routes.SETTINGS_PAGE, listOf(navArgument("page") { type = NavType.StringType })) { entry ->
+                        SettingsScreen(
+                            onBack = back,
+                            onManageCategories = { nav.navigate(Routes.CATEGORIES) },
+                            onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) },
+                            onOpenDeleted = { nav.navigate(Routes.DELETED) },
+                            onOpenHelp = { nav.navigate(Routes.help()) },
+                            startPage = entry.arguments?.getString("page"),
+                        )
+                    }
+                    screen(Routes.HELP, listOf(navArgument("focus") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                        com.leftovers.app.ui.screens.HelpScreen(
+                            onBack = back,
+                            focus = entry.arguments?.getString("focus").orEmpty(),
+                            onAsk = { nav.navigate(Routes.assistant()) },
+                        ) { place ->
                             when (place) {
-                                // Everything opens on top of the guide, tabs too, so going back always returns here.
-                                // (Switching tabs would clear the guide away, or, for Home, put it straight back.)
-                                com.leftovers.app.util.HelpGuide.Place.HOME -> nav.navigate(Routes.HOME)
-                                com.leftovers.app.util.HelpGuide.Place.ACTIVITY -> nav.navigate(Routes.ACTIVITY)
-                                com.leftovers.app.util.HelpGuide.Place.INSIGHTS -> nav.navigate(Routes.INSIGHTS)
-                                com.leftovers.app.util.HelpGuide.Place.PLAN -> nav.navigate(Routes.PLAN)
+                                // A tab opens as if tapped in the tab bar, leaving Settings and the guide behind, so
+                                // the app works as usual from there. Opened on top of the guide, a tab was a second
+                                // copy of it, and the tab bar and back went the wrong way after. Other pages open over
+                                // the guide, and back returns to it.
+                                com.leftovers.app.util.HelpGuide.Place.HOME -> nav.switchTab(Routes.HOME)
+                                com.leftovers.app.util.HelpGuide.Place.ACTIVITY -> nav.switchTab(Routes.ACTIVITY)
+                                com.leftovers.app.util.HelpGuide.Place.INSIGHTS -> nav.switchTab(Routes.INSIGHTS)
+                                com.leftovers.app.util.HelpGuide.Place.PLAN -> nav.switchTab(Routes.PLAN)
                                 com.leftovers.app.util.HelpGuide.Place.ADD -> nav.navigate(Routes.add())
                                 com.leftovers.app.util.HelpGuide.Place.ACCOUNTS -> nav.navigate(Routes.ACCOUNTS)
                                 com.leftovers.app.util.HelpGuide.Place.BUDGET -> nav.navigate(Routes.BUDGET)
@@ -653,6 +685,20 @@ fun LeftoversNavHost(
                     }
                 }
 
+                // A new user's first visit to a page: what it is, what it can do and how, said once.
+                pageIntro?.let { shown ->
+                    fun seen() {
+                        pageIntro = null
+                        appScope.launch { (appContext as com.leftovers.app.LeftoversApp).container.settings.introSeen(shown.key) }
+                    }
+                    com.leftovers.app.ui.screens.PageIntroSheet(
+                        shown,
+                        onDone = ::seen,
+                        onMore = { seen(); nav.navigate(Routes.help(shown.key)) },
+                        onAsk = { seen(); nav.navigate(Routes.assistant("How do I use the ${shown.title} page?")) },
+                    )
+                }
+
                 // Pop-up cards, above the tab bar and everything else.
                 popups.Content()
             }
@@ -665,10 +711,17 @@ private fun NavHostController.switchTab(route: String) {
     // left behind when moving to a tab, not kept. Kept, they were what came back on going to Home, so Home showed
     // Activity again and couldn't be reached.
     val detour = currentBackStack.value.any { e -> e.destination.route.let { it != null && it !in Routes.tabs && it != graph.route } }
+    if (detour) {
+        // Start again from Home alone. Popping only back to Home could stop at a second Home further up, leaving the
+        // screens under it (Settings, Help) for back to return to.
+        navigate(Routes.HOME) { popUpTo(graph.id) { inclusive = true } }
+        if (route != Routes.HOME) navigate(route) { launchSingleTop = true }
+        return
+    }
     navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = !detour }
+        popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
-        restoreState = !detour
+        restoreState = true
     }
 }
 

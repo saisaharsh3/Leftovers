@@ -617,6 +617,8 @@ fun SettingsScreen(
     onOpenAccounts: () -> Unit,
     onOpenDeleted: () -> Unit,
     onOpenHelp: () -> Unit = {},
+    /** A page to open at, like Payment detection from Home's tip; null for the main page. */
+    startPage: String? = null,
     viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -678,7 +680,7 @@ fun SettingsScreen(
     }
 
     // A category's page, or null for the main page; Back leaves the page before it leaves Settings.
-    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf(startPage) }
     var query by rememberSaveable { mutableStateOf("") }
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
     GlassScreen(title = page ?: "Settings", onBack = { if (page != null) page = null else onBack() }, snackbar = snackbar) { padding ->

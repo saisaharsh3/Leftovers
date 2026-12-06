@@ -143,6 +143,8 @@ data class HomeUiState(
     val updateFound: String? = null,
     /** The newer version already seen in Notices. */
     val updateSeen: String? = null,
+    /** The one-time tip to show now, if any. */
+    val tip: com.leftovers.app.data.Tips.Tip? = null,
     /** Last month's leftover, while the user hasn't decided whether to carry it over. */
     val carryPrompt: Long? = null,
     /** The budget month [carryPrompt] would carry into: with a payday start it isn't always the calendar month. */
@@ -245,6 +247,14 @@ class HomeViewModel(
             }.sortedBy { it.date },
             recurring = recurring,
             entries = all,
+            tip = com.leftovers.app.data.Tips.next(
+                seen = s.tipsSeen,
+                entries = all.size,
+                planSet = s.plan.isSet,
+                owed = debts.any { !it.unpaid },
+                accounts = accountList.size,
+                detecting = s.smsDetection,
+            ),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -471,6 +481,11 @@ class HomeViewModel(
     fun showAccount(id: Long?) {
         viewModelScope.launch { settings.setHomeAccount(id) }
     }
+
+    /** A tip closed or followed: it doesn't come back. */
+    fun tipSeen(key: String) {
+        viewModelScope.launch { settings.tipSeen(key) }
+    }
 }
 
 @Composable
@@ -494,6 +509,7 @@ fun HomeScreen(
     onTransfer: (Long?) -> Unit = {},
     onOpenAssistant: () -> Unit,
     onOpenNotices: () -> Unit,
+    onOpenDetection: () -> Unit = {},
     onOpenDebts: () -> Unit = {},
     onOpenShopping: () -> Unit = {},
     /** Opens every detected payment, when there are more than Home lists. */
@@ -669,13 +685,18 @@ fun HomeScreen(
         val theyOwe = if (b.pendingOnly) b.entries.first().theyOwe else b.netMinor > 0
         val tone = if (theyOwe) c.positive else c.warning
         val entries = b.entries.sortedByDescending { it.epochDay }
-        val lent = b.entries.filter { !it.repayment && it.amountMinor > 0 }.sumOf { it.amountMinor }
-        val borrowed = b.entries.filter { !it.repayment && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        val lent = b.entries.filter { !it.repayment && !it.unpaid && it.amountMinor > 0 }.sumOf { it.amountMinor }
+        val borrowed = b.entries.filter { !it.repayment && !it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        // Bills not paid yet and income not received yet, said as what they are rather than as lending.
+        val toReceive = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor > 0 }.sumOf { it.amountMinor }
+        val toPay = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
         val paidBack = b.entries.filter { it.repayment }.sumOf { abs(it.amountMinor) }
         // How it adds up, when there's more than one kind of entry.
         val parts = listOfNotNull(
             if (lent > 0) "Lent ${money.format(lent)}" else null,
             if (borrowed > 0) "Borrowed ${money.format(borrowed)}" else null,
+            if (toReceive > 0) "To receive ${money.format(toReceive)}" else null,
+            if (toPay > 0) "To pay ${money.format(toPay)}" else null,
             if (paidBack > 0) "Paid back ${money.format(paidBack)}" else null,
         )
         MorphCard(from = owedFrom, onDismiss = { owedOpen = null; owedHidden = null }, onReveal = { owedHidden = null }, onShown = { owedHidden = owedOpen }) { close ->
@@ -740,7 +761,7 @@ fun HomeScreen(
                                 ) {
                                     Icon(
                                         if (d.repayment) Lucide.Check else if (out) Lucide.ArrowUpRight else Lucide.ArrowDownLeft,
-                                        contentDescription = if (d.repayment) (if (d.amountMinor < 0) "Received" else "Paid back") else if (out) "Lent" else "Borrowed",
+                                        contentDescription = if (d.repayment) (if (d.amountMinor < 0) "Received" else if (d.unpaid) "Paid" else "Paid back") else if (d.unpaid) (if (out) "To receive" else "To pay") else if (out) "Lent" else "Borrowed",
                                         tint = if (d.repayment) c.textSecondary else if (out) c.positive else c.warning,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -748,7 +769,7 @@ fun HomeScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        d.note.ifBlank { if (d.repayment) (if (d.amountMinor < 0) "Received" else "Paid back") else if (out) "Lent" else "Borrowed" },
+                                        d.note.ifBlank { if (d.repayment) (if (d.amountMinor < 0) "Received" else if (d.unpaid) "Paid" else "Paid back") else if (d.unpaid) (if (out) "To receive" else "To pay") else if (out) "Lent" else "Borrowed" },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = c.textPrimary,
                                         maxLines = 1,
@@ -792,7 +813,7 @@ fun HomeScreen(
                             remindScope.launch { com.leftovers.app.util.DebtReminder.share(context, com.leftovers.app.util.DebtReminder.withLink(context, b, money.currency.currencyCode, money::format), b.person) }
                         }, size = 56.dp)
                     }
-                    PrimaryButton(if (b.netMinor > 0) "Received" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
+                    PrimaryButton(if (b.netMinor > 0) "Received" else if (b.entries.filter { !it.repayment }.all { it.unpaid }) "Paid" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
                 }
             }
     }
@@ -947,6 +968,25 @@ fun HomeScreen(
             }
 
             item { TodayCard(state, onOpenBudget, Modifier.appear(1)) }
+            // One tip at a time, when it first becomes useful; closed or followed, it's gone for good.
+            state.tip?.let { tip ->
+                item(key = "tip-" + tip.key) {
+                    TipCard(
+                        tip,
+                        onAction = {
+                            viewModel.tipSeen(tip.key)
+                            when (tip.key) {
+                                com.leftovers.app.data.Tips.OWED -> onOpenDebts()
+                                com.leftovers.app.data.Tips.BUDGET -> onOpenBudget()
+                                com.leftovers.app.data.Tips.ACCOUNTS -> onOpenAccounts()
+                                com.leftovers.app.data.Tips.DETECT -> onOpenDetection()
+                            }
+                        },
+                        onClose = { viewModel.tipSeen(tip.key) },
+                        modifier = Modifier.padding(top = 14.dp).animateItem().appear(1),
+                    )
+                }
+            }
 
             state.balance?.let { balance ->
                 item {

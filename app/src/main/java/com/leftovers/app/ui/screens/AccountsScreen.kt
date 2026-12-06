@@ -456,6 +456,25 @@ fun AccountsScreen(
                     }
                 }
             }
+            // Just the first account so far: what adding the rest is for, with the button for it.
+            if (accounts.size <= 1 && people.isEmpty()) item {
+                Glass(Modifier.fillMaxWidth().padding(top = 14.dp).appear(1), shape = RoundedCornerShape(24.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        com.leftovers.app.ui.components.IconTile(Lucide.Landmark, c.accent, size = 40.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Add your bank, cards and savings", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                            Text("Each one here, and your net worth adds them up.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            Modifier.clip(CircleShape).background(c.accent)
+                                .pressable({ editing = Account(name = "", icon = "wallet", color = Palette.IRIS) }, pressedScale = 0.94f)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) { Text("Add", style = MaterialTheme.typography.labelLarge, color = c.onAccent) }
+                    }
+                }
+            }
             item {
                 SectionHeader(
                     "What you own", Modifier.appear(1),
