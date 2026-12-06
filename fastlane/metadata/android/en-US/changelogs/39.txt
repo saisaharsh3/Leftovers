@@ -1,0 +1,8 @@
+Know what's safe to spend today. No account, no ads: your money stays on your phone.
+
+New in this version:
+• A notification when a new version is out, to download and install it
+• Highlights opens by itself after an update
+• The dials tick as each mark passes, on every phone
+• Settings search finds every setting
+• Subscriptions every so many days, weeks, months or years, from earlier versions

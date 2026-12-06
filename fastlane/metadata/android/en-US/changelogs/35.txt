@@ -1,0 +1,8 @@
+Know what's safe to spend today. No account, no ads: your money stays on your phone.
+
+New in this version:
+• A new look for every pop-up: amounts on a dial, accounts as cards, categories on a wheel
+• A light tick you feel as you move them
+• An envelope budget is limited by the account it's kept in
+• Change an entry into a transfer when you edit it
+• Transfers, Insights, a shopping list and more from earlier versions

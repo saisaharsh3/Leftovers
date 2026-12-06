@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.leftovers.app.data.Account
+import com.leftovers.app.data.AccountKind
 import com.leftovers.app.data.AppDatabase
 import com.leftovers.app.data.BackupDao
 import com.leftovers.app.data.BudgetPlan
@@ -14,6 +15,7 @@ import com.leftovers.app.data.photosToPath
 import com.leftovers.app.data.Goal
 import com.leftovers.app.data.GoalDeposit
 import com.leftovers.app.data.Recurring
+import com.leftovers.app.data.RepeatingTransfer
 import com.leftovers.app.data.SettingsRepository
 import com.leftovers.app.data.Transaction
 import com.leftovers.app.data.Transfer
@@ -95,6 +97,7 @@ class BackupManager(
                     s.plan.rangeFrom?.let { put("rangeFrom", it.toString()) }
                     s.plan.rangeTo?.let { put("rangeTo", it.toString()) }
                     put("carryChoices", BudgetPlan.encodeChoices(s.plan.carryChoices))
+                    put("pastBase", BudgetPlan.encodeBases(s.plan.pastBase))
                     s.plan.carryFrom?.let { put("carryFrom", it.toString()) }
                 })
                 put("categories", JSONArray(dao.categories().map { c ->
@@ -112,6 +115,7 @@ class BackupManager(
                         .put("opening", a.openingMinor).put("createdAt", a.createdAt).put("smsDigits", a.smsDigits ?: JSONObject.NULL)
                         .put("currency", a.currency ?: JSONObject.NULL).put("openingNative", a.openingNative ?: JSONObject.NULL)
                         .put("outOfBudget", a.outOfBudget).put("outOfTotal", a.outOfTotal).put("position", a.position)
+                        .put("kind", a.kind)
                 }))
                 put("transactions", JSONArray(transactions.map { t ->
                     JSONObject().put("id", t.id).put("amount", t.amountMinor).put("type", t.type.name)
@@ -125,6 +129,12 @@ class BackupManager(
                 put("transfers", JSONArray(dao.transfers().map { t ->
                     JSONObject().put("id", t.id).put("from", t.fromAccountId).put("to", t.toAccountId).put("amount", t.amountMinor)
                         .put("day", t.epochDay).put("note", t.note).put("createdAt", t.createdAt)
+                        .put("fromNative", t.fromNativeMinor ?: JSONObject.NULL).put("toNative", t.toNativeMinor ?: JSONObject.NULL)
+                }))
+                put("repeatingTransfers", JSONArray(dao.repeatingTransfers().map { r ->
+                    JSONObject().put("id", r.id).put("from", r.fromAccountId).put("to", r.toAccountId).put("amount", r.amountMinor)
+                        .put("day", r.dayOfMonth).put("start", r.startMonth).put("lastPosted", r.lastPostedMonth ?: JSONObject.NULL)
+                        .put("every", r.everyMonths).put("note", r.note).put("createdAt", r.createdAt)
                 }))
                 put("recurring", JSONArray(dao.recurring().map { r ->
                     JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amountMinor).put("type", r.type.name)
@@ -133,6 +143,8 @@ class BackupManager(
                         .put("every", r.everyMonths).put("account", r.accountId ?: JSONObject.NULL)
                         .put("rate", r.ratePercent ?: JSONObject.NULL)
                         .apply { if (r.manual) put("manual", true) }
+                        // Every so many days (#89); left out when by the month, so older versions read it as before.
+                        .apply { if (r.everyDays > 0) put("everyDays", r.everyDays) }
                 }))
                 put("goals", JSONArray(dao.goals().map { g ->
                     JSONObject().put("id", g.id).put("name", g.name).put("icon", g.emoji).put("color", g.color)
@@ -153,6 +165,7 @@ class BackupManager(
                         .put("pending", d.pending)
                         .put("settledOn", d.settledOn ?: JSONObject.NULL)
                         .put("sharedId", d.sharedId ?: JSONObject.NULL)
+                        .put("unpaid", d.unpaid)
                         .put("receipts", JSONArray(d.photos.map { photoRef(it) }.filter { it != JSONObject.NULL }))
                 }))
                 if (photos.length() > 0) put("photos", photos)
@@ -233,6 +246,7 @@ class BackupManager(
                     it.getLong("id"), it.getString("name"), it.getString("icon"), it.getLong("color"), it.getLong("opening"), it.getLong("createdAt"), it.stringOrNull("smsDigits"),
                     currency = it.stringOrNull("currency"), openingNative = it.longOrNull("openingNative"),
                     outOfBudget = it.optBoolean("outOfBudget"), outOfTotal = it.optBoolean("outOfTotal"), position = it.optInt("position"),
+                    kind = it.optString("kind").ifEmpty { AccountKind.CASH },
                 )
             }
             val transactions = json.getJSONArray("transactions").objects().map {
@@ -244,7 +258,16 @@ class BackupManager(
                 )
             }
             val transfers = json.optJSONArray("transfers")?.objects().orEmpty().map {
-                Transfer(it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getLong("day"), it.getString("note"), it.getLong("createdAt"))
+                Transfer(
+                    it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getLong("day"), it.getString("note"), it.getLong("createdAt"),
+                    fromNativeMinor = it.longOrNull("fromNative"), toNativeMinor = it.longOrNull("toNative"),
+                )
+            }
+            val repeatingTransfers = json.optJSONArray("repeatingTransfers")?.objects().orEmpty().map {
+                RepeatingTransfer(
+                    it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getInt("day"), it.getString("start"),
+                    it.stringOrNull("lastPosted"), it.optInt("every", 1), it.optString("note"), it.optLong("createdAt", System.currentTimeMillis()),
+                )
             }
             val recurring = json.optJSONArray("recurring")?.objects().orEmpty().map {
                 Recurring(
@@ -254,6 +277,7 @@ class BackupManager(
                     it.longOrNull("account"),
                     ratePercent = it.stringOrNull("rate"),
                     manual = it.optBoolean("manual"),
+                    everyDays = it.optInt("everyDays", 0).coerceAtLeast(0),
                 )
             }
             val goals = json.optJSONArray("goals")?.objects().orEmpty().map {
@@ -279,6 +303,7 @@ class BackupManager(
                     pending = it.optInt("pending", 0),
                     settledOn = it.longOrNull("settledOn"),
                     sharedId = it.stringOrNull("sharedId"),
+                    unpaid = it.optBoolean("unpaid"),
                 )
             }
 
@@ -310,6 +335,9 @@ class BackupManager(
                         dao.insertTransactions(this.transactions)
                         dao.insertTransfers(this.transfers)
                         dao.insertRecurring(this.recurring)
+                        // Repeating transfers already here (the same id) are kept; their accounts must be here too.
+                        val accountIds = dao.accounts().map { a -> a.id }.toSet()
+                        dao.insertRepeatingTransfers(repeatingTransfers.filter { r -> r.fromAccountId in accountIds && r.toAccountId in accountIds })
                         dao.insertGoals(this.goals)
                         dao.insertDeposits(this.deposits)
                         dao.insertDebts(this.debts)
@@ -328,6 +356,7 @@ class BackupManager(
                 dao.clearDeleted()
                 dao.clearDeposits()
                 dao.clearGoals()
+                dao.clearRepeatingTransfers()
                 dao.clearTransfers()
                 dao.clearTransactions()
                 dao.clearRecurring()
@@ -337,6 +366,7 @@ class BackupManager(
                 dao.insertAccounts(accounts)
                 dao.insertTransactions(transactions)
                 dao.insertTransfers(transfers)
+                dao.insertRepeatingTransfers(repeatingTransfers)
                 dao.insertRecurring(recurring)
                 dao.insertGoals(goals)
                 dao.insertDeposits(deposits)
@@ -369,6 +399,7 @@ class BackupManager(
                         rangeFrom = s.optString("rangeFrom").takeIf { it.isNotEmpty() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
                         rangeTo = s.optString("rangeTo").takeIf { it.isNotEmpty() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
                         carryChoices = BudgetPlan.decodeChoices(s.optString("carryChoices")),
+                        pastBase = BudgetPlan.decodeBases(s.optString("pastBase")),
                         carryFrom = s.optString("carryFrom").takeIf { it.isNotEmpty() }?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() },
                     ),
                 )

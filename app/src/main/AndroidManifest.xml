@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only used by the optional AI assistant and email detection, after the user connects them. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Haptics set to Low or High in Settings: the motor at a chosen strength (the phone's own effects have none). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Only used when the user turns on bank SMS detection. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -27,6 +29,12 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
+            <!-- A bank message shared from another app (Messages, WhatsApp, a bank app): read like an SMS, then confirmed (#76). -->
+            <intent-filter android:label="Add to Leftovers">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

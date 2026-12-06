@@ -123,6 +123,8 @@ class BudgetPlanViewModel(
     var rangeTo by mutableStateOf<java.time.LocalDate>(java.time.LocalDate.now().plusDays(13))
     private var carryFrom: YearMonth? = null
     private var carryChoices: Map<YearMonth, Boolean> = emptyMap()
+    /** The months already over, at the budget they had: a new amount doesn't change what they carried. */
+    private var pastBase: Map<YearMonth, Long> = emptyMap()
 
     val transactions: StateFlow<List<TransactionItem>> =
         repository.allTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -153,6 +155,7 @@ class BudgetPlanViewModel(
             plan.rangeTo?.let { rangeTo = it }
             carryFrom = plan.carryFrom
             carryChoices = plan.carryChoices
+            pastBase = plan.keptBases(plan.cycleOf(java.time.LocalDate.now()).month)
             loaded = true
         }
     }
@@ -166,6 +169,7 @@ class BudgetPlanViewModel(
         carry = carry,
         carryFrom = carryFrom,
         carryChoices = carryChoices,
+        pastBase = pastBase,
         extraIncome = extraIncome,
         startDay = startDay,
         rangeMinor = AmountInput.toMinor(rangeText) ?: 0,
@@ -293,11 +297,10 @@ fun BudgetPlanScreen(
                 val yearly = viewModel.mode == BudgetMode.YEARLY
                 Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
                     Column(Modifier.padding(20.dp)) {
-                        MoneyField(
+                        MoneyDial(
                             value = if (yearly) viewModel.yearlyText else viewModel.monthlyText,
                             onValueChange = { if (yearly) viewModel.yearlyText = it else viewModel.monthlyText = it },
                             label = if (yearly) "Budget for ${thisMonth.year}" else "Budget every month",
-                            large = true,
                         )
                         AnimatedVisibility(plan.isSet, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                             val monthBudget = plan.budgetFor(thisMonth, transactions)
@@ -327,8 +330,8 @@ fun BudgetPlanScreen(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 when (viewModel.carry) {
-                                    CarryMode.ASK -> "When a month ends, Home asks whether to add what's left to the next month."
-                                    CarryMode.ALWAYS -> "What's left is always added to the next month."
+                                    CarryMode.ASK -> "When a month ends, Home asks whether to add what's left to the next month, up to its own plan."
+                                    CarryMode.ALWAYS -> "What's left is always added to the next month, up to its own plan."
                                     CarryMode.NEVER -> "Every month starts fresh with its planned amount."
                                 } + " Overspending is never taken away.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -614,14 +617,11 @@ private fun PeriodCard(viewModel: BudgetPlanViewModel, plan: BudgetPlan) {
     val amount = AmountInput.toMinor(viewModel.periodText) ?: 0L
     Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MoneyField(viewModel.periodText, { viewModel.periodText = it }, label = "Budget " + periodName(viewModel.periodDays), large = true)
-            Text("Every", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 4.dp))
+            MoneyDial(viewModel.periodText, { viewModel.periodText = it }, label = "Budget " + periodName(viewModel.periodDays))
+            com.leftovers.app.ui.components.FormLabel("Every")
             // Common lengths, up to three months, without typing (#61).
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(7 to "Week", 14 to "2 weeks", 28 to "4 weeks", 42 to "6 weeks", 56 to "8 weeks", 84 to "12 weeks").forEach { (d, label) ->
-                    com.leftovers.app.ui.components.Chip(label, { viewModel.periodDays = d }, selected = viewModel.periodDays == d)
-                }
-            }
+            val lengths = listOf(7 to "Week", 14 to "2 weeks", 28 to "4 weeks", 42 to "6 weeks", 56 to "8 weeks", 84 to "12 weeks")
+            com.leftovers.app.ui.components.ChoiceRail(lengths.map { it.first }, viewModel.periodDays, { d -> lengths.first { it.first == d }.second }, { viewModel.periodDays = it })
             // Any other length: a day either way, held to go faster.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 com.leftovers.app.ui.components.RoundButton(Lucide.Minus, "A day shorter", { viewModel.periodDays = (viewModel.periodDays - 1).coerceAtLeast(1) }, enabled = viewModel.periodDays > 1)
@@ -689,7 +689,7 @@ private fun RangeCard(viewModel: BudgetPlanViewModel) {
     val amount = AmountInput.toMinor(viewModel.rangeText) ?: 0L
     Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MoneyField(viewModel.rangeText, { viewModel.rangeText = it }, label = "Budget for these dates", large = true)
+            MoneyDial(viewModel.rangeText, { viewModel.rangeText = it }, label = "Budget for these dates")
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.glass).pressable({ picking = true }).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -712,15 +712,11 @@ private fun RangeCard(viewModel: BudgetPlanViewModel) {
                     placeholder = "Entries tagged, like #trip", modifier = Modifier.fillMaxWidth(),
                 )
                 val accountList by viewModel.accountList.collectAsStateWithLifecycle()
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.leftovers.app.ui.components.Chip("Any account", { viewModel.rangeAccount = null }, selected = viewModel.rangeAccount == null)
-                    accountList.forEach { a ->
-                        com.leftovers.app.ui.components.Chip(
-                            a.name, { viewModel.rangeAccount = a.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[a.icon],
-                            iconTint = androidx.compose.ui.graphics.Color(a.color), selected = viewModel.rangeAccount == a.id,
-                        )
-                    }
-                }
+                com.leftovers.app.ui.components.AccountCards(
+                    listOf(com.leftovers.app.ui.components.AccountChoice(null, "Any account", null, c.textTertiary, null)) + accountChoices(accountList),
+                    viewModel.rangeAccount,
+                    { viewModel.rangeAccount = it },
+                )
                 val tag = viewModel.rangeTagText.trim().removePrefix("#")
                 Text(
                     when {

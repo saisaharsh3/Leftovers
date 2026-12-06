@@ -1,0 +1,7 @@
+Know what's safe to spend today. No account, no ads: your money stays on your phone.
+
+New in this version:
+• Screenshots can be allowed with App lock on
+• A sum too big for one amount says so
+• Tap any number in a sum on the keypad to change it, from earlier pre-releases
+• Subscriptions every so many days, weeks, months or years

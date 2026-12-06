@@ -36,6 +36,11 @@ data class Debt(
     val settledOn: Long? = null,
     /** Came from, or was sent to, a friend's Leftovers: the id they both know it by, so it's never added twice. */
     val sharedId: String? = null,
+    /**
+     * Owed for an entry that isn't paid yet ([splitOf] is the entry): a bill to pay later (negative, you owe them) or
+     * income still to come in (positive, they owe you). Neither touches an account until it's settled into one.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "0") val unpaid: Boolean = false,
 ) {
     val photos: List<String> get() = receiptPath?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
 

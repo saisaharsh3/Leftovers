@@ -61,6 +61,8 @@ object StatementPdf {
         val spentMinor: Long,
         /** Null when no budget is set. */
         val budgetMinor: Long?,
+        /** The spending that uses up the budget: not from accounts left out of it. */
+        val budgetSpentMinor: Long = spentMinor,
         /** Spending in the month or year before, for the comparison line. */
         val previousSpentMinor: Long,
         val categories: List<CategoryTotal>,
@@ -74,7 +76,7 @@ object StatementPdf {
         val owed: List<Owed> = emptyList(),
     ) {
         val isYear: Boolean get() = month == null
-        val leftMinor: Long? get() = budgetMinor?.let { it - spentMinor }
+        val leftMinor: Long? get() = budgetMinor?.let { it - budgetSpentMinor }
 
         /** Percent change in spending from the period before; null when there's nothing to compare with. */
         val changePercent: Int?
@@ -98,12 +100,13 @@ object StatementPdf {
         fun inPeriod(d: LocalDate) = if (month != null) YearMonth.from(d) == month else d.year == year
         fun inPrevious(d: LocalDate) = if (month != null) YearMonth.from(d) == month.minusMonths(1) else d.year == year - 1
         val items = all.filter { inPeriod(it.date) }.sortedByDescending { it.date }
-        // A budget only counts when one is set; for a year, the months up to now.
-        val budget = if (!plan.isSet) null else months.filter { it <= YearMonth.from(today) }.sumOf { plan.budgetFor(it, all) }
+        // A budget only counts when it's one for calendar months; for a year, the months up to now, each month's own
+        // plan once (what a month carried on is already in the next one's), so carrying over isn't counted twice.
+        val budget = plan.budgetOver(months.filter { it <= YearMonth.from(today) }, all).takeIf { it > 0 }
         // Subscriptions and recurring payments due in the period, up to today.
         val charges = months.flatMap { m ->
-            recurring.filter { it.active && !it.once && it.type == TxType.EXPENSE && it.toRecurring().isDueIn(m) }
-                .map { Charge(it.name, it.toRecurring().chargeDate(m), it.amountMinor) }
+            recurring.filter { it.active && !it.once && it.type == TxType.EXPENSE }
+                .flatMap { r -> r.toRecurring().chargesIn(m).map { Charge(r.name, it, r.amountMinor) } }
         }.filter { it.date <= today }.sortedBy { it.date }
         return Statement(
             month = month,
@@ -111,6 +114,8 @@ object StatementPdf {
             incomeMinor = items.totalOf(TxType.INCOME),
             spentMinor = items.totalOf(TxType.EXPENSE),
             budgetMinor = budget,
+            // Spending from accounts left out of the budget (#33) doesn't use it up, as everywhere else.
+            budgetSpentMinor = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget }.sumOf { it.amountMinor },
             previousSpentMinor = all.filter { inPrevious(it.date) }.totalOf(TxType.EXPENSE),
             categories = items.categoryTotals(TxType.EXPENSE),
             biggest = items.filter { it.type == TxType.EXPENSE }.sortedByDescending { it.amountMinor }.take(5),

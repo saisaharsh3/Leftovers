@@ -11,9 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         Category::class, Transaction::class, Recurring::class, Goal::class, GoalDeposit::class,
         Account::class, Transfer::class, SmsSuggestion::class, Debt::class, DeletedTransaction::class,
-        SeenMessage::class,
+        SeenMessage::class, ShoppingItem::class, RepeatingTransfer::class,
     ],
-    version = 30,
+    version = 35,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun backupDao(): BackupDao
     abstract fun debtDao(): DebtDao
     abstract fun deletedDao(): DeletedDao
+    abstract fun shoppingDao(): ShoppingDao
 
     companion object {
         fun build(context: Context): AppDatabase =
@@ -34,6 +35,56 @@ abstract class AppDatabase : RoomDatabase() {
                 .addCallback(SeedCategories)
                 .addMigrations(*ALL_MIGRATIONS)
                 .build()
+    }
+}
+
+/** v34: subscriptions every so many days or weeks, not only by the month (#89, #91). */
+/** v35: what kind each account is (money, investments, things, a card or loan), and entries not paid yet. */
+private val MIGRATION_34_35 = object : Migration(34, 35) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'cash'")
+        db.execSQL("ALTER TABLE `debts` ADD COLUMN `unpaid` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+private val MIGRATION_33_34 = object : Migration(33, 34) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `recurring` ADD COLUMN `everyDays` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** v32: things bought from the shopping list are kept a while, for Buy again and last time's prices. */
+/** v33: a transfer's amount in an account's own currency, and transfers that repeat. */
+private val MIGRATION_32_33 = object : Migration(32, 33) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transfers` ADD COLUMN `fromNativeMinor` INTEGER")
+        db.execSQL("ALTER TABLE `transfers` ADD COLUMN `toNativeMinor` INTEGER")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `repeating_transfers` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `fromAccountId` INTEGER NOT NULL, " +
+                "`toAccountId` INTEGER NOT NULL, `amountMinor` INTEGER NOT NULL, `dayOfMonth` INTEGER NOT NULL, `startMonth` TEXT NOT NULL, " +
+                "`lastPostedMonth` TEXT, `everyMonths` INTEGER NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`fromAccountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`toAccountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_repeating_transfers_fromAccountId` ON `repeating_transfers` (`fromAccountId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_repeating_transfers_toAccountId` ON `repeating_transfers` (`toAccountId`)")
+    }
+}
+
+private val MIGRATION_31_32 = object : Migration(31, 32) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `shopping_items` ADD COLUMN `boughtAt` INTEGER")
+    }
+}
+
+/** v31: the shopping list. */
+private val MIGRATION_30_31 = object : Migration(30, 31) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `shopping_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                "`quantity` REAL NOT NULL, `unit` TEXT NOT NULL, `rateMinor` INTEGER, `link` TEXT, `inCart` INTEGER NOT NULL, " +
+                "`position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+        )
     }
 }
 
@@ -403,4 +454,4 @@ val DefaultCategories = listOf(
 
 /** Every upgrade step, oldest first; also used by the migration tests. */
 internal val ALL_MIGRATIONS: Array<Migration>
-    get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30)
+    get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35)

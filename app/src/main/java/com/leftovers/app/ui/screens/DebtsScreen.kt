@@ -167,11 +167,11 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                     Row(Modifier.padding(22.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text("You're owed", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                            Text(money.format(owedToYou), style = MaterialTheme.typography.headlineSmall, color = c.positive)
+                            Text(money.format(owedToYou), style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.headlineSmall), color = c.positive)
                         }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                             Text("You owe", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                            Text(money.format(youOwe), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                            Text(money.format(youOwe), style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.headlineSmall), color = c.textPrimary)
                         }
                     }
                 }
@@ -219,7 +219,9 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 Spacer(Modifier.padding(start = 8.dp))
                             }
                             // Nothing to pay back until an amount is in.
-                            if (!b.pendingOnly) Chip(if (b.netMinor > 0) "Received" else "Paid back", { settling = b.person }, icon = Lucide.Check)
+                            // A bill not paid yet is paid, not paid back; income not received yet is received.
+                            val bill = b.entries.filter { !it.repayment }.all { it.unpaid }
+                            if (!b.pendingOnly) Chip(if (b.netMinor > 0) "Received" else if (bill) "Paid" else "Paid back", { settling = b.person }, icon = Lucide.Check)
                         }
                         b.entries.forEach { d ->
                             RowDivider(inset = 16.dp)
@@ -228,7 +230,7 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    listOfNotNull("Split".takeIf { d.splitOf != null }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                    listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textSecondary,
                                     modifier = Modifier.weight(1f),
@@ -238,7 +240,13 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 }
                                 Text(
                                     if (d.isPending) (if (d.theyOwe) "Lent · amount pending" else "Borrowed · amount pending")
-                                    else (if (d.repayment) (if (d.amountMinor < 0) "Received " else "Paid back ") else if (d.amountMinor > 0) "Lent " else "Borrowed ") + money.format(abs(d.amountMinor)),
+                                    else when {
+                                        d.repayment && d.amountMinor < 0 -> "Received "
+                                        d.repayment -> if (d.unpaid) "Paid " else "Paid back "
+                                        d.unpaid -> if (d.amountMinor > 0) "To receive " else "To pay "
+                                        d.amountMinor > 0 -> "Lent "
+                                        else -> "Borrowed "
+                                    } + money.format(abs(d.amountMinor)),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = c.textPrimary,
                                 )
@@ -304,7 +312,7 @@ private fun SettledDetails(d: Debt, accounts: List<com.leftovers.app.data.Accoun
         "On" to LocalDate.ofEpochDay(d.epochDay).friendlyLabel(),
         "Settled" to (d.settledOn?.let { LocalDate.ofEpochDay(it).friendlyLabel() } ?: "Paid back"),
         (if (lent) "Paid from" else "Received into") to (accounts.firstOrNull { it.id == d.accountId }?.name ?: "No account"),
-        ("From" to "A split bill").takeIf { d.splitOf != null },
+        ("From" to "A split bill").takeIf { d.splitOf != null && !d.unpaid },
         "Added" to java.time.Instant.ofEpochMilli(d.createdAt).atZone(java.time.ZoneId.systemDefault()).let {
             it.toLocalDate().friendlyLabel() + " · " + it.toLocalTime().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
         },
@@ -398,37 +406,35 @@ fun DebtEditor(
             GlassTextField(person, { person = it.take(30) }, placeholder = "e.g. Nick", label = if (lent) "To" else "From")
             val matches = people.filter { it.contains(person.trim(), ignoreCase = true) && !it.equals(person.trim(), ignoreCase = true) }.take(6)
             if (matches.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     matches.forEach { Chip(it, { person = it }) }
                 }
             }
-            MoneyField(amountText, { amountText = it }, label = if (amount > 0) "Amount" else "Amount (leave empty if you don't know it yet)")
+            MoneyDial(
+                amountText, { amountText = it },
+                modifier = Modifier.padding(vertical = 6.dp),
+                label = if (lent) "How much you lent" else "How much you borrowed",
+                hint = if (amount > 0) null else "Leave it at 0 if you don't know yet",
+            )
             // Lending takes the money out of this account until it's paid back; borrowing puts it in.
             if (accounts.size > 1 || (accounts.isNotEmpty() && accountId == null)) {
-                Text(
-                    if (lent) "Paid from" else "Received into",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { a ->
-                        Chip(a.name, { accountId = a.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[a.icon], iconTint = androidx.compose.ui.graphics.Color(a.color), selected = accountId == a.id)
-                    }
-                    if (initial.accountId == null && initial.id != 0L) Chip("No account", { accountId = null }, selected = accountId == null)
-                }
+                com.leftovers.app.ui.components.FormLabel(if (lent) "Paid from" else "Received into")
+                val none = if (initial.accountId == null && initial.id != 0L) {
+                    listOf(com.leftovers.app.ui.components.AccountChoice(null, "No account", null, c.textTertiary, null))
+                } else emptyList()
+                com.leftovers.app.ui.components.AccountCards(accountChoices(accounts) + none, accountId, { accountId = it })
             }
             GlassTextField(note, { note = it.take(60) }, placeholder = "e.g. Dinner at Toit", label = "Note")
             // Photos of the bill, chat screenshots or payment receipts. Everything wraps on narrow phones.
             if (photos.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     photos.forEach { p ->
                         ReceiptThumb(p, onOpen = { viewing = p }, size = 64.dp)
                     }
                 }
             }
             if (photos.size < MAX_DEBT_PHOTOS) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Photo", {
                         val (uri, file) = ReceiptStore.newCameraUri(context)
                         cameraFile = file
@@ -533,8 +539,10 @@ fun SettleSheet(
     val owed = abs(balance.netMinor)
     val theyPay = balance.netMinor > 0
     var amountText by rememberSaveable { mutableStateOf(AmountInput.fromMinor(owed)) }
-    val noAccountYet = balance.entries.all { it.accountId == null }
-    var accountId by rememberSaveable { mutableStateOf(balance.entries.firstNotNullOfOrNull { it.accountId }) }
+    // A bill not paid yet (or income still to come) is paid from, or into, an account now: there's no "No account".
+    val unpaid = balance.entries.any { it.unpaid }
+    val noAccountYet = balance.entries.all { it.accountId == null } && !unpaid
+    var accountId by rememberSaveable { mutableStateOf(balance.entries.firstNotNullOfOrNull { it.accountId } ?: accounts.firstOrNull()?.id?.takeIf { unpaid }) }
     val amount = AmountInput.toMinor(amountText) ?: 0L
     val all = amount >= owed
     GlassSheet(onDismiss) {
@@ -542,26 +550,27 @@ fun SettleSheet(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(if (theyPay) "${balance.person} paid you back" else "You paid ${balance.person} back", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(
+                when {
+                    unpaid && theyPay -> "${balance.person} paid you"
+                    unpaid -> "You paid ${balance.person}"
+                    theyPay -> "${balance.person} paid you back"
+                    else -> "You paid ${balance.person} back"
+                },
+                style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             Text(
                 if (theyPay) "They owe you ${money.format(owed)}. Change the amount if they paid part of it." else "You owe ${money.format(owed)}. Change the amount if you paid part of it.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textSecondary,
             )
-            MoneyField(amountText, { amountText = it }, label = "Amount")
-            if (accounts.size > 1 || noAccountYet) {
-                Text(
-                    if (theyPay) "Received into" else "Paid from",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(start = 6.dp),
+            MoneyDial(amountText, { amountText = it }, label = "Amount")
+            if (accounts.size > 1 || noAccountYet || (unpaid && accounts.isNotEmpty())) {
+                com.leftovers.app.ui.components.FormLabel(if (theyPay) "Received into" else "Paid from")
+                com.leftovers.app.ui.components.AccountCards(
+                    accountChoices(accounts) + listOfNotNull(com.leftovers.app.ui.components.AccountChoice(null, "No account", null, LocalAppColors.current.textTertiary, null).takeIf { noAccountYet }),
+                    accountId,
+                    { accountId = it },
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    accounts.forEach { a ->
-                        Chip(a.name, { accountId = a.id }, icon = com.leftovers.app.ui.icons.CategoryIcons[a.icon], iconTint = androidx.compose.ui.graphics.Color(a.color), selected = accountId == a.id)
-                    }
-                    if (noAccountYet) Chip("No account", { accountId = null }, selected = accountId == null)
-                }
             }
             Spacer(Modifier.height(2.dp))
             PrimaryButton(

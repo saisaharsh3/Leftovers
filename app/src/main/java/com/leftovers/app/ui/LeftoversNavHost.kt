@@ -38,6 +38,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.animateFloat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,6 +114,7 @@ import com.leftovers.app.ui.screens.StatsScreen
 import com.leftovers.app.ui.screens.SubscriptionsScreen
 import com.leftovers.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private object Routes {
     const val HOME = "home"
@@ -118,7 +123,7 @@ private object Routes {
     const val PLAN = "plan"
     const val DEBTS = "debts"
     const val DELETED = "deleted"
-    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}"
+    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}"
     const val EDIT = "edit/{id}"
     const val BUDGET = "budget"
     const val BUDGET_PLAN = "budget/plan"
@@ -126,19 +131,30 @@ private object Routes {
     /** [open] is a subscription to show straight away, or -1. */
     fun subscriptions(income: Boolean = false, open: Long = -1) = "subscriptions?income=$income&open=$open"
     const val GOALS = "goals"
+    const val SHOPPING = "shopping"
+    const val DETECTED = "detected"
     const val GOAL = "goals/{id}"
     const val ACCOUNTS = "accounts"
     const val RECAP = "recap/{month}"
     const val SETTINGS = "settings"
+    /** Settings opened at one of its pages ([SettingsIndex]'s titles). */
+    const val SETTINGS_PAGE = "settings-page/{page}"
+    fun settingsPage(page: String) = "settings-page/" + android.net.Uri.encode(page)
     const val NOTICES = "notices"
     const val CATEGORIES = "categories"
-    const val HELP = "help"
+    const val HELP = "help?focus={focus}"
+    /** Help & features; a page's intro key as [focus] opens it on that page's steps. */
+    fun help(focus: String = "") = "help?focus=$focus"
     const val ASSISTANT = "assistant?ask={ask}"
     /** Opens the assistant; a non-empty [ask] is sent as the first question. */
     fun assistant(ask: String = "") = "assistant?ask=" + android.net.Uri.encode(ask)
 
-    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L) =
-        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms"
+    /** [transfer]: opens on the Transfer page, from (or to) that account; 0 for no account in particular. */
+    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L) =
+        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer"
+
+    /** A saved transfer, opened on the Transfer page to change or delete it. */
+    fun editTransfer(id: Long) = add(editTransfer = id)
     fun edit(id: Long) = "edit/$id"
     fun goal(id: Long) = "goals/$id"
     fun recap(month: String) = "recap/$month"
@@ -186,8 +202,15 @@ private fun NavGraphBuilder.screen(
 fun LeftoversNavHost(
     openAdd: Boolean = false,
     onOpenAddHandled: () -> Unit = {},
+    shortcutScreen: String? = null,
+    onShortcutHandled: () -> Unit = {},
     sharedOwed: com.leftovers.app.util.SharedOwed.Shared? = null,
     onSharedHandled: () -> Unit = {},
+    sharedEntries: com.leftovers.app.util.SharedEntries.Shared? = null,
+    onSharedEntriesHandled: () -> Unit = {},
+    /** Text shared into Leftovers from another app, like a bank message (#76). */
+    sharedText: String? = null,
+    onSharedTextHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -212,6 +235,29 @@ fun LeftoversNavHost(
     val backdrop = rememberLayerBackdrop(onDraw = onDrawBackdrop)
     val popups = remember { com.leftovers.app.ui.components.PopupLayer() }
 
+    // A newer version found while the app is in use: said once at the top, on whatever screen is open.
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val appSettings by remember { (appContext as com.leftovers.app.LeftoversApp).container.settings.settings }
+        .collectAsStateWithLifecycle(null)
+    var updateBanner by remember { mutableStateOf<com.leftovers.app.util.UpdateCheck.Release?>(null) }
+    LaunchedEffect(appSettings?.updateAvailable, appSettings?.updateSeen) {
+        val found = appSettings?.updateAvailable?.takeIf { it != appSettings?.updateSeen } ?: return@LaunchedEffect
+        val release = com.leftovers.app.util.UpdateCheck.decode(found)
+            ?.takeIf { com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(appContext, it) } ?: return@LaunchedEffect
+        if (!com.leftovers.app.util.UpdateCheck.bannerOnce(appContext, found)) return@LaunchedEffect
+        updateBanner = release
+        delay(8000)
+        updateBanner = null
+    }
+    // A page a new user hasn't opened before gets its intro once they've arrived, not over the way in.
+    var pageIntro by remember { mutableStateOf<com.leftovers.app.util.PageIntros.Intro?>(null) }
+    LaunchedEffect(currentRoute, appSettings?.pageIntros) {
+        pageIntro = null
+        val s = appSettings ?: return@LaunchedEffect
+        val due = com.leftovers.app.util.PageIntros.due(currentRoute, s.pageIntros, s.introsSeen) ?: return@LaunchedEffect
+        delay(650)
+        pageIntro = due
+    }
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(2400)
@@ -229,6 +275,17 @@ fun LeftoversNavHost(
             nav.navigate(Routes.add())
             onOpenAddHandled()
         }
+    }
+    // A long press on the app icon: straight to adding income, or to the shopping list.
+    LaunchedEffect(shortcutScreen) {
+        when (shortcutScreen) {
+            com.leftovers.app.util.AppShortcuts.SCREEN_INCOME -> nav.navigate(Routes.add(income = true))
+            com.leftovers.app.util.AppShortcuts.SCREEN_SHOPPING -> nav.navigate(Routes.SHOPPING)
+            // From the notification that a new version is out.
+            com.leftovers.app.util.AppShortcuts.SCREEN_UPDATES -> nav.navigate(Routes.NOTICES) { launchSingleTop = true }
+            else -> return@LaunchedEffect
+        }
+        onShortcutHandled()
     }
 
     val swipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
@@ -331,20 +388,60 @@ fun LeftoversNavHost(
                             onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                             onOpenNotices = { nav.navigate(Routes.NOTICES) },
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
+                            onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onReviewSms = { s -> nav.navigate(Routes.add(s.epochDay, s.amountMinor, s.merchant, s.id)) },
+                            onOpenDetected = { nav.navigate(Routes.DETECTED) },
                             onOpenRecap = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) },
+                            onOpenDetection = { nav.navigate(Routes.settingsPage(com.leftovers.app.ui.screens.SettingsIndex.DETECTION)) },
+                            onTransfer = { nav.navigate(Routes.add(transfer = it ?: 0L)) },
                             onOpenAssistant = { nav.navigate(Routes.assistant()) },
                             onOpenDebts = { nav.navigate(Routes.DEBTS) },
+                            onOpenShopping = { nav.navigate(Routes.SHOPPING) },
                             onOpenSubscription = { r -> nav.navigate(Routes.subscriptions(r.type == TxType.INCOME, r.id)) },
                         )
                     }
                     screen(Routes.ASSISTANT, listOf(navArgument("ask") { type = NavType.StringType; defaultValue = "" })) { entry ->
-                        AssistantScreen(onBack = back, ask = entry.arguments?.getString("ask").orEmpty())
+                        AssistantScreen(onBack = back, ask = entry.arguments?.getString("ask").orEmpty(), onOpen = { target ->
+                            // A tab opens as if tapped in the tab bar, leaving the chat behind, so the app is just the app
+                            // again (the chat is kept by the activity and is there on coming back). Other pages open over
+                            // the chat, so back returns to it.
+                            val place = when (target) {
+                                is com.leftovers.app.ai.OpenTarget.Page -> target.place
+                                is com.leftovers.app.ai.OpenTarget.Entry -> { nav.navigate(Routes.edit(target.id)); return@AssistantScreen }
+                                is com.leftovers.app.ai.OpenTarget.Goal -> { nav.navigate(Routes.goal(target.id)); return@AssistantScreen }
+                                is com.leftovers.app.ai.OpenTarget.Subscription -> { nav.navigate(Routes.subscriptions(target.income, target.id)); return@AssistantScreen }
+                                is com.leftovers.app.ai.OpenTarget.Recap -> { nav.navigate(Routes.recap(target.period)); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.Help -> { nav.navigate(Routes.help()); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.Detected -> { nav.navigate(Routes.DETECTED); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.AddIncome -> { nav.navigate(Routes.add(income = true)); return@AssistantScreen }
+                                com.leftovers.app.ai.OpenTarget.Transfer -> { nav.navigate(Routes.add(transfer = 0L)); return@AssistantScreen }
+                            }
+                            when (place) {
+                                com.leftovers.app.util.HelpGuide.Place.HOME -> nav.switchTab(Routes.HOME)
+                                com.leftovers.app.util.HelpGuide.Place.ACTIVITY -> nav.switchTab(Routes.ACTIVITY)
+                                com.leftovers.app.util.HelpGuide.Place.INSIGHTS -> nav.switchTab(Routes.INSIGHTS)
+                                com.leftovers.app.util.HelpGuide.Place.PLAN -> nav.switchTab(Routes.PLAN)
+                                com.leftovers.app.util.HelpGuide.Place.ADD -> nav.navigate(Routes.add())
+                                com.leftovers.app.util.HelpGuide.Place.ACCOUNTS -> nav.navigate(Routes.ACCOUNTS)
+                                com.leftovers.app.util.HelpGuide.Place.BUDGET -> nav.navigate(Routes.BUDGET)
+                                com.leftovers.app.util.HelpGuide.Place.BUDGET_PLAN -> nav.navigate(Routes.BUDGET_PLAN)
+                                com.leftovers.app.util.HelpGuide.Place.SUBSCRIPTIONS -> nav.navigate(Routes.subscriptions())
+                                com.leftovers.app.util.HelpGuide.Place.GOALS -> nav.navigate(Routes.GOALS)
+                                com.leftovers.app.util.HelpGuide.Place.DEBTS -> nav.navigate(Routes.DEBTS)
+                                com.leftovers.app.util.HelpGuide.Place.CATEGORIES -> nav.navigate(Routes.CATEGORIES)
+                                com.leftovers.app.util.HelpGuide.Place.SETTINGS -> nav.navigate(Routes.SETTINGS)
+                                com.leftovers.app.util.HelpGuide.Place.DELETED -> nav.navigate(Routes.DELETED)
+                                com.leftovers.app.util.HelpGuide.Place.NOTICES -> nav.navigate(Routes.NOTICES)
+                                com.leftovers.app.util.HelpGuide.Place.SHOPPING -> nav.navigate(Routes.SHOPPING)
+                                com.leftovers.app.util.HelpGuide.Place.ASSISTANT -> {}
+                            }
+                        })
                     }
                     screen(Routes.ACTIVITY) {
                         HistoryScreen(
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
+                            onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onAddForDay = { nav.navigate(Routes.add(day = it.toEpochDay())) },
                             onOpenSubscriptions = { income -> nav.navigate(Routes.subscriptions(income)) },
                             requestedFilter = activityRequest,
@@ -357,6 +454,7 @@ fun LeftoversNavHost(
                             onOpenRecap = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenYear = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
+                            onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onAskAi = { nav.navigate(Routes.assistant(it)) },
                         )
                     }
@@ -370,6 +468,7 @@ fun LeftoversNavHost(
                             onOpenGoal = { nav.navigate(Routes.goal(it)) },
                             onOpenCategories = { nav.navigate(Routes.CATEGORIES) },
                             onOpenDebts = { nav.navigate(Routes.DEBTS) },
+                            onOpenShopping = { nav.navigate(Routes.SHOPPING) },
                         )
                     }
                     screen(Routes.NOTICES) { NoticesScreen(onBack = back) }
@@ -382,6 +481,11 @@ fun LeftoversNavHost(
                             navArgument("amount") { type = NavType.LongType; defaultValue = -1L },
                             navArgument("note") { type = NavType.StringType; defaultValue = "" },
                             navArgument("sms") { type = NavType.LongType; defaultValue = -1L },
+                            // A bank message shared into Leftovers (#76): the add screen reads it and fills itself in.
+                            navArgument("text") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("income") { type = NavType.BoolType; defaultValue = false },
+                            navArgument("transfer") { type = NavType.LongType; defaultValue = -1L },
+                            navArgument("editTransfer") { type = NavType.LongType; defaultValue = -1L },
                         ),
                     ) {
                         EditorScreen(
@@ -434,8 +538,22 @@ fun LeftoversNavHost(
                         )
                     }
                     screen(Routes.GOALS) { GoalsScreen(onBack = back, onOpenGoal = { nav.navigate(Routes.goal(it)) }) }
+                    screen(Routes.SHOPPING) { com.leftovers.app.ui.screens.ShoppingListScreen(onBack = back) }
+                    screen(Routes.DETECTED) {
+                        com.leftovers.app.ui.screens.DetectedPaymentsScreen(
+                            onBack = back,
+                            onReviewSms = { s -> nav.navigate(Routes.add(s.epochDay, s.amountMinor, s.merchant, s.id)) },
+                        )
+                    }
                     screen(Routes.GOAL, idArg) { GoalDetailScreen(onBack = back) }
-                    screen(Routes.ACCOUNTS) { AccountsScreen(onBack = back, onOpenTransaction = { nav.navigate(Routes.edit(it)) }) }
+                    screen(Routes.ACCOUNTS) {
+                        AccountsScreen(
+                            onBack = back,
+                            onOpenTransaction = { nav.navigate(Routes.edit(it)) },
+                            onTransfer = { nav.navigate(Routes.add(transfer = it ?: 0L)) },
+                            onOpenDebts = { nav.navigate(Routes.DEBTS) },
+                        )
+                    }
                     screen(Routes.RECAP, listOf(navArgument("month") { type = NavType.StringType })) { RecapScreen(onClose = back) }
                     screen(Routes.SETTINGS) {
                         SettingsScreen(
@@ -443,18 +561,34 @@ fun LeftoversNavHost(
                             onManageCategories = { nav.navigate(Routes.CATEGORIES) },
                             onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) },
                             onOpenDeleted = { nav.navigate(Routes.DELETED) },
-                            onOpenHelp = { nav.navigate(Routes.HELP) },
+                            onOpenHelp = { nav.navigate(Routes.help()) },
                         )
                     }
-                    screen(Routes.HELP) {
-                        com.leftovers.app.ui.screens.HelpScreen(onBack = back) { place ->
+                    screen(Routes.SETTINGS_PAGE, listOf(navArgument("page") { type = NavType.StringType })) { entry ->
+                        SettingsScreen(
+                            onBack = back,
+                            onManageCategories = { nav.navigate(Routes.CATEGORIES) },
+                            onOpenAccounts = { nav.navigate(Routes.ACCOUNTS) },
+                            onOpenDeleted = { nav.navigate(Routes.DELETED) },
+                            onOpenHelp = { nav.navigate(Routes.help()) },
+                            startPage = entry.arguments?.getString("page"),
+                        )
+                    }
+                    screen(Routes.HELP, listOf(navArgument("focus") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                        com.leftovers.app.ui.screens.HelpScreen(
+                            onBack = back,
+                            focus = entry.arguments?.getString("focus").orEmpty(),
+                            onAsk = { nav.navigate(Routes.assistant()) },
+                        ) { place ->
                             when (place) {
-                                // Everything opens on top of the guide, tabs too, so going back always returns here.
-                                // (Switching tabs would clear the guide away, or, for Home, put it straight back.)
-                                com.leftovers.app.util.HelpGuide.Place.HOME -> nav.navigate(Routes.HOME)
-                                com.leftovers.app.util.HelpGuide.Place.ACTIVITY -> nav.navigate(Routes.ACTIVITY)
-                                com.leftovers.app.util.HelpGuide.Place.INSIGHTS -> nav.navigate(Routes.INSIGHTS)
-                                com.leftovers.app.util.HelpGuide.Place.PLAN -> nav.navigate(Routes.PLAN)
+                                // A tab opens as if tapped in the tab bar, leaving Settings and the guide behind, so
+                                // the app works as usual from there. Opened on top of the guide, a tab was a second
+                                // copy of it, and the tab bar and back went the wrong way after. Other pages open over
+                                // the guide, and back returns to it.
+                                com.leftovers.app.util.HelpGuide.Place.HOME -> nav.switchTab(Routes.HOME)
+                                com.leftovers.app.util.HelpGuide.Place.ACTIVITY -> nav.switchTab(Routes.ACTIVITY)
+                                com.leftovers.app.util.HelpGuide.Place.INSIGHTS -> nav.switchTab(Routes.INSIGHTS)
+                                com.leftovers.app.util.HelpGuide.Place.PLAN -> nav.switchTab(Routes.PLAN)
                                 com.leftovers.app.util.HelpGuide.Place.ADD -> nav.navigate(Routes.add())
                                 com.leftovers.app.util.HelpGuide.Place.ACCOUNTS -> nav.navigate(Routes.ACCOUNTS)
                                 com.leftovers.app.util.HelpGuide.Place.BUDGET -> nav.navigate(Routes.BUDGET)
@@ -467,6 +601,7 @@ fun LeftoversNavHost(
                                 com.leftovers.app.util.HelpGuide.Place.DELETED -> nav.navigate(Routes.DELETED)
                                 com.leftovers.app.util.HelpGuide.Place.ASSISTANT -> nav.navigate(Routes.assistant())
                                 com.leftovers.app.util.HelpGuide.Place.NOTICES -> nav.navigate(Routes.NOTICES)
+                                com.leftovers.app.util.HelpGuide.Place.SHOPPING -> nav.navigate(Routes.SHOPPING)
                             }
                         }
                     }
@@ -490,7 +625,7 @@ fun LeftoversNavHost(
                 }
 
                 // Sits just above the tab bar, or at the bottom on screens without one.
-                val undoLift by animateDpAsState(if (onTab) 92.dp else 16.dp, label = "undoLift")
+                val undoLift by animateDpAsState((if (onTab) 92.dp else 16.dp) + undo.lift, label = "undoLift")
                 var lastUndo by remember { mutableStateOf<UndoRequest?>(null) }
                 undo.current?.let { lastUndo = it }
                 AnimatedVisibility(
@@ -519,8 +654,50 @@ fun LeftoversNavHost(
                     Toast(toast.orEmpty())
                 }
 
+                var lastBanner by remember { mutableStateOf<com.leftovers.app.util.UpdateCheck.Release?>(null) }
+                updateBanner?.let { lastBanner = it }
+                AnimatedVisibility(
+                    visible = updateBanner != null && currentRoute != Routes.NOTICES,
+                    // Drops in from the top edge and settles, a little slower than a toast: it's news, not a reply.
+                    enter = slideInVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow)) { -it * 2 } + fadeIn(tween(240)),
+                    exit = slideOutVertically(tween(240)) { -it * 2 } + fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+                ) {
+                    lastBanner?.let { release ->
+                        UpdateBanner(release) {
+                            updateBanner = null
+                            nav.navigate(Routes.NOTICES) { launchSingleTop = true }
+                        }
+                    }
+                }
+
                 // Money owed sent from a friend's Leftovers, from the link the app was opened with.
                 sharedOwed?.let { com.leftovers.app.ui.screens.SharedOwedSheet(it, onDismiss = onSharedHandled) }
+                sharedEntries?.let { com.leftovers.app.ui.screens.SharedEntriesSheet(it, onDismiss = onSharedEntriesHandled) }
+                // A message shared in: the add screen opens with it read, for a look before adding.
+                LaunchedEffect(sharedText) {
+                    sharedText?.let { text ->
+                        nav.navigate(Routes.add(text = text))
+                        onSharedTextHandled()
+                    }
+                }
+
+                // A new user's first visit to a page: what it is, what it can do and how, said once.
+                pageIntro?.let { shown ->
+                    fun seen() {
+                        pageIntro = null
+                        appScope.launch { (appContext as com.leftovers.app.LeftoversApp).container.settings.introSeen(shown.key) }
+                    }
+                    com.leftovers.app.ui.screens.PageIntroSheet(
+                        shown,
+                        onDone = ::seen,
+                        onMore = { seen(); nav.navigate(Routes.help(shown.key)) },
+                        onAsk = { seen(); nav.navigate(Routes.assistant("How do I use the ${shown.title} page?")) },
+                    )
+                }
 
                 // Pop-up cards, above the tab bar and everything else.
                 popups.Content()
@@ -534,10 +711,17 @@ private fun NavHostController.switchTab(route: String) {
     // left behind when moving to a tab, not kept. Kept, they were what came back on going to Home, so Home showed
     // Activity again and couldn't be reached.
     val detour = currentBackStack.value.any { e -> e.destination.route.let { it != null && it !in Routes.tabs && it != graph.route } }
+    if (detour) {
+        // Start again from Home alone. Popping only back to Home could stop at a second Home further up, leaving the
+        // screens under it (Settings, Help) for back to return to.
+        navigate(Routes.HOME) { popUpTo(graph.id) { inclusive = true } }
+        if (route != Routes.HOME) navigate(route) { launchSingleTop = true }
+        return
+    }
     navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = !detour }
+        popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
-        restoreState = !detour
+        restoreState = true
     }
 }
 
@@ -619,6 +803,32 @@ private fun DockItem(tab: Tab, selected: Boolean, compact: Boolean, onClick: () 
             Row {
                 Spacer(Modifier.width(8.dp))
                 Text(tab.label, style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+/** "Leftovers 1.12 is out": a glass pill with a download arrow that gently bobs, tapped to open Updates. */
+@Composable
+private fun UpdateBanner(release: com.leftovers.app.util.UpdateCheck.Release, onOpen: () -> Unit) {
+    val c = LocalAppColors.current
+    val bob by androidx.compose.animation.core.rememberInfiniteTransition(label = "bob").animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "bobY",
+    )
+    Glass(shape = CircleShape, strong = true, modifier = Modifier.clip(CircleShape).frosted().pressable(onOpen, pressedScale = 0.96f)) {
+        Row(Modifier.padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                Icon(Lucide.Download, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(18.dp).offset(y = (bob * 2.5f).dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    if (release.version.startsWith("Dev")) "A new Dev build is out" else "Leftovers ${release.version} is out",
+                    style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1,
+                )
+                Text("Tap to update", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1)
             }
         }
     }

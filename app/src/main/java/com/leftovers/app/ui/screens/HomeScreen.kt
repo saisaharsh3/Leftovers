@@ -1,5 +1,7 @@
 package com.leftovers.app.ui.screens
 
+import com.leftovers.app.data.billsToPay
+import com.leftovers.app.ui.components.privateAmount
 import com.leftovers.app.ui.components.LocalUndo
 import androidx.compose.foundation.layout.asPaddingValues
 import com.leftovers.app.ui.components.frosted
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
+import com.leftovers.app.data.billsOn
+import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.AccountWithBalance
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -126,6 +132,8 @@ data class HomeUiState(
     val oneBill: Boolean = true,
     /** What people owe for bills split with them, by the entry (your share) each came from. */
     val shares: Map<Long, List<com.leftovers.app.data.Debt>> = emptyMap(),
+    /** Entries not paid yet, by the entry: who's still to be paid, or still to pay. */
+    val unpaid: Map<Long, com.leftovers.app.data.Debt> = emptyMap(),
     val smsSuggestions: List<SmsSuggestion> = emptyList(),
     /** Last month, when its recap hasn't been seen yet. */
     val recapMonth: YearMonth? = null,
@@ -135,8 +143,14 @@ data class HomeUiState(
     val updateFound: String? = null,
     /** The newer version already seen in Notices. */
     val updateSeen: String? = null,
+    /** The one-time tip to show now, if any. */
+    val tip: com.leftovers.app.data.Tips.Tip? = null,
     /** Last month's leftover, while the user hasn't decided whether to carry it over. */
     val carryPrompt: Long? = null,
+    /** How much of [carryPrompt] carrying adds: all of it, up to a month's plan. */
+    val carryAdds: Long = 0,
+    /** The budget month [carryPrompt] would carry into: with a payday start it isn't always the calendar month. */
+    val carryInto: YearMonth? = null,
     /** Sum of every account's balance; null until accounts load. */
     val balance: Long? = null,
     val accountCount: Int = 0,
@@ -156,7 +170,7 @@ data class HomeUiState(
 )
 
 /** A subscription paid by hand whose day has come: which [month]'s, and its [date]. */
-data class DueBill(val item: RecurringItem, val month: YearMonth, val date: LocalDate)
+data class DueBill(val item: RecurringItem, val date: LocalDate)
 
 class HomeViewModel(
     private val repository: TransactionRepository,
@@ -179,6 +193,7 @@ class HomeViewModel(
         val cycle = s.plan.cycleOf(todayDate)
         val budgetItems = all.filter { it.date in cycle }
         val budget = s.plan.budgetFor(cycle.month, all)
+        val carryLeft = s.plan.pendingCarry(cycle.month, all)
         // Like switching wallets: the balance, spent, income and recent entries follow the chosen account.
         // The budget and safe-to-spend stay for all money together.
         val selected = accountList.firstOrNull { it.id == s.homeAccountId }
@@ -188,8 +203,15 @@ class HomeViewModel(
             loaded = true,
             month = month,
             budgetSet = s.plan.isSet,
-            today = dailyBudget(budget, budgetItems, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end),
-            spentToday = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.epochDay == todayDate.toEpochDay() }.sumOf { it.amountMinor },
+            today = dailyBudget(
+                budget, budgetItems, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
+                billsToday = if (s.plan.envelope) 0L else budgetItems.billsOn(todayDate, recurring),
+                // Never more than the accounts hold, or an envelope's own account (#87).
+                available = accountList.availableFor(s.plan, debts.billsToPay()),
+            ),
+            // Today's bills were set aside already, so they aren't counted against today (#74).
+            spentToday = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.epochDay == todayDate.toEpochDay() }.sumOf { it.amountMinor } -
+                (if (s.plan.isSet && !s.plan.envelope) items.billsOn(todayDate, recurring) else 0L),
             daysLeft = cycle.daysLeft(todayDate),
             monthSpent = shownMonth.totalOf(TxType.EXPENSE),
             monthIncome = shownMonth.totalOf(TxType.INCOME),
@@ -205,32 +227,44 @@ class HomeViewModel(
             else shownAll.filter { it.splitOf == null || shownAll.none { m -> m.id == it.splitOf } }.take(6)
                 .let { mains -> splitOrder(mains + shownAll.filter { p -> p.splitOf != null && mains.any { it.id == p.splitOf } }) },
             oneBill = s.splitsAsOneBill,
-            shares = debts.filter { it.splitOf != null && !it.repayment }.groupBy { it.splitOf!! },
+            shares = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! },
+            unpaid = debts.filter { it.unpaid && !it.settled && it.splitOf != null }.associateBy { it.splitOf!! },
             smsSuggestions = suggestions,
             recapMonth = month.minusMonths(1).takeIf { prev ->
                 todayDate.dayOfMonth <= 10 && s.recapSeen != prev.toString() && all.any { YearMonth.from(it.date) == prev }
             },
-            carryPrompt = s.plan.pendingCarry(cycle.month, all),
+            carryPrompt = carryLeft,
+            carryAdds = carryLeft?.let { s.plan.carryInto(cycle.month, it, all) } ?: 0,
+            carryInto = cycle.month,
             whatsNewSeen = s.whatsNewSeen,
             updateFound = s.updateAvailable,
             updateSeen = s.updateSeen,
             balance = selected?.balanceMinor ?: accountList.filterNot { it.outOfTotal }.sumOf { it.balanceMinor },
             accountCount = accountList.size,
             // Bills and salary aren't tied to an account, so the forecast is only for all money together.
-            forecast = if (selected == null) forecastMonthEnd(accountList.filterNot { it.outOfTotal }.sumOf { it.balanceMinor }, all, recurring, todayDate) else null,
+            forecast = if (selected == null) forecastMonthEnd(accountList.filterNot { it.outOfTotal }.sumOf { it.balanceMinor } - debts.billsToPay(), all, recurring, todayDate) else null,
             accounts = accountList,
             selectedAccount = selected,
             newDailyLimit = s.showNewDailyLimit,
             due = recurring.filter { it.active && it.manual }.mapNotNull { r ->
-                r.toRecurring().dueMonth(todayDate)?.let { m -> DueBill(r, m, r.toRecurring().chargeDate(m)) }
+                r.toRecurring().dueDate(todayDate)?.let { DueBill(r, it) }
             }.sortedBy { it.date },
             recurring = recurring,
             entries = all,
+            tip = com.leftovers.app.data.Tips.next(
+                seen = s.tipsSeen,
+                entries = all.size,
+                planSet = s.plan.isSet,
+                owed = debts.any { !it.unpaid },
+                accounts = accountList.size,
+                detecting = s.smsDetection,
+            ),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    fun answerCarry(carry: Boolean) {
-        viewModelScope.launch { settings.setCarryChoice(YearMonth.now().minusMonths(1), carry) }
+    /** The answer is for the month the card asked about: the one before [into], the budget month now. */
+    fun answerCarry(into: YearMonth, carry: Boolean) {
+        viewModelScope.launch { settings.setCarryChoice(into.minusMonths(1), carry) }
     }
 
     /** A one-off scheduled for later (#68), added today instead; Undo puts it back as scheduled. */
@@ -286,6 +320,93 @@ class HomeViewModel(
         viewModelScope.launch { sms.dismiss(id) }
     }
 
+    /** The category a detected payment would be added with: what was used for that payee before, else "Other". */
+    suspend fun guessCategory(s: SmsSuggestion): com.leftovers.app.data.Category? {
+        val categories = repository.categories.first()
+        val past = repository.getAllTransactions().map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
+        return guessFor(s, past, categories)
+    }
+
+    /**
+     * The category each detected payment would be added with, by its id, for the icons on its row. Worked out once,
+     * away from the screen, whenever the payments or entries change: going through every entry for each row as it
+     * was drawn made Home stutter on the way in and when scrolled past.
+     */
+    val detectedCategories: StateFlow<Map<Long, com.leftovers.app.data.Category>> =
+        combine(sms.suggestions, repository.allTransactions, repository.categories) { suggestions, all, categories ->
+            if (suggestions.isEmpty()) emptyMap()
+            else {
+                val past = all.map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
+                suggestions.mapNotNull { s -> guessFor(s, past, categories)?.let { s.id to it } }.toMap()
+            }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private fun guessFor(
+        s: SmsSuggestion,
+        past: List<com.leftovers.app.util.MerchantMemory.Past>,
+        categories: List<com.leftovers.app.data.Category>,
+    ): com.leftovers.app.data.Category? {
+        val id = if (!s.isIncome) com.leftovers.app.util.AutoAdd.category(s.merchant, past, categories)
+        else {
+            val usable = categories.filter { it.type == TxType.INCOME && !it.hidden }
+            com.leftovers.app.util.MerchantMemory.categoryFor(s.merchant, TxType.INCOME, past)?.takeIf { id -> usable.any { it.id == id } }
+                ?: (usable.firstOrNull { it.name.equals("Other", ignoreCase = true) } ?: usable.firstOrNull())?.id
+        }
+        return categories.firstOrNull { it.id == id }
+    }
+
+    /** Review (swiped right): added as it reads, on its own day and account, with its usual category. [onDone] gets the Undo. */
+    fun reviewAdd(s: SmsSuggestion, onDone: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            val t = addDetected(s) ?: return@launch
+            onDone {
+                repository.removeTransaction(t)
+                sms.putBack(s)
+            }
+        }
+    }
+
+    /**
+     * Add all: every one of [list] added as it reads, with its usual category, and one Undo that takes them all back.
+     * [onDone] gets how many were added, and the Undo.
+     */
+    fun addAllDetected(list: List<SmsSuggestion>, onDone: (Int, suspend () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            val added = list.mapNotNull { s -> addDetected(s)?.let { it to s } }
+            onDone(added.size) {
+                added.forEach { (t, s) ->
+                    repository.removeTransaction(t)
+                    sms.putBack(s)
+                }
+            }
+        }
+    }
+
+    /** A detected payment as an entry, on its own day and account, with the category it had before. */
+    private suspend fun addDetected(s: SmsSuggestion): com.leftovers.app.data.Transaction? {
+        val category = guessCategory(s) ?: return null
+        val account = s.accountId ?: settings.settings.first().defaultAccountId
+        val t = com.leftovers.app.data.Transaction(
+            amountMinor = s.amountMinor,
+            type = if (s.isIncome) TxType.INCOME else TxType.EXPENSE,
+            categoryId = category.id,
+            epochDay = s.epochDay,
+            note = s.merchant,
+            accountId = account,
+        )
+        val id = repository.saveTransaction(t)
+        sms.dismiss(s.id)
+        return t.copy(id = id)
+    }
+
+    /** Review (swiped left): not added. [onDone] gets the Undo. */
+    fun reviewSkip(s: SmsSuggestion, onDone: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            sms.dismiss(s.id)
+            onDone { sms.putBack(s) }
+        }
+    }
+
     /**
      * A detected payment that is [match]'s person paying you back (or you paying them): settled against what's
      * open with them instead of becoming income or spending. [onDone] gets the Undo.
@@ -305,8 +426,18 @@ class HomeViewModel(
     fun payDue(d: DueBill, amountMinor: Long, epochDay: Long, accountId: Long?, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = d.item.toRecurring()
-            val id = planning.payRecurring(r, d.month, amountMinor, epochDay, accountId)
+            val id = planning.payRecurring(r, d.date, amountMinor, epochDay, accountId)
             onDone { planning.unpayRecurring(r, id) }
+        }
+    }
+
+    /**
+     * [item]'s next charge paid before its day (#85): logged now, on [epochDay], and that month counts as done, so it
+     * isn't logged again on its day or set aside from the budget. The day it's due stays as it is. [onDone] gets the Undo.
+     */
+    fun payEarly(item: RecurringItem, amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int? = null, onDone: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            onDone(planning.payRecurringEarly(item.toRecurring(), amountMinor, epochDay, accountId, moveTo))
         }
     }
 
@@ -314,7 +445,7 @@ class HomeViewModel(
     fun skipDue(d: DueBill, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = d.item.toRecurring()
-            planning.skipRecurring(r, d.month)
+            planning.skipRecurring(r, d.date)
             onDone { planning.unpayRecurring(r, null) }
         }
     }
@@ -342,7 +473,7 @@ class HomeViewModel(
     fun linkPayment(s: SmsSuggestion, w: com.leftovers.app.data.SubscriptionMatch.Waiting, onDone: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch {
             val r = w.subscription.toRecurring()
-            val id = planning.payRecurring(r, w.month, s.amountMinor, s.epochDay, s.accountId)
+            val id = planning.payRecurring(r, w.charge, s.amountMinor, s.epochDay, s.accountId)
             sms.dismiss(s.id)
             onDone {
                 planning.unpayRecurring(r, id)
@@ -353,6 +484,11 @@ class HomeViewModel(
 
     fun showAccount(id: Long?) {
         viewModelScope.launch { settings.setHomeAccount(id) }
+    }
+
+    /** A tip closed or followed: it doesn't come back. */
+    fun tipSeen(key: String) {
+        viewModelScope.launch { settings.tipSeen(key) }
     }
 }
 
@@ -368,16 +504,27 @@ fun HomeScreen(
     onOpenGoals: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTransaction: (Long) -> Unit,
+    /** A transfer, opened on the Transfer page to change or delete it. */
+    onEditTransfer: (Long) -> Unit = {},
     onReviewSms: (SmsSuggestion) -> Unit,
     onOpenRecap: (YearMonth) -> Unit,
     onOpenAccounts: () -> Unit,
+    /** Opens the add screen's Transfer page, from (or to) the account shown; null for all accounts. */
+    onTransfer: (Long?) -> Unit = {},
     onOpenAssistant: () -> Unit,
     onOpenNotices: () -> Unit,
+    onOpenDetection: () -> Unit = {},
     onOpenDebts: () -> Unit = {},
+    onOpenShopping: () -> Unit = {},
+    /** Opens every detected payment, when there are more than Home lists. */
+    onOpenDetected: () -> Unit = {},
     /** Opens Subscriptions on this one: its day in the calendar, and its details. */
     onOpenSubscription: (RecurringItem) -> Unit = { onOpenSubscriptions(it.type == TxType.INCOME) },
     viewModel: HomeViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
+    val shoppingItems by (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.leftovers.app.LeftoversApp)
+        .container.shopping.items.collectAsStateWithLifecycle(initialValue = emptyList())
+    val toBuy = shoppingItems.any { !it.inCart }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val c = LocalAppColors.current
     val versionContext = androidx.compose.ui.platform.LocalContext.current
@@ -391,7 +538,8 @@ fun HomeScreen(
     // Dev builds): after that it's in Updates → Highlights. Seen before this change, the full version was kept.
     // Kept as "highlights:1.10": what the old What's new sheet left ("1.10.0-dev.185") isn't the page having been seen.
     // The page's own version, not the app's: 1.10.1 brought no new page, so it doesn't open again after updating.
-    val seenKey = "highlights:" + com.leftovers.app.util.WhatsNew.HIGHLIGHTS
+    // A new edition of the same version's page (sections added in a pre-release) opens it once more.
+    val seenKey = com.leftovers.app.util.WhatsNew.seenKey
     if (state.loaded && state.whatsNewSeen != seenKey && !freshInstall) {
         WhatsNewDialog { viewModel.closeWhatsNew(seenKey) }
     }
@@ -411,18 +559,6 @@ fun HomeScreen(
     val upcomingBounds = remember { mutableMapOf<Long, androidx.compose.ui.geometry.Rect>() }
     // Tapping the balance opens a card with every account, to switch which one Home shows.
     var balanceOpen by remember { mutableStateOf(false) }
-    // Moving money between accounts, straight from the balance card.
-    var transferring by remember { mutableStateOf(false) }
-    val transferScope = androidx.compose.runtime.rememberCoroutineScope()
-    if (transferring && state.accounts.size >= 2) {
-        TransferSheet(state.accounts, onDismiss = { transferring = false }) { from, to, amount, note, day ->
-            val accounts = (versionContext.applicationContext as com.leftovers.app.LeftoversApp).container.accounts
-            transferScope.launch {
-                accounts.saveTransfer(com.leftovers.app.data.Transfer(fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = note))
-            }
-            transferring = false
-        }
-    }
     var balanceHidden by remember { mutableStateOf(false) }
     var balanceFrom by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var balanceBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -451,14 +587,14 @@ fun HomeScreen(
             ) {
                 Text("Balance", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                 val own = state.selectedAccount?.takeIf { it.currency != null }
-                Text(own?.shownBalance(money) ?: money.format(balance), style = MaterialTheme.typography.displaySmall, color = if (own?.shownNegative ?: (balance < 0)) c.negative else c.textPrimary)
+                Text(own?.shownBalance(money) ?: money.format(balance), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = if (own?.shownNegative ?: (balance < 0)) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
                 state.forecast?.let { f ->
                     val end = state.month.atEndOfMonth().format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
                     Text(
                         "About ${money.formatWhole(f)} by $end",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (f < 0) c.negative else c.textSecondary,
-                        modifier = Modifier.padding(top = 2.dp),
+                        modifier = Modifier.padding(top = 2.dp).privateAmount(),
                     )
                 }
             }
@@ -483,6 +619,7 @@ fun HomeScreen(
                                 a?.shownBalance(money, whole = true) ?: money.formatWhole(amount),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = if (a?.shownNegative ?: (amount < 0)) c.negative else c.textPrimary,
+                                modifier = Modifier.privateAmount(),
                             )
                             Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterEnd) {
                                 if (a?.id == selected?.id) Icon(Lucide.Check, contentDescription = "Showing", tint = c.accent, modifier = Modifier.size(18.dp))
@@ -498,7 +635,7 @@ fun HomeScreen(
                 val tight = maxWidth < (300 * density.fontScale).dp
                 val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { close(onOpenAccounts) }, m) }
                 val transfer: @Composable () -> Unit = {
-                    if (state.accounts.size >= 2) RoundButton(Lucide.Repeat, "Transfer between accounts", { close { transferring = true } }, size = 56.dp)
+                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { onTransfer(selected?.id) } }, size = 56.dp)
                 }
                 val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { close { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
                 if (tight) {
@@ -521,7 +658,7 @@ fun HomeScreen(
     }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
     val scheduledUndo = LocalUndo.current
     state.upcoming.firstOrNull { it.id == viewingSubscription }?.let { r ->
         SubscriptionCard(
@@ -538,6 +675,12 @@ fun HomeScreen(
             onSetActive = { viewModel.setSubscriptionActive(r, it) },
             onAddNow = { viewModel.addScheduledNow(r) { restore -> scheduledUndo.show("${r.name} added", restore) } },
             onCancel = { viewModel.cancelScheduled(r) { restore -> scheduledUndo.show("${r.name} cancelled", restore) } },
+            accounts = state.accounts,
+            onPaidEarly = { amount, day, account, moveTo ->
+                viewModel.payEarly(r, amount, day, account, moveTo) { restore ->
+                    scheduledUndo.show(if (r.type == TxType.INCOME) "${r.name} received early" else "${r.name} paid early", restore)
+                }
+            },
         )
     }
 
@@ -546,13 +689,18 @@ fun HomeScreen(
         val theyOwe = if (b.pendingOnly) b.entries.first().theyOwe else b.netMinor > 0
         val tone = if (theyOwe) c.positive else c.warning
         val entries = b.entries.sortedByDescending { it.epochDay }
-        val lent = b.entries.filter { !it.repayment && it.amountMinor > 0 }.sumOf { it.amountMinor }
-        val borrowed = b.entries.filter { !it.repayment && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        val lent = b.entries.filter { !it.repayment && !it.unpaid && it.amountMinor > 0 }.sumOf { it.amountMinor }
+        val borrowed = b.entries.filter { !it.repayment && !it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        // Bills not paid yet and income not received yet, said as what they are rather than as lending.
+        val toReceive = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor > 0 }.sumOf { it.amountMinor }
+        val toPay = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
         val paidBack = b.entries.filter { it.repayment }.sumOf { abs(it.amountMinor) }
         // How it adds up, when there's more than one kind of entry.
         val parts = listOfNotNull(
             if (lent > 0) "Lent ${money.format(lent)}" else null,
             if (borrowed > 0) "Borrowed ${money.format(borrowed)}" else null,
+            if (toReceive > 0) "To receive ${money.format(toReceive)}" else null,
+            if (toPay > 0) "To pay ${money.format(toPay)}" else null,
             if (paidBack > 0) "Paid back ${money.format(paidBack)}" else null,
         )
         MorphCard(from = owedFrom, onDismiss = { owedOpen = null; owedHidden = null }, onReveal = { owedHidden = null }, onShown = { owedHidden = owedOpen }) { close ->
@@ -586,7 +734,7 @@ fun HomeScreen(
                     ) {
                         Text(if (theyOwe) "Owes you" else "You owe", style = MaterialTheme.typography.labelLarge, color = tone)
                         if (b.pendingOnly) Text("Amount pending", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-                        else Text(money.format(abs(b.netMinor)), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
+                        else Text(money.format(abs(b.netMinor)), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
                         if (parts.size > 1) {
                             Text(
                                 parts.joinToString(" · "),
@@ -617,7 +765,7 @@ fun HomeScreen(
                                 ) {
                                     Icon(
                                         if (d.repayment) Lucide.Check else if (out) Lucide.ArrowUpRight else Lucide.ArrowDownLeft,
-                                        contentDescription = if (d.repayment) (if (d.amountMinor < 0) "Received" else "Paid back") else if (out) "Lent" else "Borrowed",
+                                        contentDescription = if (d.repayment) (if (d.amountMinor < 0) "Received" else if (d.unpaid) "Paid" else "Paid back") else if (d.unpaid) (if (out) "To receive" else "To pay") else if (out) "Lent" else "Borrowed",
                                         tint = if (d.repayment) c.textSecondary else if (out) c.positive else c.warning,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -625,14 +773,14 @@ fun HomeScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        d.note.ifBlank { if (d.repayment) (if (d.amountMinor < 0) "Received" else "Paid back") else if (out) "Lent" else "Borrowed" },
+                                        d.note.ifBlank { if (d.repayment) (if (d.amountMinor < 0) "Received" else if (d.unpaid) "Paid" else "Paid back") else if (d.unpaid) (if (out) "To receive" else "To pay") else if (out) "Lent" else "Borrowed" },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = c.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        listOfNotNull("Split bill".takeIf { d.splitOf != null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                     )
@@ -669,7 +817,7 @@ fun HomeScreen(
                             remindScope.launch { com.leftovers.app.util.DebtReminder.share(context, com.leftovers.app.util.DebtReminder.withLink(context, b, money.currency.currencyCode, money::format), b.person) }
                         }, size = 56.dp)
                     }
-                    PrimaryButton(if (b.netMinor > 0) "Received" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
+                    PrimaryButton(if (b.netMinor > 0) "Received" else if (b.entries.filter { !it.repayment }.all { it.unpaid }) "Paid" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
                 }
             }
     }
@@ -756,11 +904,17 @@ fun HomeScreen(
                         .appear(0),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    // A gap before the buttons: on a narrow phone the month shrinks rather than touching the bell.
+                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
                         // On a festival where the user lives, the greeting says so: "Happy Diwali 🪔 · Sun, 8 Nov".
                         val festival = remember(money) { com.leftovers.app.util.Festivals.on(LocalDate.now(), money.currency.currencyCode) }
-                        Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1)
-                        Text(state.month.label(), style = MaterialTheme.typography.headlineLarge, color = c.textPrimary)
+                        Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.bodyMedium))
+                        // One line, a little smaller on a narrow phone, instead of breaking the month in two ("Novembe / r").
+                        val title = MaterialTheme.typography.headlineLarge
+                        Text(
+                            state.month.label(), style = title, color = c.textPrimary, maxLines = 1,
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = title.fontSize),
+                        )
                     }
                     // Notices: what's new, and a newer version when there is one. A red dot says one is out, until Notices is opened.
                     Box {
@@ -794,8 +948,9 @@ fun HomeScreen(
 
             state.carryPrompt?.let { left ->
                 item {
-                    val prev = state.month.minusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-                    val next = state.month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                    val into = state.carryInto ?: state.month
+                    val prev = into.minusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                    val next = into.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
                     Glass(Modifier.fillMaxWidth().padding(bottom = 12.dp).appear(1), strong = true) {
                         Column(Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -803,13 +958,17 @@ fun HomeScreen(
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text("$prev ended with ${money.format(left)} left", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                                    Text("Add it to $next's budget?", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                                    Text(
+                                        if (state.carryAdds < left) "Add ${money.format(state.carryAdds)} of it to $next's budget? A month takes in at most its own plan."
+                                        else "Add it to $next's budget?",
+                                        style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                                    )
                                 }
                             }
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SecondaryButton("No thanks", { viewModel.answerCarry(false) }, Modifier.weight(1f))
-                                PrimaryButton("Carry over", { viewModel.answerCarry(true) }, Modifier.weight(1f))
+                                SecondaryButton("No thanks", { viewModel.answerCarry(into, false) }, Modifier.weight(1f))
+                                PrimaryButton("Carry over", { viewModel.answerCarry(into, true) }, Modifier.weight(1f))
                             }
                         }
                     }
@@ -817,6 +976,25 @@ fun HomeScreen(
             }
 
             item { TodayCard(state, onOpenBudget, Modifier.appear(1)) }
+            // One tip at a time, when it first becomes useful; closed or followed, it's gone for good.
+            state.tip?.let { tip ->
+                item(key = "tip-" + tip.key) {
+                    TipCard(
+                        tip,
+                        onAction = {
+                            viewModel.tipSeen(tip.key)
+                            when (tip.key) {
+                                com.leftovers.app.data.Tips.OWED -> onOpenDebts()
+                                com.leftovers.app.data.Tips.BUDGET -> onOpenBudget()
+                                com.leftovers.app.data.Tips.ACCOUNTS -> onOpenAccounts()
+                                com.leftovers.app.data.Tips.DETECT -> onOpenDetection()
+                            }
+                        },
+                        onClose = { viewModel.tipSeen(tip.key) },
+                        modifier = Modifier.padding(top = 14.dp).animateItem().appear(1),
+                    )
+                }
+            }
 
             state.balance?.let { balance ->
                 item {
@@ -846,6 +1024,7 @@ fun HomeScreen(
                                     shown?.shownBalance(money, whole = true) ?: money.formatWhole(balance),
                                     MaterialTheme.typography.headlineSmall,
                                     if (shown?.shownNegative ?: (balance < 0)) c.negative else c.textPrimary,
+                                    modifier = Modifier.privateAmount(),
                                 )
                                 state.forecast?.let { f ->
                                     val end = state.month.atEndOfMonth().format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
@@ -853,6 +1032,7 @@ fun HomeScreen(
                                         "About ${money.formatWhole(f)} by $end",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (f < 0) c.negative else c.textSecondary,
+                                        modifier = Modifier.privateAmount(),
                                     )
                                 }
                             }
@@ -876,85 +1056,15 @@ fun HomeScreen(
             }
 
             if (state.smsSuggestions.isNotEmpty()) {
-                item { SectionHeader("Detected payments", Modifier.appear(2)) }
+                // The newest five; with more, See all opens every one, with Add all.
                 item {
-                    Glass(Modifier.fillMaxWidth().appear(2)) {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            state.smsSuggestions.take(5).forEachIndexed { i, s ->
-                                if (i > 0) RowDivider()
-                                // Someone paying you back (or you paying them): settled in Money owed, not income.
-                                val back = remember(s, state.owed) { com.leftovers.app.util.Payback.find(s.merchant, s.amountMinor, s.isIncome, state.owed) }
-                                // A subscription's real payment, on another day than it was logged: that entry moves here.
-                                // The payment a subscription waits for (#64): one tap logs it as that month's.
-                                val waits = remember(s, state.recurring) {
-                                    if (back != null) null
-                                    else com.leftovers.app.data.SubscriptionMatch.waiting(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring)
-                                }
-                                val late = remember(s, state.recurring, state.entries) {
-                                    if (back != null || waits != null) null
-                                    else com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries)
-                                }
-                                val where = s.sender.ifBlank { if (s.source == SmsSuggestion.SOURCE_EMAIL) "email" else if (s.source == SmsSuggestion.SOURCE_APP) "payment app" else "bank SMS" }
-                                ListRow(
-                                    title = s.merchant.ifBlank { if (s.isIncome) "Money in" else "Bank payment" },
-                                    subtitle = if (back != null) {
-                                        (if (s.isIncome) "${back.person} paying you back?" else "Paying ${back.person} back?") + " · " + where
-                                    } else if (waits != null) {
-                                        "Your ${waits.subscription.name}? · " + where
-                                    } else if (late != null) {
-                                        "Your ${late.subscription.name}, logged ${java.time.LocalDate.ofEpochDay(late.entry.epochDay).friendlyLabel()}?"
-                                    } else {
-                                        java.time.LocalDate.ofEpochDay(s.epochDay).friendlyLabel() + " · " + where
-                                    },
-                                    leading = {
-                                        IconTile(
-                                            when (s.source) {
-                                                SmsSuggestion.SOURCE_EMAIL -> Lucide.Mail
-                                                SmsSuggestion.SOURCE_APP -> Lucide.Bell
-                                                else -> Lucide.Smartphone
-                                            },
-                                            c.textPrimary,
-                                            size = 42.dp,
-                                        )
-                                    },
-                                    trailing = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                if (s.isIncome) "+" + money.format(s.amountMinor) else money.format(s.amountMinor),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = if (s.isIncome) c.positive else c.textPrimary,
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            if (back != null) {
-                                                val undo = LocalUndo.current
-                                                RoundButton(Lucide.Check, if (s.isIncome) "${back.person} paid you back" else "You paid ${back.person} back", {
-                                                    viewModel.paidBack(s, back) { restore ->
-                                                        undo.show(if (s.isIncome) "${back.person} paid you back" else "Paid ${back.person} back", restore)
-                                                    }
-                                                }, size = 34.dp, tint = c.onAccent, container = c.accent)
-                                                Spacer(Modifier.width(6.dp))
-                                            } else if (waits != null) {
-                                                val undo = LocalUndo.current
-                                                RoundButton(Lucide.Check, "That's ${waits.subscription.name}", {
-                                                    viewModel.linkPayment(s, waits) { restore -> undo.show("${waits.subscription.name} ${if (s.isIncome) "received" else "paid"}", restore) }
-                                                }, size = 34.dp, tint = c.onAccent, container = c.accent)
-                                                Spacer(Modifier.width(6.dp))
-                                            } else if (late != null) {
-                                                val undo = LocalUndo.current
-                                                RoundButton(Lucide.Check, "Move ${late.subscription.name} to this day", {
-                                                    viewModel.movePayment(s, late) { restore -> undo.show("${late.subscription.name} moved to ${java.time.LocalDate.ofEpochDay(s.epochDay).friendlyLabel()}", restore) }
-                                                }, size = 34.dp, tint = c.onAccent, container = c.accent)
-                                                Spacer(Modifier.width(6.dp))
-                                            }
-                                            RoundButton(Lucide.X, "Dismiss", { viewModel.dismissSms(s.id) }, size = 34.dp, tint = c.textTertiary)
-                                        }
-                                    },
-                                    onClick = { onReviewSms(s) },
-                                )
-                            }
-                        }
-                    }
+                    SectionHeader(
+                        "Detected payments", Modifier.appear(2),
+                        action = if (state.smsSuggestions.size > HOME_DETECTED) "See all ${state.smsSuggestions.size}" else null,
+                        onAction = onOpenDetected,
+                    )
                 }
+                item { DetectedRows(state.smsSuggestions.take(HOME_DETECTED), state, viewModel, onReviewSms, Modifier.appear(2)) }
             }
 
             // Without a balance to show, the month's money out and in keep their own row.
@@ -972,6 +1082,7 @@ fun HomeScreen(
                         iconTint = c.negative,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenActivity(TxType.EXPENSE, state.selectedAccount?.id) },
+                        private = true,
                     )
                     StatTile(
                         label = "Income",
@@ -980,6 +1091,7 @@ fun HomeScreen(
                         iconTint = c.positive,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenActivity(TxType.INCOME, state.selectedAccount?.id) },
+                        private = true,
                     )
                 }
             }
@@ -1013,6 +1125,12 @@ fun HomeScreen(
                 item { OwedSummary(state.owed, Modifier.appear(3), open = owedHidden, onOpen = { person, at -> owedFrom = at; owedOpen = person }, onSeeAll = onOpenDebts) }
             }
 
+            // The shopping list, while there's something on it to buy; tapping the card opens it.
+            if (toBuy) {
+                item { SectionHeader("Shopping list", Modifier.appear(4)) }
+                item { ShoppingCard(onOpenShopping, Modifier.appear(4)) }
+            }
+
             if (state.goals.isNotEmpty()) {
                 item { SectionHeader("Saving for", Modifier.appear(4), action = "All goals", onAction = onOpenGoals) }
                 item {
@@ -1029,7 +1147,7 @@ fun HomeScreen(
                 } else {
                     // Each split bill on a card of its own, as in Activity (#36).
                     Column(Modifier.appear(5), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        billCards(state.recent, state.shares, state.oneBill).forEach { card ->
+                        billCards(state.recent, state.shares, state.oneBill, state.unpaid).forEach { card ->
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
                                     // A split bill is one row here; where its money went is on its card and in Activity.
@@ -1118,7 +1236,7 @@ private fun SplitHalf(label: String, value: String, icon: androidx.compose.ui.gr
             Text(label, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, maxLines = 1)
         }
         Spacer(Modifier.height(6.dp))
-        RollingText(value, MaterialTheme.typography.titleLarge, c.textPrimary)
+        RollingText(value, MaterialTheme.typography.titleLarge, c.textPrimary, modifier = Modifier.privateAmount())
     }
 }
 
@@ -1147,6 +1265,17 @@ private fun TodayCard(state: HomeUiState, onClick: () -> Unit, modifier: Modifie
                     style = MaterialTheme.typography.labelLarge,
                     color = c.textSecondary,
                     modifier = Modifier.weight(1f),
+                )
+                // Privacy mode (#73): every amount in the app hidden, or shown again.
+                val hiddenNow = com.leftovers.app.util.PrivacyMode.hidden
+                val eyeView = androidx.compose.ui.platform.LocalView.current
+                Icon(
+                    if (hiddenNow) Lucide.EyeOff else Lucide.Eye,
+                    contentDescription = if (hiddenNow) "Show amounts" else "Hide amounts",
+                    tint = if (hiddenNow) c.accent else c.textTertiary,
+                    modifier = Modifier.size(40.dp).clip(CircleShape)
+                        .pressable({ com.leftovers.app.ui.components.Haptics.select(eyeView); com.leftovers.app.util.PrivacyMode.toggle() }, pressedScale = 0.85f)
+                        .padding(10.dp),
                 )
                 Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp))
             }
@@ -1186,7 +1315,10 @@ private fun TodayCard(state: HomeUiState, onClick: () -> Unit, modifier: Modifie
                         color = c.textSecondary,
                         modifier = Modifier.weight(1f),
                     )
-                    Text("${state.daysLeft} days left", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(
+                        if (budget.byBalance && !usedUp && newLimit == null) "Up to your balance"
+                        else if (state.daysLeft == 1) "Last day" else "${state.daysLeft} days left",
+                        style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
             } else {
                 Text(
@@ -1281,11 +1413,11 @@ private fun OwedSummary(
             Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("You're owed", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                    Text(money.format(owedToYou), style = MaterialTheme.typography.titleLarge, color = if (owedToYou > 0) c.positive else c.textPrimary)
+                    Text(money.format(owedToYou), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = if (owedToYou > 0) c.positive else c.textPrimary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("You owe", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                    Text(money.format(youOwe), style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                    Text(money.format(youOwe), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = c.textPrimary)
                 }
             }
             shown.forEach { b ->
@@ -1295,7 +1427,7 @@ private fun OwedSummary(
                 com.leftovers.app.ui.components.ListRow(
                     b.person,
                     subtitle = latest?.let { d ->
-                        listOfNotNull("Split".takeIf { d.splitOf != null }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
+                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
                             if (b.entries.size > 1) " · +${b.entries.size - 1} more" else ""
                     },
                     leading = { IconTile(Lucide.HandCoins, if (theyOwe) c.positive else c.warning, size = 38.dp) },
@@ -1340,7 +1472,7 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                        Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = c.textPrimary)
                         Text("of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     }
                 }
@@ -1355,7 +1487,7 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                     Text(g.name, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(14.dp))
-                Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleMedium), color = c.textPrimary)
                 Text("of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 Spacer(Modifier.height(10.dp))
                 ProgressLine(g.fraction, color = Color(g.color), height = 5.dp)
@@ -1401,47 +1533,115 @@ private fun DueRow(
         onClick = { paying = true },
     )
     if (paying) {
-        var amountText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(com.leftovers.app.util.AmountInput.fromMinor(d.item.amountMinor)) }
-        var day by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(today.toEpochDay()) }
-        var account by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(d.item.accountId ?: accounts.firstOrNull()?.id) }
-        var calendar by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-        val amount = com.leftovers.app.util.AmountInput.toMinor(amountText) ?: 0L
-        GlassSheet(onDismiss = { paying = false }) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(if (income) "${d.item.name} received" else "${d.item.name} paid", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-                MoneyField(amountText, { amountText = it }, label = "Amount")
-                Text("When", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val choices = listOf(today, today.minusDays(1), d.date).filter { it <= today }.distinct()
-                    choices.forEach { date ->
-                        val label = when (date) {
-                            today -> "Today"
-                            today.minusDays(1) -> "Yesterday"
-                            else -> "On its day, " + date.friendlyLabel()
-                        }
-                        com.leftovers.app.ui.components.Chip(label, onClick = { day = date.toEpochDay() }, selected = day == date.toEpochDay())
-                    }
-                    // Any other day, from a calendar: the chosen one shows on the chip.
-                    val other = choices.none { it.toEpochDay() == day }
-                    com.leftovers.app.ui.components.Chip(
-                        if (other) LocalDate.ofEpochDay(day).friendlyLabel() else "Another day",
-                        onClick = { calendar = true }, selected = other, icon = Lucide.Calendar,
-                    )
-                }
-                if (calendar) {
-                    DayPickerDialog(LocalDate.ofEpochDay(day), if (income) "Which day did it come in?" else "Which day was it paid?", onPick = { day = it.toEpochDay() }, onDismiss = { calendar = false })
-                }
-                if (accounts.size > 1) {
-                    Text("Account", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        accounts.forEach { a -> com.leftovers.app.ui.components.Chip(a.name, onClick = { account = a.id }, selected = account == a.id) }
-                    }
-                }
-                PrimaryButton(if (income) "Received" else "Paid", {
-                    paying = false
-                    onPaid(amount, day, account) { restore -> undo.show(if (income) "${d.item.name} received" else "${d.item.name} paid", restore) }
-                }, Modifier.fillMaxWidth(), enabled = amount > 0, icon = Lucide.Check)
-            }
+        PayBillSheet(d.item, accounts, dueDate = d.date, onDismiss = { paying = false }) { amount, day, account, _ ->
+            onPaid(amount, day, account) { restore -> undo.show(if (income) "${d.item.name} received" else "${d.item.name} paid", restore) }
         }
     }
 }
+
+/** How many detected payments Home lists; more than this, and See all opens every one. */
+const val HOME_DETECTED = 5
+
+/**
+ * Detected payments as rows: each with its category's icon, ✓ to add it (or settle it, when it looks like someone
+ * paying you back or a subscription's payment) and ✕ to dismiss it, both with Undo. Tapping one opens it first.
+ */
+@Composable
+fun DetectedRows(
+    items: List<SmsSuggestion>,
+    state: HomeUiState,
+    viewModel: HomeViewModel,
+    onReviewSms: (SmsSuggestion) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    val undo = LocalUndo.current
+    val guessed by viewModel.detectedCategories.collectAsStateWithLifecycle()
+    // What ✓ does: settled as a payback or a subscription's payment when it looks
+    // like one, so it isn't counted as income or spending twice; otherwise added as it reads.
+    fun confirm(s: SmsSuggestion) {
+        val back = com.leftovers.app.util.Payback.find(s.merchant, s.amountMinor, s.isIncome, state.owed)
+        val waits = if (back != null) null else com.leftovers.app.data.SubscriptionMatch.waiting(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring)
+        val late = if (back != null || waits != null) null else com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries)
+        when {
+            back != null -> viewModel.paidBack(s, back) { restore -> undo.show(if (s.isIncome) "${back.person} paid you back" else "Paid ${back.person} back", restore) }
+            waits != null -> viewModel.linkPayment(s, waits) { restore -> undo.show("${waits.subscription.name} ${if (s.isIncome) "received" else "paid"}", restore) }
+            late != null -> viewModel.movePayment(s, late) { restore -> undo.show("${late.subscription.name} moved to ${java.time.LocalDate.ofEpochDay(s.epochDay).friendlyLabel()}", restore) }
+            else -> viewModel.reviewAdd(s) { restore -> undo.show("Added ${s.merchant.ifBlank { "payment" }}", restore) }
+        }
+    }
+    fun dismiss(s: SmsSuggestion) = viewModel.reviewSkip(s) { restore -> undo.show("Dismissed ${s.merchant.ifBlank { "payment" }}", restore) }
+    Glass(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 6.dp)) {
+        items.forEachIndexed { i, s ->
+        if (i > 0) RowDivider()
+        val back = remember(s, state.owed) { com.leftovers.app.util.Payback.find(s.merchant, s.amountMinor, s.isIncome, state.owed) }
+        val waits = remember(s, state.recurring) {
+            if (back != null) null
+            else com.leftovers.app.data.SubscriptionMatch.waiting(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring)
+        }
+        val late = remember(s, state.recurring, state.entries) {
+            if (back != null || waits != null) null
+            else com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries)
+        }
+        val where = s.sender.ifBlank { if (s.source == SmsSuggestion.SOURCE_EMAIL) "email" else if (s.source == SmsSuggestion.SOURCE_APP) "payment app" else "bank SMS" }
+        ListRow(
+            title = s.merchant.ifBlank { if (s.isIncome) "Money in" else "Bank payment" },
+            subtitle = if (back != null) {
+                (if (s.isIncome) "${back.person} paying you back?" else "Paying ${back.person} back?") + " · " + where
+            } else if (waits != null) {
+                "Your ${waits.subscription.name}? · " + where
+            } else if (late != null) {
+                "Your ${late.subscription.name}, logged ${java.time.LocalDate.ofEpochDay(late.entry.epochDay).friendlyLabel()}?"
+            } else {
+                java.time.LocalDate.ofEpochDay(s.epochDay).friendlyLabel() + " · " + where
+            },
+            leading = {
+                // Its category's icon, as it would be added; where it came from until that's known.
+                val cat = guessed[s.id]
+                if (cat != null) CategoryIcon(cat.emoji, cat.color, size = 42.dp)
+                else IconTile(
+                    when (s.source) {
+                        SmsSuggestion.SOURCE_EMAIL -> Lucide.Mail
+                        SmsSuggestion.SOURCE_APP -> Lucide.Bell
+                        else -> Lucide.Smartphone
+                    },
+                    c.textPrimary,
+                    size = 42.dp,
+                )
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (s.isIncome) "+" + money.format(s.amountMinor) else money.format(s.amountMinor),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (s.isIncome) c.positive else c.textPrimary,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    RoundButton(
+                        Lucide.Check,
+                        when {
+                            back != null -> if (s.isIncome) "${back.person} paid you back" else "You paid ${back.person} back"
+                            waits != null -> "That's ${waits.subscription.name}"
+                            late != null -> "Move ${late.subscription.name} to this day"
+                            else -> "Add it"
+                        },
+                        { confirm(s) }, size = 34.dp, tint = c.onAccent, container = c.accent,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    RoundButton(Lucide.X, "Dismiss", { dismiss(s) }, size = 34.dp, tint = c.textTertiary)
+                }
+            },
+            onClick = { onReviewSms(s) },
+        )
+        }
+        }
+    }
+}
+
+/** A detected payment that's just spending or income: not a payback or a subscription's payment, which need a look. */
+fun plainDetected(s: SmsSuggestion, state: HomeUiState): Boolean =
+    com.leftovers.app.util.Payback.find(s.merchant, s.amountMinor, s.isIncome, state.owed) == null &&
+        com.leftovers.app.data.SubscriptionMatch.waiting(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring) == null &&
+        com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries) == null

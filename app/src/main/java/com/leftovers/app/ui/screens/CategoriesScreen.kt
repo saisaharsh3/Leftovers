@@ -240,8 +240,8 @@ private fun CategoryEditor(initial: Category, onDismiss: () -> Unit, onSave: (Ca
             }
             GlassTextField(name, { name = it.take(24) }, placeholder = "e.g. Coffee", label = "Name")
 
-            Text("Colour", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            com.leftovers.app.ui.components.FormLabel("Colour")
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Palette.all.forEach { col ->
                     Box(
                         Modifier
@@ -254,8 +254,8 @@ private fun CategoryEditor(initial: Category, onDismiss: () -> Unit, onSave: (Ca
                 }
             }
 
-            Text("Icon", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.leftovers.app.ui.components.FormLabel("Icon")
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // First: an icon from a picture of your own, such as a shop's logo.
                 OwnIcons(icon, color) { icon = it }
                 CategoryIcons.keys.forEach { key ->

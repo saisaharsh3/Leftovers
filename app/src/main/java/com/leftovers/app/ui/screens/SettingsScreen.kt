@@ -333,6 +333,30 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setBudgetAlerts(enabled) }
     }
 
+    fun setAppSize(size: com.leftovers.app.data.AppSize) {
+        viewModelScope.launch { settingsRepository.setAppSize(size) }
+    }
+
+    fun setSounds(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setSounds(enabled) }
+    }
+
+    fun setSoundLevel(level: Int) {
+        viewModelScope.launch { settingsRepository.setSoundLevel(level) }
+    }
+
+    fun setHaptics(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setHaptics(enabled) }
+    }
+
+    fun setHapticLevel(level: Int) {
+        viewModelScope.launch { settingsRepository.setHapticLevel(level) }
+    }
+
+    fun setExactAmounts(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setExactAmounts(enabled) }
+    }
+
     fun setSplitsAsOneBill(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setSplitsAsOneBill(enabled) }
     }
@@ -341,12 +365,18 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setReminder(enabled, minutes) }
     }
 
+    fun setHideAmountsOnOpen(enabled: Boolean) = viewModelScope.launch { settingsRepository.setHideAmountsOnOpen(enabled) }
+
     fun setAppLock(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAppLock(enabled) }
     }
 
     fun setBlockScreenshots(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setBlockScreenshots(enabled) }
+    }
+
+    fun setBlockScreenshotsLocked(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setBlockScreenshotsLocked(enabled) }
     }
 
     fun setLockAfter(seconds: Int) {
@@ -449,7 +479,7 @@ class SettingsViewModel(
     /** Asks GitHub now; [onResult] says what it found. */
     fun checkForUpdate(context: Context, onResult: (String) -> Unit) {
         viewModelScope.launch {
-            com.leftovers.app.util.UpdateCheck.latest(com.leftovers.app.util.UpdateCheck.isDevBuild(context)).fold(
+            com.leftovers.app.util.UpdateCheck.latest(context).fold(
                 { release ->
                     if (com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(context, release)) {
                         onResult("Leftovers ${release.version} is out")
@@ -587,6 +617,8 @@ fun SettingsScreen(
     onOpenAccounts: () -> Unit,
     onOpenDeleted: () -> Unit,
     onOpenHelp: () -> Unit = {},
+    /** A page to open at, like Payment detection from Home's tip; null for the main page. */
+    startPage: String? = null,
     viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -648,7 +680,7 @@ fun SettingsScreen(
     }
 
     // A category's page, or null for the main page; Back leaves the page before it leaves Settings.
-    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf(startPage) }
     var query by rememberSaveable { mutableStateOf("") }
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
     GlassScreen(title = page ?: "Settings", onBack = { if (page != null) page = null else onBack() }, snackbar = snackbar) { padding ->
@@ -831,6 +863,11 @@ fun SettingsScreen(
                                 viewModel::setTheme,
                                 Modifier.fillMaxWidth(),
                             )
+                            // How big everything is drawn, on its own page with a preview, like the phone's Display size.
+                            var sizing by rememberSaveable { mutableStateOf(false) }
+                            Spacer(Modifier.height(8.dp))
+                            NavRow(Lucide.SlidersHorizontal, "Display size", s.appSize.label) { sizing = true }
+                            if (sizing) DisplaySizeSheet(s.appSize, viewModel::setAppSize, onDismiss = { sizing = false })
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 Spacer(Modifier.height(8.dp))
                                 ToggleRow(Lucide.Palette, "Accent from wallpaper", s.dynamicColor, viewModel::setDynamicColor, inset = false)
@@ -930,6 +967,11 @@ fun SettingsScreen(
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
+                            ToggleRow(
+                                Lucide.EyeOff, "Hide amounts when the app opens", s.hideAmountsOnOpen, { viewModel.setHideAmountsOnOpen(it) },
+                                detail = "Blurs your balances and the month's spent and income, for screenshots or when someone's looking. The eye on Home does it anytime.",
+                            )
+                            RowDivider()
                             ToggleRow(Lucide.Lock, "App lock", s.appLock, { on ->
                                 // Without a phone screen lock, an app PIN or password is the way to lock it.
                                 if (on && !canLock(context) && passcodeKind == null) {
@@ -950,8 +992,16 @@ fun SettingsScreen(
                                         null -> "Phone lock"
                                     } + " · " + lockAfterLabel(s.lockAfterSeconds).lowercase(),
                                 ) { showLockOptions = true }
+                                // With app lock they're blocked unless this is turned off; the Recents preview stays
+                                // blank either way where Android allows it.
+                                RowDivider()
+                                ToggleRow(
+                                    Lucide.Camera, "Block screenshots", s.blockScreenshotsLocked, viewModel::setBlockScreenshotsLocked,
+                                    detail = if (s.blockScreenshotsLocked) "Screenshots and screen recording are blocked while App lock is on"
+                                    else "Screenshots are allowed. Recent apps still hides your balances" +
+                                        if (android.os.Build.VERSION.SDK_INT < 33) " on Android 13 and later" else "",
+                                )
                             } else {
-                                // App lock blocks them already; without it, this can.
                                 RowDivider()
                                 ToggleRow(Lucide.Camera, "Block screenshots", s.blockScreenshots, viewModel::setBlockScreenshots)
                             }
@@ -1079,9 +1129,43 @@ fun SettingsScreen(
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
+                            // Before Android asks for SMS access: what is read, what is kept, and that none of it leaves the phone.
+                            var smsDisclosure by rememberSaveable { mutableStateOf(false) }
                             ToggleRow(Lucide.Smartphone, "Detect bank SMS", s.smsDetection, { on ->
-                                if (on) smsPermission.launch(Manifest.permission.RECEIVE_SMS) else viewModel.setSmsDetection(false)
+                                when {
+                                    !on -> viewModel.setSmsDetection(false)
+                                    androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED -> viewModel.setSmsDetection(true)
+                                    else -> smsDisclosure = true
+                                }
                             })
+                            if (smsDisclosure) {
+                                GlassAlertDialog(
+                                    onDismissRequest = { smsDisclosure = false },
+                                    title = { Text("Read bank SMS?") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text(
+                                                "Leftovers reads SMS as they arrive, to spot payments from your bank and suggest them as entries.",
+                                                color = c.textSecondary,
+                                            )
+                                            Text(
+                                                "From a bank payment it keeps only the amount, the shop, the date, the sender, the last digits of the account and the balance it shows. The message itself is never saved, and other texts are ignored.",
+                                                color = c.textSecondary,
+                                            )
+                                            Text(
+                                                "Everything is read on this phone. No SMS is sent anywhere or shared with anyone.",
+                                                color = c.textSecondary,
+                                            )
+                                        }
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = { smsDisclosure = false; smsPermission.launch(Manifest.permission.RECEIVE_SMS) }) {
+                                            Text("Continue", color = c.textPrimary)
+                                        }
+                                    },
+                                    dismissButton = { TextButton(onClick = { smsDisclosure = false }) { Text("Not now", color = c.textSecondary) } },
+                                )
+                            }
                             // With bank SMS read: small spending can go straight in, up to an amount of the user's choosing.
                             if (s.smsDetection) {
                                 RowDivider()
@@ -1174,12 +1258,46 @@ fun SettingsScreen(
                         Column(Modifier.padding(vertical = 6.dp)) {
                             NavRow(Lucide.Coins, "Currency", "${money.currency.displayName} (${money.symbol})") { showCurrency = true }
                             RowDivider()
+                            // Balances, totals and Safe to spend are rounded to whole units unless this is on (#88).
+                            ToggleRow(Lucide.Banknote, "Show exact amounts", s.exactAmounts, viewModel::setExactAmounts)
+                            RowDivider()
                             ToggleRow(Lucide.Split, "Show a split bill as one entry", s.splitsAsOneBill, viewModel::setSplitsAsOneBill)
+                            RowDivider()
+                            // A tap for every button, clicks as dials turn, a chime when saved; never with the ringer off.
+                            ToggleRow(Lucide.Volume2, "Sounds", s.sounds, viewModel::setSounds, detail = "A soft tap for every touch, clicks as dials turn, a chime when saved. Only with the ringer on")
+                            androidx.compose.animation.AnimatedVisibility(s.sounds) {
+                                com.leftovers.app.ui.components.ChoiceRail(
+                                    listOf(0, 1, 2),
+                                    s.soundLevel,
+                                    { listOf("Quiet", "Normal", "Loud")[it] },
+                                    viewModel::setSoundLevel,
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                )
+                            }
+                            RowDivider()
+                            ToggleRow(Lucide.Vibrate, "Haptic feedback", s.haptics, viewModel::setHaptics, detail = "A tick you feel as dials turn, things are chosen and saved")
+                            androidx.compose.animation.AnimatedVisibility(s.haptics) {
+                                val view = androidx.compose.ui.platform.LocalView.current
+                                com.leftovers.app.ui.components.ChoiceRail(
+                                    listOf(0, 1, 2),
+                                    s.hapticLevel,
+                                    { listOf("Low", "Medium", "High")[it] },
+                                    { level ->
+                                        viewModel.setHapticLevel(level)
+                                        // A moment later, a sample at the new strength, so the choice can be judged.
+                                        com.leftovers.app.ui.components.Haptics.level = level
+                                        view.postDelayed({
+                                            com.leftovers.app.ui.components.Haptics.feel(view, android.view.HapticFeedbackConstants.CONTEXT_CLICK, com.leftovers.app.ui.components.Haptics.Feel.DOUBLE)
+                                        }, 220)
+                                    },
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                                )
+                            }
 
                             RowDivider()
                             NavRow(Lucide.Tag, "Categories", null, onManageCategories)
                             RowDivider()
-                            NavRow(Lucide.Wallet, "Accounts", "Cash, bank, cards", onOpenAccounts)
+                            NavRow(Lucide.Wallet, "Accounts", "Cash, bank, cards, loans, investments", onOpenAccounts)
                         }
                     }
                 }
@@ -1870,7 +1988,7 @@ private fun LockOptionsSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Lock options", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            Text("Unlock with", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 4.dp))
+            com.leftovers.app.ui.components.FormLabel("Unlock with")
             SegmentedToggle(
                 options = listOfNotNull("PHONE".takeIf { phoneLock }, "PIN", "PASSWORD"),
                 selected = method,
@@ -2085,4 +2203,67 @@ private fun Modifier.jumpTarget(title: String): Modifier {
     return this
         .then(if (SettingsJump.row == title) Modifier.onGloballyPositioned { SettingsJump.rowTop = it.positionInRoot().y } else Modifier)
         .background(glow, RoundedCornerShape(16.dp))
+}
+
+/**
+ * Display size: Large, Standard or Small, as on the phone's own settings. The app is drawn at the new size straight
+ * away, this sheet and its preview too, so what's picked is what's seen.
+ */
+@Composable
+private fun DisplaySizeSheet(current: com.leftovers.app.data.AppSize, onPick: (com.leftovers.app.data.AppSize) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    val money = com.leftovers.app.util.LocalMoney.current
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Display size", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            // A bit of Home, as it looks at this size.
+            Glass(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Safe to spend today", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+                    Text(money.format(1_250_00), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
+                    com.leftovers.app.ui.components.ProgressLine(0.35f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        com.leftovers.app.ui.components.IconTile(Lucide.Coffee, c.textSecondary, size = 40.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Coffee", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text("Today", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        Text(money.format(180_00), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                    }
+                }
+            }
+            Glass(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    // Largest first, as on the phone.
+                    listOf(com.leftovers.app.data.AppSize.LARGE, com.leftovers.app.data.AppSize.MEDIUM, com.leftovers.app.data.AppSize.SMALL).forEachIndexed { i, size ->
+                        if (i > 0) RowDivider(inset = 16.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .pressable({ onPick(size) }, pressedScale = 0.985f)
+                                .padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(size.label, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, modifier = Modifier.weight(1f))
+                            androidx.compose.material3.RadioButton(
+                                selected = size == current,
+                                onClick = { onPick(size) },
+                                colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.textTertiary),
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "Changes how big everything in Leftovers is: text, icons, buttons and spacing together. Small fits more on the screen; Large is easier to read and tap. Your phone's own display and font size still apply.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+        }
+    }
 }

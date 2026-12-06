@@ -6,3 +6,6 @@
 -keep class com.google.firebase.components.** { *; }
 -keep class com.google.android.apps.aicore.** { *; }
 -keep class com.google.ai.edge.aicore.** { *; }
+
+# The update installer (src/github), found by name.
+-keep class com.leftovers.app.util.GithubInstaller { <init>(); }

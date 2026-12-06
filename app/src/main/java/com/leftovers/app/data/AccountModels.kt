@@ -32,7 +32,37 @@ data class Account(
     @androidx.room.ColumnInfo(defaultValue = "0") val outOfTotal: Boolean = false,
     /** Where it comes in the list, as the user put it (#47); new accounts go last. */
     @androidx.room.ColumnInfo(defaultValue = "0") val position: Int = 0,
+    /** What it is, from [AccountKind]: money to spend, investments, things you own, or a card or loan you owe on. */
+    @androidx.room.ColumnInfo(defaultValue = "'cash'") val kind: String = "cash",
 )
+
+/**
+ * What an account holds. Cash and bank accounts are money to spend; investments (a demat account, PPF) and things
+ * (a bike, gold, at a value you set) are what else you own; a credit card or a loan is what you owe, its balance
+ * below zero by what's still to pay. Moving money between any of them is a transfer, never spending.
+ */
+object AccountKind {
+    const val CASH = "cash"
+    const val INVEST = "invest"
+    const val THING = "thing"
+    const val CARD = "card"
+    const val LOAN = "loan"
+    val all = listOf(CASH, INVEST, THING, CARD, LOAN)
+
+    /** A card or loan: what it shows is owed, not held. */
+    fun owes(kind: String) = kind == CARD || kind == LOAN
+
+    /** Investments, things and loans start out of Home's balance and the budget: they aren't money to spend. */
+    fun spendable(kind: String) = kind == CASH || kind == CARD
+
+    fun label(kind: String) = when (kind) {
+        INVEST -> "Investments"
+        THING -> "Things you own"
+        CARD -> "Credit card"
+        LOAN -> "Loan"
+        else -> "Cash or bank"
+    }
+}
 
 data class AccountWithBalance(
     val id: Long,
@@ -50,12 +80,13 @@ data class AccountWithBalance(
     /** With [currency]: the balance in that currency, which is what the account shows. */
     val nativeMinor: Long? = null,
     val position: Int = 0,
+    val kind: String = "cash",
 ) {
-    fun toAccount() = Account(id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position)
+    fun toAccount() = Account(id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position, kind)
 
     /** The balance as this account shows it: in its own currency when it has one, else in the app's. */
     fun shownBalance(appMoney: com.leftovers.app.util.Money, whole: Boolean = false): String {
-        val money = currency?.let { com.leftovers.app.util.Money(it) } ?: appMoney
+        val money = currency?.let { com.leftovers.app.util.Money(it, appMoney.exact) } ?: appMoney
         val amount = if (currency != null) nativeMinor ?: 0L else balanceMinor
         return if (whole) money.formatWhole(amount) else money.format(amount)
     }
@@ -133,7 +164,69 @@ data class Transfer(
     val epochDay: Long,
     val note: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * For an account in its own currency: what left it, or reached it, in that currency, as the bank did it
+     * ($119.50 for ₹10,000), so its balance doesn't drift with later rates. Null for accounts in the app's currency.
+     */
+    val fromNativeMinor: Long? = null,
+    val toNativeMinor: Long? = null,
 )
+
+/**
+ * A transfer that happens again every [everyMonths] months on [dayOfMonth] (the last day in a shorter month), such
+ * as savings put aside on payday. Each time it's due it's logged as an ordinary [Transfer], from [startMonth] on.
+ */
+@Entity(
+    tableName = "repeating_transfers",
+    foreignKeys = [
+        ForeignKey(entity = Account::class, parentColumns = ["id"], childColumns = ["fromAccountId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Account::class, parentColumns = ["id"], childColumns = ["toAccountId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("fromAccountId"), Index("toAccountId")],
+)
+data class RepeatingTransfer(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromAccountId: Long,
+    val toAccountId: Long,
+    val amountMinor: Long,
+    val dayOfMonth: Int,
+    val startMonth: String,
+    val lastPostedMonth: String? = null,
+    val everyMonths: Int = 1,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    fun chargeDate(month: java.time.YearMonth): java.time.LocalDate = month.atDay(dayOfMonth.coerceIn(1, month.lengthOfMonth()))
+
+    fun isDueIn(month: java.time.YearMonth): Boolean {
+        val start = java.time.YearMonth.parse(startMonth)
+        if (month < start) return false
+        val months = (month.year - start.year) * 12 + (month.monthValue - start.monthValue)
+        return months % everyMonths.coerceAtLeast(1) == 0
+    }
+
+    /** Every date it's due from the month after the last one logged up to [today], oldest first. */
+    fun dueDates(today: java.time.LocalDate): List<Pair<java.time.YearMonth, java.time.LocalDate>> {
+        var month = lastPostedMonth?.let { java.time.YearMonth.parse(it).plusMonths(1) } ?: java.time.YearMonth.parse(startMonth)
+        val out = mutableListOf<Pair<java.time.YearMonth, java.time.LocalDate>>()
+        while (month <= java.time.YearMonth.from(today)) {
+            if (isDueIn(month)) chargeDate(month).takeIf { it <= today }?.let { out += month to it }
+            month = month.plusMonths(1)
+        }
+        return out
+    }
+
+    /** The next date it will move money, from [today] on. */
+    fun nextDate(today: java.time.LocalDate = java.time.LocalDate.now()): java.time.LocalDate {
+        val afterLogged = lastPostedMonth?.let { java.time.YearMonth.parse(it).plusMonths(1) }
+        var month = listOfNotNull(java.time.YearMonth.from(today), java.time.YearMonth.parse(startMonth), afterLogged).max()
+        repeat(everyMonths.coerceAtLeast(1) + 1) {
+            if (isDueIn(month)) return chargeDate(month)
+            month = month.plusMonths(1)
+        }
+        return chargeDate(month)
+    }
+}
 
 /** A payment spotted in a bank SMS or an email, waiting for the user to confirm or dismiss it. */
 @Entity(tableName = "sms_suggestions")

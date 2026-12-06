@@ -176,11 +176,13 @@ interface AccountDao {
         """
         SELECT a.id AS accountId,
             COALESCE((SELECT SUM(CASE WHEN t.type = 'INCOME' THEN t.foreignMinor ELSE -t.foreignMinor END)
-                      FROM transactions t WHERE t.accountId = a.id AND t.foreignCurrency = a.currency), 0) AS inCurrency,
+                      FROM transactions t WHERE t.accountId = a.id AND t.foreignCurrency = a.currency), 0)
+            + COALESCE((SELECT SUM(toNativeMinor) FROM transfers WHERE toAccountId = a.id AND toNativeMinor IS NOT NULL), 0)
+            - COALESCE((SELECT SUM(fromNativeMinor) FROM transfers WHERE fromAccountId = a.id AND fromNativeMinor IS NOT NULL), 0) AS inCurrency,
             COALESCE((SELECT SUM(CASE WHEN t.type = 'INCOME' THEN t.amountMinor ELSE -t.amountMinor END)
                       FROM transactions t WHERE t.accountId = a.id AND (t.foreignCurrency IS NULL OR t.foreignCurrency <> a.currency)), 0)
-            + COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE toAccountId = a.id), 0)
-            - COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE fromAccountId = a.id), 0)
+            + COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE toAccountId = a.id AND toNativeMinor IS NULL), 0)
+            - COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE fromAccountId = a.id AND fromNativeMinor IS NULL), 0)
             - COALESCE((SELECT SUM(amountMinor) FROM debts WHERE accountId = a.id), 0) AS inAppCurrency
         FROM accounts a WHERE a.currency IS NOT NULL
         """,
@@ -216,6 +218,21 @@ interface TransferDao {
 
     @Delete
     suspend fun delete(transfer: Transfer)
+
+    @Query("SELECT * FROM repeating_transfers ORDER BY dayOfMonth, id")
+    fun observeRepeating(): Flow<List<RepeatingTransfer>>
+
+    @Query("SELECT * FROM repeating_transfers")
+    suspend fun getRepeating(): List<RepeatingTransfer>
+
+    @Upsert
+    suspend fun upsertRepeating(repeating: RepeatingTransfer): Long
+
+    @Delete
+    suspend fun deleteRepeating(repeating: RepeatingTransfer)
+
+    @Query("UPDATE repeating_transfers SET lastPostedMonth = :month WHERE id = :id")
+    suspend fun setRepeatingPosted(id: Long, month: String)
 }
 
 @Dao
@@ -286,6 +303,10 @@ interface DebtDao {
     @Query("UPDATE debts SET accountId = :accountId WHERE id IN (:ids)")
     suspend fun setAccount(ids: List<Long>, accountId: Long)
 
+    /** What was owed for an entry not paid yet, when the entry goes. */
+    @Query("DELETE FROM debts WHERE unpaid = 1 AND splitOf = :entryId")
+    suspend fun deleteUnpaidFor(entryId: Long)
+
     /** A deleted account's entries stay in Money owed, just no longer tied to an account. */
     @Query("UPDATE debts SET accountId = NULL WHERE accountId = :accountId")
     suspend fun unlinkAccount(accountId: Long)
@@ -331,6 +352,7 @@ interface BackupDao {
     @Query("SELECT * FROM goal_deposits") suspend fun deposits(): List<GoalDeposit>
     @Query("SELECT * FROM accounts") suspend fun accounts(): List<Account>
     @Query("SELECT * FROM transfers") suspend fun transfers(): List<Transfer>
+    @Query("SELECT * FROM repeating_transfers") suspend fun repeatingTransfers(): List<RepeatingTransfer>
     @Query("SELECT * FROM debts") suspend fun debts(): List<Debt>
     @Query("SELECT id FROM deleted_transactions") suspend fun deletedIds(): List<Long>
 
@@ -339,6 +361,7 @@ interface BackupDao {
     @Query("DELETE FROM deleted_transactions") suspend fun clearDeleted()
     @Query("DELETE FROM goals") suspend fun clearGoals()
     @Query("DELETE FROM transfers") suspend fun clearTransfers()
+    @Query("DELETE FROM repeating_transfers") suspend fun clearRepeatingTransfers()
     @Query("DELETE FROM transactions") suspend fun clearTransactions()
     @Query("DELETE FROM recurring") suspend fun clearRecurring()
     @Query("DELETE FROM accounts") suspend fun clearAccounts()
@@ -351,6 +374,7 @@ interface BackupDao {
     @androidx.room.Insert suspend fun insertDeposits(items: List<GoalDeposit>)
     @androidx.room.Insert suspend fun insertAccounts(items: List<Account>)
     @androidx.room.Insert suspend fun insertTransfers(items: List<Transfer>)
+    @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun insertRepeatingTransfers(items: List<RepeatingTransfer>)
     @androidx.room.Insert suspend fun insertDebts(items: List<Debt>)
 
     /** Sync between devices: entries another phone removed go to Deleted entries here. */

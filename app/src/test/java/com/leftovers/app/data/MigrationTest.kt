@@ -4,6 +4,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,6 +89,68 @@ class MigrationTest {
             it.moveToFirst()
             assertEquals("Rent", it.getString(0))
             assertEquals(0, it.getInt(1)) // existing subscriptions still log themselves
+        }
+    }
+
+    @Test fun version31AddsAnEmptyShoppingListKeepingData() {
+        helper.createDatabase(name, 30).apply {
+            execSQL("INSERT INTO categories (id, name, emoji, color, type, budgetMinor, addsToBudget, bucket, hidden) VALUES (1, 'Food', 'utensils', 1, 'EXPENSE', NULL, 0, NULL, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 31, true, *ALL_MIGRATIONS)
+        db.query("SELECT COUNT(*) FROM shopping_items").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.query("SELECT name FROM categories WHERE id = 1").use { it.moveToFirst(); assertEquals("Food", it.getString(0)) }
+    }
+
+    @Test fun version32RemembersWhatWasBoughtKeepingTheList() {
+        helper.createDatabase(name, 31).apply {
+            execSQL("INSERT INTO shopping_items (id, name, quantity, unit, rateMinor, link, inCart, position, createdAt) VALUES (1, 'Rice', 2.0, 'kg', 6000, NULL, 0, 0, 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 32, true, *ALL_MIGRATIONS)
+        db.query("SELECT name, boughtAt FROM shopping_items WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals("Rice", it.getString(0))
+            assertTrue(it.isNull(1)) // still on the list
+        }
+    }
+
+    @Test fun version33KeepsTransfersAndAddsRepeatingOnes() {
+        helper.createDatabase(name, 32).apply {
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (1, 'Bank', 'landmark', 0, 0, 0, NULL, NULL, NULL, 0, 0, 0)")
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (2, 'Savings', 'piggy', 0, 0, 0, NULL, NULL, NULL, 0, 0, 1)")
+            execSQL("INSERT INTO transfers (id, fromAccountId, toAccountId, amountMinor, epochDay, note, createdAt) VALUES (1, 1, 2, 500000, 20000, 'Savings', 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 33, true, *ALL_MIGRATIONS)
+        db.query("SELECT amountMinor, fromNativeMinor, toNativeMinor FROM transfers WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(500000L, it.getLong(0))
+            assertTrue(it.isNull(1))
+            assertTrue(it.isNull(2))
+        }
+        db.query("SELECT COUNT(*) FROM repeating_transfers").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+    }
+
+    @Test fun version35MakesEveryAccountCashAndNothingUnpaid() {
+        helper.createDatabase(name, 34).apply {
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (1, 'Bank', 'landmark', 0, 500000, 0, NULL, NULL, NULL, 0, 0, 0)")
+            execSQL("INSERT INTO debts (id, person, amountMinor, note, epochDay, settled, createdAt, receiptPath, accountId, repayment, splitOf, pending, settledOn, sharedId) VALUES (1, 'Nick', 30000, '', 20000, 0, 1, NULL, 1, 0, NULL, 0, NULL, NULL)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 35, true, *ALL_MIGRATIONS)
+        db.query("SELECT kind, openingMinor FROM accounts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals("cash", it.getString(0))
+            assertEquals(500000L, it.getLong(1))
+        }
+        db.query("SELECT unpaid, amountMinor FROM debts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+            assertEquals(30000L, it.getLong(1))
         }
     }
 }

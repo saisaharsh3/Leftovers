@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.leftovers.app.ui.icons.CategoryIcons
 import com.leftovers.app.ui.icons.Lucide
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import com.leftovers.app.ui.theme.LocalAppColors
 import com.leftovers.app.util.label
 import dev.chrisbanes.haze.hazeSource
@@ -161,7 +163,9 @@ fun PrimaryButton(
                 Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Shrinks a little in a tight row ("Edit bill" beside three round buttons) before it's cut short.
+            Text(text, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = MaterialTheme.typography.titleMedium.fontSize))
         }
     }
 }
@@ -175,7 +179,9 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
                 Icon(icon, contentDescription = null, tint = c.textPrimary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Shrinks a little in a tight row ("Edit bill" beside three round buttons) before it's cut short.
+            Text(text, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = MaterialTheme.typography.titleMedium.fontSize))
         }
     }
 }
@@ -317,7 +323,7 @@ fun <T> SegmentedToggle(
                         .pressable({ if (option != selected) Haptics.select(view); onSelect(option) }, pressedScale = 0.94f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label(option), style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
+                    Text(label(option), style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1, softWrap = false, autoSize = fitTo(MaterialTheme.typography.labelLarge))
                 }
             }
         }
@@ -389,7 +395,10 @@ fun RollingText(
         val fitted = remember(text, style, maxWidth) {
             var s = style
             if (constraints.hasBoundedWidth && s.fontSize.isSp) {
-                while (measurer.measure(text, s).size.width > maxWidth && s.fontSize.value > 14f) {
+                // Each character is its own Text below (so digits can roll), and apart they're wider than the
+                // string measured whole: no kerning, and letter spacing after every one. Measure them that way.
+                fun width(st: TextStyle) = text.sumOf { measurer.measure(it.toString(), st).size.width }
+                while (width(s) > maxWidth && s.fontSize.value > 14f) {
                     s = s.copy(
                         fontSize = s.fontSize * 0.92f,
                         lineHeight = if (s.lineHeight.isSp) s.lineHeight * 0.92f else s.lineHeight,
@@ -402,6 +411,13 @@ fun RollingText(
             val chars = text.toList()
             chars.forEachIndexed { i, ch ->
                 key(chars.size - i) {
+                    // What this place held before and holds now: only a digit turning into another digit rolls.
+                    val was = remember { charArrayOf(ch, ch) }
+                    if (was[1] != ch) {
+                        was[0] = was[1]
+                        was[1] = ch
+                    }
+                    val rolling = was[0].isDigit() && was[1].isDigit()
                     val caretHere = when (caretAfter) {
                         null -> 0
                         -1 -> if (i == 0) -1 else 0
@@ -439,7 +455,22 @@ fun RollingText(
                         },
                         contentAlignment = Alignment.Center,
                         label = "roll",
-                    ) { c -> Text(c.toString(), style = fitted, color = color, maxLines = 1, softWrap = false) }
+                    ) { c ->
+                        // A rolling digit blurs along its path, as anything moving fast does, and is sharp at rest.
+                        val blur by transition.animateFloat(
+                            transitionSpec = { if (rolling) androidx.compose.animation.core.tween(200) else androidx.compose.animation.core.snap() },
+                            label = "rollBlur",
+                        ) { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
+                        Text(
+                            c.toString(), style = fitted, color = color, maxLines = 1, softWrap = false,
+                            modifier = Modifier.graphicsLayer {
+                                val y = blur * 5.dp.toPx()
+                                renderEffect = if (android.os.Build.VERSION.SDK_INT >= 31 && y > 0.5f) {
+                                    androidx.compose.ui.graphics.BlurEffect(y * 0.15f, y, androidx.compose.ui.graphics.TileMode.Decal)
+                                } else null
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -550,6 +581,8 @@ fun StatTile(
     iconTint: Color = LocalAppColors.current.textSecondary,
     footnote: String? = null,
     onClick: (() -> Unit)? = null,
+    /** A big total that privacy mode blurs. */
+    private: Boolean = false,
 ) {
     val c = LocalAppColors.current
     Glass(modifier, onClick = onClick) {
@@ -562,7 +595,15 @@ fun StatTile(
                 Text(label, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, maxLines = 1)
             }
             Spacer(Modifier.height(10.dp))
-            Text(value, style = MaterialTheme.typography.titleLarge, color = c.textPrimary, maxLines = 1)
+            // A long amount in a narrow tile ("₹32,25,806.45") shrinks to fit instead of being cut off.
+            val big = MaterialTheme.typography.titleLarge
+            Text(
+                value, style = big, color = c.textPrimary, maxLines = 1, softWrap = false,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp), maxFontSize = big.fontSize,
+                ),
+                modifier = if (private) Modifier.privateAmount() else Modifier,
+            )
             if (footnote != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(footnote, style = MaterialTheme.typography.bodySmall, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -622,3 +663,13 @@ fun RowDivider(inset: Dp = 74.dp) {
 
 /** Helper for content that should clear the floating tab bar. */
 val DockClearance = 120.dp
+
+/**
+ * For an amount on one line: it shrinks to fit the room instead of being cut off ("₹10,00,00,000.0"), and is never
+ * bigger than [style]. Long amounts come with exact amounts on (#88) or big budgets.
+ */
+fun fitTo(style: TextStyle): androidx.compose.foundation.text.TextAutoSize =
+    androidx.compose.foundation.text.TextAutoSize.StepBased(
+        minFontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp),
+        maxFontSize = style.fontSize,
+    )

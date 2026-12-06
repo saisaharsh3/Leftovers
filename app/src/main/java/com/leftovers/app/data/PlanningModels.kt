@@ -11,7 +11,8 @@ import java.time.YearMonth
 /**
  * A subscription, bill or recurring income that is logged automatically on [dayOfMonth] (clamped to
  * the month's length, so 31 means "last day") every [everyMonths] months: 1 = monthly, 12 = yearly,
- * counted from [startMonth].
+ * counted from [startMonth]. Or, with [everyDays] set (#89, #91), every so many days from its first charge, that
+ * day of that month: 28 for a 28-day plan, 7 weekly, 14 fortnightly, whatever month they fall in.
  */
 @Entity(
     tableName = "recurring",
@@ -45,8 +46,71 @@ data class Recurring(
      * the amount and date can be what was really paid.
      */
     @ColumnInfo(defaultValue = "0") val manual: Boolean = false,
+    /**
+     * Charged every so many days rather than by the month (#89, #91); 0 when by the month. Then [lastPostedMonth]
+     * holds the last charge's date ("yyyy-MM-dd") instead of its month.
+     */
+    @ColumnInfo(defaultValue = "0") val everyDays: Int = 0,
 ) {
-    val yearly: Boolean get() = everyMonths == 12
+    val yearly: Boolean get() = everyMonths == 12 && !byDays
+
+    /** Every so many days, not by the month. */
+    val byDays: Boolean get() = everyDays > 0 && !once
+
+    /** The first charge: [dayOfMonth] of [startMonth]. */
+    val firstCharge: LocalDate get() = chargeDate(YearMonth.parse(startMonth))
+
+    /** What marks the charge on [date] as logged in [lastPostedMonth]: its month, or for [byDays] its date. */
+    fun marker(date: LocalDate): String = if (byDays) date.toString() else YearMonth.from(date).toString()
+
+    /** Whether the charge on [date] has been logged, paid or skipped. */
+    fun settled(date: LocalDate): Boolean = lastPostedMonth != null && lastPostedMonth >= marker(date)
+
+    /** Every charge on the schedule from [from] to [to], both included, logged or not. */
+    fun chargesBetween(from: LocalDate, to: LocalDate): List<LocalDate> {
+        if (to < from) return emptyList()
+        if (byDays) {
+            val first = firstCharge
+            val n = everyDays.toLong()
+            val gap = from.toEpochDay() - first.toEpochDay()
+            var k = if (gap <= 0) 0L else (gap + n - 1) / n
+            val out = mutableListOf<LocalDate>()
+            while (true) {
+                val date = first.plusDays(k * n)
+                if (date > to) break
+                out += date
+                k++
+            }
+            return out
+        }
+        return generateSequence(YearMonth.from(from)) { it.plusMonths(1) }.takeWhile { it <= YearMonth.from(to) }
+            .filter { isDueIn(it) }.map { chargeDate(it) }.filter { it in from..to }.toList()
+    }
+
+    /** The charges from [from] to [to] still to be logged, while it's on. */
+    fun pendingBetween(from: LocalDate, to: LocalDate): List<LocalDate> =
+        if (!active) emptyList() else chargesBetween(from, to).filterNot(::settled)
+
+    /** How many charges fall in [month], logged or not. */
+    fun chargesIn(month: YearMonth): List<LocalDate> = chargesBetween(month.atDay(1), month.atEndOfMonth())
+
+    /** How many of [month]'s charges are still to be logged. */
+    fun pendingIn(month: YearMonth): Int = pendingBetween(month.atDay(1), month.atEndOfMonth()).size
+
+    /** Where the charges not logged yet begin: after the last one logged, or at the start. */
+    private val unloggedFrom: LocalDate
+        get() = lastPostedMonth?.let { last ->
+            runCatching { if (byDays) LocalDate.parse(last).plusDays(1) else YearMonth.parse(last).plusMonths(1).atDay(1) }.getOrNull()
+        }?.let { maxOf(it, YearMonth.parse(startMonth).atDay(1)) } ?: YearMonth.parse(startMonth).atDay(1)
+
+    /** The charges due by [today] and not logged yet, earliest first. */
+    fun unloggedUntil(today: LocalDate): List<LocalDate> = pendingBetween(unloggedFrom, today)
+
+    /** The earliest charge due by [today] and not paid yet; null when nothing is due. */
+    fun dueDate(today: LocalDate = LocalDate.now()): LocalDate? = unloggedUntil(today).firstOrNull()
+
+    /** The month of [dueDate]. */
+    fun dueMonth(today: LocalDate = LocalDate.now()): YearMonth? = dueDate(today)?.let(YearMonth::from)
 
     /**
      * A one-off entry scheduled for a later day (#68), not a subscription: [everyMonths] 0, charged once on
@@ -54,28 +118,21 @@ data class Recurring(
      */
     val once: Boolean get() = everyMonths == 0
 
-    /** The earliest month whose charge is due by [today] and not paid yet; null when nothing is due. */
-    fun dueMonth(today: LocalDate = LocalDate.now()): YearMonth? {
-        var month = lastPostedMonth?.let { YearMonth.parse(it).plusMonths(1) } ?: YearMonth.parse(startMonth)
-        while (month <= YearMonth.from(today)) {
-            if (isPendingIn(month) && chargeDate(month) <= today) return month
-            month = month.plusMonths(1)
-        }
-        return null
-    }
-
     /** What [balanceMinor] earns for one payment at [ratePercent], or null when this isn't interest. */
     fun interestOn(balanceMinor: Long): Long? {
         val rate = ratePercent?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: return null
         if (balanceMinor <= 0) return 0
-        return java.math.BigDecimal.valueOf(balanceMinor).multiply(rate).multiply(java.math.BigDecimal.valueOf(everyMonths.toLong()))
-            .divide(java.math.BigDecimal.valueOf(1200), 0, java.math.RoundingMode.HALF_UP).toLong()
+        // For the months a payment covers, or for so many days, that share of a year.
+        val (part, whole) = if (byDays) everyDays.toLong() to 36_500L else everyMonths.toLong() to 1_200L
+        return java.math.BigDecimal.valueOf(balanceMinor).multiply(rate).multiply(java.math.BigDecimal.valueOf(part))
+            .divide(java.math.BigDecimal.valueOf(whole), 0, java.math.RoundingMode.HALF_UP).toLong()
     }
 
     fun chargeDate(month: YearMonth): LocalDate = month.atDay(dayOfMonth.coerceAtMost(month.lengthOfMonth()))
 
-    /** True when [month] is a billing month: on or after the start, on the right cycle. */
+    /** True when [month] has a charge: on or after the start, on the right cycle (for [byDays], one falls in it). */
     fun isDueIn(month: YearMonth): Boolean {
+        if (byDays) return chargesIn(month).isNotEmpty()
         val start = YearMonth.parse(startMonth)
         if (month < start) return false
         if (once) return month == start
@@ -83,13 +140,25 @@ data class Recurring(
         return months % everyMonths.coerceAtLeast(1) == 0
     }
 
-    /** True when [month] is a billing month whose charge hasn't been logged yet. */
+    /** True when [month] has a charge that hasn't been logged yet. */
     fun isPendingIn(month: YearMonth): Boolean =
-        active && isDueIn(month) && (lastPostedMonth == null || lastPostedMonth < month.toString())
+        if (byDays) pendingIn(month) > 0
+        else active && isDueIn(month) && (lastPostedMonth == null || lastPostedMonth < month.toString())
 
-    /** The next date this will be charged, from [today] on. */
+    /**
+     * The next date this will be charged, from [today] on: by the month, this month's charge if it's still to be logged
+     * (even if its day has passed), or the next; every so many days, likewise the one in the last cycle if it's still
+     * to be logged, or the next.
+     */
     fun nextChargeDate(today: LocalDate = LocalDate.now()): LocalDate {
-        var month = maxOf(YearMonth.from(today), YearMonth.parse(startMonth))
+        if (byDays) {
+            val from = maxOf(unloggedFrom, today.minusDays(everyDays - 1L), firstCharge)
+            val ahead = chargesBetween(from, from.plusDays(everyDays * 2L))
+            return ahead.firstOrNull { !settled(it) } ?: ahead.firstOrNull() ?: from
+        }
+        // From the month after the last one logged: one paid early, maybe several times over (#85), is done.
+        val afterLogged = lastPostedMonth?.let { runCatching { YearMonth.parse(it).plusMonths(1) }.getOrNull() }
+        var month = listOfNotNull(YearMonth.from(today), YearMonth.parse(startMonth), afterLogged).max()
         // At most one cycle ahead (12 months for yearly) plus the current month.
         repeat(everyMonths.coerceAtLeast(1) + 1) {
             if (isPendingIn(month)) return chargeDate(month)
@@ -98,8 +167,14 @@ data class Recurring(
         return chargeDate(month)
     }
 
-    /** What this costs per month on average (a yearly bill spread over 12 months). */
-    val monthlyShareMinor: Long get() = amountMinor / everyMonths.coerceAtLeast(1)
+    /**
+     * What this costs per month on average: a yearly bill spread over 12 months, or every so many days over the
+     * average month of 365.2425 / 12 days (₹299 every 28 days is about ₹325 a month).
+     */
+    val monthlyShareMinor: Long get() = if (byDays) {
+        java.math.BigDecimal.valueOf(amountMinor).multiply(java.math.BigDecimal.valueOf(146_097))
+            .divide(java.math.BigDecimal.valueOf(4_800L * everyDays), 0, java.math.RoundingMode.HALF_UP).toLong()
+    } else amountMinor / everyMonths.coerceAtLeast(1)
 }
 
 data class RecurringItem(
@@ -119,8 +194,9 @@ data class RecurringItem(
     val categoryColor: Long,
     val ratePercent: String? = null,
     val manual: Boolean = false,
+    val everyDays: Int = 0,
 ) {
-    fun toRecurring() = Recurring(id, name, amountMinor, type, categoryId, dayOfMonth, startMonth, lastPostedMonth, active, everyMonths, accountId, ratePercent, manual)
+    fun toRecurring() = Recurring(id, name, amountMinor, type, categoryId, dayOfMonth, startMonth, lastPostedMonth, active, everyMonths, accountId, ratePercent, manual, everyDays)
 
     /** Scheduled once for a later day (#68), not a subscription. */
     val once: Boolean get() = everyMonths == 0

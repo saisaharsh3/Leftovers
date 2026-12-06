@@ -30,6 +30,8 @@ import androidx.glance.unit.ColorProvider
 import com.leftovers.app.LeftoversApp
 import com.leftovers.app.MainActivity
 import com.leftovers.app.data.TxType
+import com.leftovers.app.data.availableFor
+import com.leftovers.app.data.billsToPay
 import com.leftovers.app.util.Money
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,7 +69,7 @@ class MonthBudgetWidget : GlanceAppWidget() {
     private suspend fun load(context: Context): MonthState {
         val container = (context.applicationContext as LeftoversApp).container
         val s = container.settings.settings.first()
-        val money = Money(s.currencyCode)
+        val money = Money(s.currencyCode, s.exactAmounts)
         val all = container.repository.getAllTransactions()
         val cycle = s.plan.cycleOf(LocalDate.now())
         val month = cycle.month
@@ -90,7 +92,9 @@ class MonthBudgetWidget : GlanceAppWidget() {
         }
         if (!s.plan.isSet) return MonthState("Spent this month", money.formatWhole(spent), "Set a budget to track what's left", null, false)
         val budget = s.plan.budgetFor(month, all)
-        val left = budget - spent
+        // As on Plan: never more than the money in the accounts.
+        val available = container.accounts.accounts.first().availableFor(s.plan, container.planning.debts.first().billsToPay())
+        val left = com.leftovers.app.data.leftToShow(budget, spent, available)
         return MonthState(
             if (left >= 0) "Left this month" else "Over budget",
             money.formatWhole(abs(left)),

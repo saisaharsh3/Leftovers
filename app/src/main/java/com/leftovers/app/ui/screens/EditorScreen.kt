@@ -1,5 +1,6 @@
 package com.leftovers.app.ui.screens
 
+import com.leftovers.app.data.matchFor
 import com.leftovers.app.data.openBalances
 import com.leftovers.app.ui.components.LocalUndo
 import com.leftovers.app.ui.components.Haptics
@@ -9,6 +10,8 @@ import kotlin.math.abs
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.Animatable
 import com.leftovers.app.data.Debt
@@ -30,6 +33,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.leftovers.app.ui.components.CategoryIcon
 import com.leftovers.app.ui.components.PrimaryButton
@@ -50,6 +54,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,7 +109,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
+import com.leftovers.app.ui.components.privateAmount
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -160,9 +172,12 @@ import java.time.format.DateTimeFormatter
  */
 data class SplitPart(val categoryId: Long, val amountMinor: Long, val note: String = "", val id: Long = 0)
 
+/** Where the add screen keeps its draft, in case Android closes the app in the background. */
+private const val DRAFT = "editorDraft"
+
 /** Drives the keypad editor for adding a new entry or editing an existing one. */
 class EditorViewModel(
-    savedState: SavedStateHandle,
+    private val savedState: SavedStateHandle,
     private val app: Application,
     private val repository: TransactionRepository,
     private val accountRepository: AccountRepository,
@@ -274,7 +289,7 @@ class EditorViewModel(
 
     var amountText by mutableStateOf(savedState.get<Long>("amount")?.takeIf { it > 0 }?.let(AmountInput::fromMinor).orEmpty())
         private set
-    var type by mutableStateOf(TxType.EXPENSE)
+    var type by mutableStateOf(if (savedState.get<Boolean>("income") == true) TxType.INCOME else TxType.EXPENSE)
         private set
     var categoryId by mutableStateOf<Long?>(null)
         private set
@@ -284,6 +299,53 @@ class EditorViewModel(
     /** More about it than its name (#62), kept out of lists. */
     var details by mutableStateOf("")
     var accountId by mutableStateOf<Long?>(null)
+
+    /** What a shared or pasted message (#76) couldn't be read as, said under the note; null when it read fine. */
+    var messageHint by mutableStateOf<String?>(null)
+    private val sharedText: String = savedState.get<String>("text").orEmpty()
+
+    /**
+     * Fills the entry from a bank message shared or pasted in (#76), read like an SMS: the amount, who was paid (or
+     * who paid), spending or income, the account it names, and the category used for them before. Nothing is saved:
+     * it's there to check, then Add. Returns why it couldn't be read, or null.
+     */
+    suspend fun fillFromMessage(text: String): String? {
+        val s = settings.settings.first()
+        val check = com.leftovers.app.util.SmsParser.check(text, s.detectionKeywords)
+        val parsed = check.parsed ?: return check.reason
+        onTypeChange(if (parsed.isIncome) TxType.INCOME else TxType.EXPENSE)
+        sumPrefix = ""
+        sumSuffix = ""
+        amountText = AmountInput.fromMinor(parsed.amountMinor)
+        cursor = null
+        if (parsed.merchant.isNotBlank()) note = parsed.merchant
+        accountRepository.accounts.first().matchFor(text)?.let { accountId = it.id }
+        if (note.isNotBlank() && categoryId == null) {
+            val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
+            val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
+                .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
+            com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { categoryId = it }
+        }
+        return null
+    }
+
+    /**
+     * Pasted onto the amount: a plain number ("1,299.50", "₹450") becomes the amount; anything else is read as a bank
+     * message (#76) and fills the entry in.
+     */
+    fun paste(text: String) = viewModelScope.launch {
+        val number = text.trim().filterNot { it == ',' || it.isWhitespace() }.trimStart { !it.isDigit() && it != '.' }
+        val amount = AmountInput.sanitize(number)?.takeIf { it.isNotEmpty() && it != "." }
+        if (amount != null) {
+            sumPrefix = ""
+            sumSuffix = ""
+            amountText = AmountInput.fromMinor(AmountInput.toMinor(amount) ?: return@launch)
+            cursor = null
+            messageHint = null
+            return@launch
+        }
+        messageHint = fillFromMessage(text)?.let { "Couldn't read that message. $it" }
+    }
     var receiptPath by mutableStateOf<String?>(null)
         private set
     /** When on, saving also creates a subscription that repeats on this day every month. */
@@ -294,6 +356,38 @@ class EditorViewModel(
     private var savedParts: List<Transaction> = emptyList()
     /** Editing a bill split with people: what each of them owes for it, as saved. */
     private var savedShares: List<Debt> = emptyList()
+
+    /**
+     * Not paid yet (spending) or not received yet (income): it counts today, but no account changes until it's paid.
+     * Who it's owed to, or by, is in Accounts meanwhile, and settling it there picks the account.
+     */
+    var later by mutableStateOf(false)
+        private set
+    var laterParty by mutableStateOf("")
+    var needParty by mutableStateOf(false)
+        private set
+    /** Editing an entry not paid yet: what's owed for it, as saved. */
+    private var savedUnpaid: Debt? = null
+
+    fun leaveLater() {
+        later = false
+        needParty = false
+    }
+
+    fun chooseLater() {
+        later = true
+        // A bill to pay later isn't also split with people, or repeated every month.
+        repeatMonthly = false
+        clearPeople()
+    }
+
+    fun typeParty(text: String) {
+        laterParty = text.take(30)
+        needParty = false
+    }
+
+    /** The entry being edited is a split bill: it has parts or shares that a transfer couldn't keep. */
+    val isSplitBill: Boolean get() = savedParts.isNotEmpty() || savedShares.isNotEmpty()
     val splitTotal: Long get() = splits.sumOf { it.amountMinor }
     /** People sharing this expense; each one's share is saved to Money owed. */
     val people = mutableStateListOf<String>()
@@ -337,6 +431,8 @@ class EditorViewModel(
      * currency, at its rate; moving away from one switches back, unless another currency was picked by hand.
      */
     fun chooseAccount(id: Long?) {
+        later = false
+        needParty = false
         val before = accounts.value.firstOrNull { it.id == accountId }?.currency
         accountId = id
         val code = accounts.value.firstOrNull { it.id == id }?.currency
@@ -359,12 +455,131 @@ class EditorViewModel(
     private var createdAt = System.currentTimeMillis()
     private var originalReceipt: String? = null
 
+    /** The entry being edited, as saved: already in its account's balance, which a preview takes out first. */
+    var editedEntry: Transaction? = null
+        private set
+
     val categories: StateFlow<List<Category>> =
         repository.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val accounts: StateFlow<List<AccountWithBalance>> =
         accountRepository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val history: StateFlow<List<TransactionItem>> =
         repository.allTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Notes from recent transfers ("Card bill", "ATM"), most used first, to pick again with a tap. */
+    val transferNotes: StateFlow<List<String>> = accountRepository.transfers
+        .map { list ->
+            list.sortedByDescending { it.epochDay }.take(50).map { it.note.trim() }.filter { it.isNotEmpty() }
+                .groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }
+                .mapNotNull { e -> list.firstOrNull { it.note.trim().lowercase() == e.key }?.note?.trim() }.take(4)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The last few transfers, one per pair of accounts, newest first, for doing one again with a tap. */
+    val recentTransfers: StateFlow<List<com.leftovers.app.data.Transfer>> = accountRepository.transfers
+        .map { list -> list.sortedWith(compareByDescending<com.leftovers.app.data.Transfer> { it.epochDay }.thenByDescending { it.createdAt }).distinctBy { it.fromAccountId to it.toAccountId }.take(3) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** [t] again: its accounts, amount and note; the day stays today. */
+    fun useAgain(t: com.leftovers.app.data.Transfer) {
+        chooseAccount(t.fromAccountId)
+        transferTo = t.toAccountId
+        setAmount(t.amountMinor)
+        note = t.note
+        // What arrived in an account in its own currency last time, as a start for this time.
+        arrivesText = t.toNativeMinor?.let(AmountInput::fromMinor).orEmpty()
+    }
+
+    /** The amount set in one go ("Pay off" on a transfer): replaces what's typed, and any sum. */
+    fun setAmount(minor: Long) {
+        sumPrefix = ""
+        sumSuffix = ""
+        amountText = if (minor > 0) AmountInput.fromMinor(minor) else ""
+    }
+
+    /** What was typed before Pay off or All of it filled the amount in, to put back when it's turned off. */
+    private var beforeQuick: Triple<String, String, String>? = null
+
+    /** Pay off or All of it: on, it fills in [minor], keeping what was typed; off again, that comes back. */
+    fun toggleQuickAmount(minor: Long, on: Boolean) {
+        if (on) {
+            val (text, prefix, suffix) = beforeQuick ?: Triple("", "", "")
+            amountText = text
+            sumPrefix = prefix
+            sumSuffix = suffix
+            beforeQuick = null
+        } else {
+            // Switching from one to the other keeps what was typed before the first.
+            if (beforeQuick == null) beforeQuick = Triple(amountText, sumPrefix, sumSuffix)
+            setAmount(minor)
+        }
+    }
+
+    /**
+     * Opens on the Transfer page from an account's Transfer button. Most money moves out of an account; a card or
+     * account below zero is usually being paid off, so it's where the money goes instead. 0: no account in particular.
+     */
+    private suspend fun startTransfer(account: Long) {
+        val list = accountRepository.accounts.first()
+        if (list.size < 2) return
+        val tapped = list.firstOrNull { it.id == account }
+        selectKind(EntryKind.TRANSFER)
+        when {
+            tapped == null -> Unit
+            tapped.balanceMinor < 0 -> {
+                transferTo = tapped.id
+                if (accountId == tapped.id) chooseAccount(list.first { it.id != tapped.id }.id)
+            }
+            else -> {
+                chooseAccount(tapped.id)
+                if (transferTo == tapped.id || transferTo == null) transferTo = list.first { it.id != tapped.id }.id
+            }
+        }
+    }
+
+    /** A saved transfer being changed on the Transfer page; null for a new one. */
+    var editingTransfer by mutableStateOf<com.leftovers.app.data.Transfer?>(null)
+        private set
+
+    private suspend fun loadTransfer(id: Long) {
+        val t = accountRepository.transfers.first().firstOrNull { it.id == id } ?: return
+        val list = accountRepository.accounts.first()
+        transfer = true
+        owed = false
+        accountId = t.fromAccountId
+        transferTo = t.toAccountId
+        // Out of an account in its own currency, it opens in that currency, as it left.
+        val fromCode = list.firstOrNull { it.id == t.fromAccountId }?.currency
+        val fromNative = t.fromNativeMinor
+        if (fromCode != null && fromNative != null) {
+            useForeign(fromCode, lastRate(fromCode))
+            amountText = AmountInput.fromMinor(fromNative)
+        } else {
+            useForeign(null, "")
+            amountText = AmountInput.fromMinor(t.amountMinor)
+        }
+        arrivesText = t.toNativeMinor?.let(AmountInput::fromMinor).orEmpty()
+        date = LocalDate.ofEpochDay(t.epochDay)
+        note = t.note
+        editingTransfer = t
+    }
+
+    /** The saved transfer gone: both balances back as they were. */
+    fun deleteTransfer(onDone: () -> Unit) {
+        val t = editingTransfer ?: return
+        viewModelScope.launch {
+            accountRepository.deleteTransfer(t)
+            onDone()
+        }
+    }
+
+    /** From and To change places. */
+    fun swapTransfer() {
+        val from = accountId ?: return
+        val to = transferTo ?: return
+        chooseAccount(to)
+        transferTo = from
+    }
     /** Names from Money owed, most recent first, to pick from when splitting. */
     val knownPeople: StateFlow<List<String>> = planning.debts
         .map { debts -> debts.sortedByDescending { it.createdAt }.map { it.person.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() } }
@@ -374,6 +589,7 @@ class EditorViewModel(
         viewModelScope.launch {
             if (isEditing) {
                 repository.getTransaction(id)?.let { tx ->
+                    editedEntry = tx
                     amountText = AmountInput.fromMinor(tx.amountMinor)
                     val foreign = tx.foreignMinor
                     if (tx.foreignCurrency != null && foreign != null && foreign > 0) {
@@ -393,7 +609,13 @@ class EditorViewModel(
                     receiptPath = tx.receiptPath
                     originalReceipt = tx.receiptPath
                     val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
-                    val shares = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
+                    val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
+                    val shares = linked.filterNot { it.unpaid }
+                    linked.firstOrNull { it.unpaid }?.let { d ->
+                        savedUnpaid = d
+                        later = true
+                        laterParty = d.person
+                    }
                     if (parts.isNotEmpty() || shares.isNotEmpty()) {
                         savedParts = parts
                         savedShares = shares
@@ -428,6 +650,10 @@ class EditorViewModel(
                     if (foreignCurrency == null) useForeign(code, lastRate(code))
                 }
             }
+            // From an account's Transfer button: the Transfer page, with that account filled in.
+            savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
+            // A saved transfer, to change or delete.
+            savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
             // A detected payment to somewhere filed before opens under the same category again.
             if (smsId > 0 && categoryId == null && note.isNotBlank()) {
                 val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
@@ -444,10 +670,129 @@ class EditorViewModel(
                     }
                 }
             }
+            // Opened with a message shared from another app (#76): read it now the account and the rest are set.
+            if (sharedText.isNotBlank() && !isEditing) {
+                messageHint = fillFromMessage(sharedText)?.let { "Couldn't read that message. $it" }
+            }
+            // Back after Android closed the app in the background: the screen as it was left, not a fresh one.
+            savedState.get<String>(DRAFT)?.let { restoreDraft(it) }
+            // From now on, what's on the screen is kept as it changes, for that.
+            androidx.compose.runtime.snapshotFlow { draft() }.collect { savedState[DRAFT] = it }
         }
     }
 
-    val amountMinor: Long get() = AmountInput.toMinor(amountText) ?: 0L
+    /** Everything typed and picked on this screen, to put back if Android closes the app in the background. */
+    private fun draft(): String = org.json.JSONObject()
+        .put("kind", kind.name)
+        .put("amount", amountText)
+        .put("sum", sumPrefix)
+        .put("sumAfter", sumSuffix)
+        .put("note", note)
+        .put("day", date.toEpochDay())
+        .put("account", accountId ?: -1L)
+        .put("to", transferTo ?: -1L)
+        .put("category", categoryId ?: -1L)
+        .put("repeat", repeatMonthly)
+        .put("repeatTransfer", repeatTransfer)
+        .put("arrives", arrivesText)
+        .put("currency", foreignCurrency ?: "")
+        .put("rate", rateText)
+        .put("lent", lent)
+        .put("people", org.json.JSONArray(owedPeople.toList()))
+        .put("receipt", receiptPath ?: "")
+        .toString()
+
+    private fun restoreDraft(raw: String) {
+        val d = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return
+        val known = accounts.value.map { it.id }.ifEmpty { null }
+        fun id(key: String) = d.optLong(key, -1L).takeIf { it > 0 }
+        val k = runCatching { EntryKind.valueOf(d.optString("kind")) }.getOrNull() ?: return
+        // The page first, as it resets what doesn't belong on it; then what was on it.
+        if (k != kind) selectKind(k)
+        accountId = id("account")?.takeIf { known == null || it in known } ?: accountId
+        transferTo = id("to")?.takeIf { known == null || it in known } ?: transferTo
+        d.optString("currency").takeIf { it.isNotEmpty() }.let { code -> useForeign(code, d.optString("rate")) }
+        amountText = d.optString("amount")
+        sumPrefix = d.optString("sum")
+        sumSuffix = d.optString("sumAfter")
+        note = d.optString("note")
+        date = LocalDate.ofEpochDay(d.optLong("day", date.toEpochDay()))
+        categoryId = id("category") ?: categoryId
+        repeatMonthly = d.optBoolean("repeat")
+        repeatTransfer = d.optBoolean("repeatTransfer")
+        arrivesText = d.optString("arrives")
+        lent = d.optBoolean("lent", true)
+        d.optJSONArray("people")?.let { a -> owedPeople.clear(); for (i in 0 until a.length()) owedPeople += a.getString(i) }
+        d.optString("receipt").takeIf { it.isNotEmpty() && java.io.File(it).exists() }?.let { receiptPath = it }
+    }
+
+    /**
+     * A sum being typed on the keypad, up to the number being typed now ("120+45+"), or empty. The amount is then
+     * its total; = or saving settles it.
+     */
+    var sumPrefix by mutableStateOf("")
+        private set
+
+    /** What comes after the number being typed, when one part way along the sum is being changed ("×3+40"), or empty. */
+    var sumSuffix by mutableStateOf("")
+        private set
+
+    /** Whether a sum is on the keypad. */
+    val inSum: Boolean get() = sumPrefix.isNotEmpty() || sumSuffix.isNotEmpty()
+
+    /** The sum split around the number being typed. */
+    val sumParts: com.leftovers.app.util.AmountSum.Parts get() = com.leftovers.app.util.AmountSum.Parts(sumPrefix, amountText, sumSuffix)
+
+    val amountMinor: Long get() =
+        if (!inSum) AmountInput.toMinor(amountText) ?: 0L
+        else com.leftovers.app.util.AmountSum.evaluate(sumParts.whole) ?: 0L
+
+    /** A number part way along the sum, tapped: it becomes the one the keypad types, and the total follows it. */
+    fun editSumNumber(index: Int) {
+        val p = com.leftovers.app.util.AmountSum.select(sumParts, index)
+        sumPrefix = p.before
+        amountText = p.current
+        sumSuffix = p.after
+        cursor = null
+    }
+
+    /** An operator in the sum, tapped: + − × ÷ in turn. */
+    fun turnSumOperator(index: Int) {
+        val p = com.leftovers.app.util.AmountSum.turnOperator(sumParts, index)
+        sumPrefix = p.before
+        sumSuffix = p.after
+    }
+
+    /**
+     * + − × ÷: what's typed joins the sum and the next number starts, after it (part way along, before what follows);
+     * pressed with nothing typed, the operator just before changes.
+     */
+    fun onOperator(op: Char) {
+        if (amountText.isEmpty()) {
+            if (sumPrefix.isNotEmpty()) sumPrefix = sumPrefix.dropLast(1) + op
+            else if (sumSuffix.isNotEmpty()) sumSuffix = op + sumSuffix.drop(1)
+            return
+        }
+        if (sumParts.whole.length > 120) return
+        sumPrefix += amountText + op
+        amountText = ""
+        cursor = null
+    }
+
+    /** Counts each = that settled a sum, for the amount's little settle as the total lands in it. */
+    var settles by mutableIntStateOf(0)
+        private set
+
+    /** =: the sum becomes the amount. */
+    fun onEquals() {
+        if (!inSum) return
+        val total = com.leftovers.app.util.AmountSum.evaluate(sumParts.whole) ?: return
+        settles++
+        sumPrefix = ""
+        sumSuffix = ""
+        amountText = if (total > 0) AmountInput.fromMinor(total) else ""
+        cursor = null
+    }
 
     /** Where the keypad types; null means the end, with no visible caret. */
     var cursor by mutableStateOf<Int?>(null)
@@ -458,6 +803,26 @@ class EditorViewModel(
     }
 
     fun onKey(key: KeypadKey) {
+        // Typing takes over from Pay off or All of it: turning one off later doesn't bring back an older amount.
+        beforeQuick = null
+        // Erasing past the start of a number goes back into the sum: the operator goes, the number before comes back.
+        if (key == KeypadKey.Erase && amountText.isEmpty() && sumPrefix.isNotEmpty()) {
+            val before = sumPrefix.dropLast(1)
+            val start = before.indexOfLast { it in com.leftovers.app.util.AmountSum.OPERATORS } + 1
+            amountText = before.substring(start)
+            sumPrefix = before.substring(0, start)
+            cursor = null
+            return
+        }
+        // Erasing an empty first number: the operator after it goes, and the number after that is the one typed.
+        if (key == KeypadKey.Erase && amountText.isEmpty() && sumSuffix.isNotEmpty()) {
+            val rest = sumSuffix.drop(1)
+            val end = rest.indexOfFirst { it in com.leftovers.app.util.AmountSum.OPERATORS }.let { if (it < 0) rest.length else it }
+            amountText = rest.substring(0, end)
+            sumSuffix = rest.substring(end)
+            cursor = null
+            return
+        }
         val placed = cursor
         val result = applyKey(AmountEdit(amountText, placed ?: amountText.length), key) ?: return
         amountText = result.text
@@ -465,6 +830,8 @@ class EditorViewModel(
     }
 
     fun clearAmount() {
+        sumPrefix = ""
+        sumSuffix = ""
         amountText = ""
         cursor = null
     }
@@ -533,12 +900,117 @@ class EditorViewModel(
     fun leaveOwed() = selectKind(if (type == TxType.INCOME) EntryKind.INCOME else EntryKind.EXPENSE)
 
     val kind: EntryKind get() = when {
+        transfer -> EntryKind.TRANSFER
         owed -> EntryKind.OWED
         type == TxType.INCOME -> EntryKind.INCOME
         else -> EntryKind.EXPENSE
     }
 
+    /**
+     * Money moved between two of the user's own accounts, from the add screen (#52, #83): saved as a transfer,
+     * the same as the ⇄ button makes, so it isn't spending or income.
+     */
+    var transfer by mutableStateOf(false)
+        private set
+    /** Where a transfer goes; [accountId] is where it comes from. */
+    var transferTo by mutableStateOf<Long?>(null)
+
+    /** The transfer happens again every month on its day, like savings on payday. */
+    var repeatTransfer by mutableStateOf(false)
+    /** What arrives in a To account that has its own currency ("119.50"), as the bank did it; empty = today's rate. */
+    var arrivesText by mutableStateOf("")
+    val rates: StateFlow<Map<String, String>> = settings.settings.map { it.foreignRates }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** [appMinor] in [code] at the rate set for it ("1 USD = 84"), or null without one. */
+    fun inCurrency(appMinor: Long, code: String): Long? {
+        // The rate set for [code], or the one last used for it on this screen.
+        val r = (rates.value[code] ?: rateText.takeIf { foreignCurrency == code })?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: return null
+        return java.math.BigDecimal.valueOf(appMinor).divide(r, 0, java.math.RoundingMode.HALF_UP).toLong()
+    }
+
+    /** A transfer needs two different accounts and an amount. */
+    val transferReady: Boolean get() = accountId != null && transferTo != null && accountId != transferTo && totalMinor > 0
+
+    private fun saveTransfer(onDone: (String) -> Unit, describe: (Long) -> String): Boolean {
+        val from = accountId ?: return false
+        val to = transferTo ?: return false
+        // Transfers are kept in the app's currency: typed in another one, it's the converted amount (≈ shown).
+        val amount = totalMinor
+        if (from == to || amount <= 0) return false
+        // An account in its own currency keeps what really left or reached it, so its balance doesn't drift with
+        // the rate later: typed in the From account's currency, that's the typed amount; for the To account, what
+        // the user says arrived, or the amount at today's rate.
+        val fromCode = accounts.value.firstOrNull { it.id == from }?.currency
+        val toCode = accounts.value.firstOrNull { it.id == to }?.currency
+        val fromNative = if (fromCode != null && foreignCurrency == fromCode) amountMinor else null
+        val toNative = when {
+            toCode == null -> null
+            foreignCurrency == toCode -> amountMinor
+            else -> AmountInput.toMinor(arrivesText)?.takeIf { it > 0 } ?: inCurrency(amount, toCode)
+        }
+        val day = date
+        val editing = editingTransfer
+        // An entry made into a transfer is one that happened: it doesn't start repeating.
+        val repeat = repeatTransfer && editing == null && !isEditing
+        // A one-off transfer moves both balances on the day it's saved, so not one that hasn't happened yet; one
+        // that repeats can start on a later day.
+        if (!repeat && day > LocalDate.now()) {
+            messageHint = "A transfer can't be in the future. Pick today or earlier, or turn on Repeat to start it then."
+            return false
+        }
+        val text = note.trim()
+        viewModelScope.launch {
+            val names = accounts.value.associate { it.id to it.name }
+            val moved = "${describe(amount)} from ${names[from].orEmpty()} to ${names[to].orEmpty()}"
+            if (repeat) {
+                // Every month on its day from this one: this month's goes now if its day has come.
+                accountRepository.saveRepeating(
+                    com.leftovers.app.data.RepeatingTransfer(
+                        fromAccountId = from, toAccountId = to, amountMinor = amount, dayOfMonth = day.dayOfMonth,
+                        startMonth = java.time.YearMonth.from(day).toString(), note = text,
+                    ),
+                )
+                accountRepository.postDueTransfers()
+                onDone("$moved every month on the ${day.dayOfMonth.ordinalText()}")
+            } else if (editing != null) {
+                accountRepository.saveTransfer(
+                    editing.copy(
+                        fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = text,
+                        fromNativeMinor = fromNative, toNativeMinor = toNative,
+                    ),
+                )
+                onDone("Transfer saved")
+            } else {
+                accountRepository.saveTransfer(
+                    com.leftovers.app.data.Transfer(
+                        fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = text,
+                        fromNativeMinor = fromNative, toNativeMinor = toNative,
+                    ),
+                )
+                // An entry edited into a transfer: it was money moved, not spent or earned, so the entry goes.
+                if (isEditing) {
+                    repository.getTransaction(id)?.let { repository.removeTransaction(it) }
+                    onDone("Now a transfer: $moved")
+                } else onDone("$moved")
+            }
+        }
+        return true
+    }
+
     fun selectKind(next: EntryKind) {
+        transfer = next == EntryKind.TRANSFER
+        if (transfer) {
+            // Money between your own accounts: not spending or income, so nothing repeats, splits or is owed.
+            owed = false
+            repeatMonthly = false
+            splits.clear()
+            clearPeople()
+            val ids = accounts.value.map { it.id }
+            if (accountId !in ids) accountId = ids.firstOrNull()
+            if (transferTo == null || transferTo == accountId || transferTo !in ids) transferTo = ids.firstOrNull { it != accountId }
+            return
+        }
         owed = next == EntryKind.OWED
         if (owed) {
             // Lending isn't spending, so nothing repeats or splits.
@@ -698,6 +1170,7 @@ class EditorViewModel(
     }
 
     fun save(onDone: (String) -> Unit, describe: (Long) -> String): Boolean {
+        if (transfer) return saveTransfer(onDone, describe)
         if (owed) return saveOwed(onDone, describe)
         if (scheduled) return saveScheduled(onDone, describe)
         if (amountMinor <= 0 || totalMinor <= 0) return false
@@ -706,9 +1179,14 @@ class EditorViewModel(
             needCategory = true
             return false
         }
+        val party = laterParty.trim().takeIf { later }
+        if (later && party.isNullOrEmpty()) {
+            needParty = true
+            return false
+        }
         val parts = if (repeatMonthly) emptyList() else splits.toList()
         // Others' shares go to Money owed; only your own share is your expense.
-        val sharers = if (repeatMonthly || type != TxType.EXPENSE) emptyList()
+        val sharers = if (repeatMonthly || type != TxType.EXPENSE || later) emptyList()
         else people.map { it to shareOf(it) }.filter { it.second > 0 }
         val yours = totalMinor - sharers.sumOf { it.second }
         // The original amount abroad is kept only when this entry is the whole bill.
@@ -721,7 +1199,8 @@ class EditorViewModel(
         val savedAmount = yours - parts.sumOf { it.amountMinor }
         val savedDate = date
         viewModelScope.launch {
-            val account = settledAccount()
+            // Not paid yet: no account until it's settled.
+            val account = if (party != null) null else settledAccount()
             val mainId = repository.saveTransaction(
                 Transaction(
                     id = if (isEditing) id else 0,
@@ -770,6 +1249,14 @@ class EditorViewModel(
                 )
             }
             savedShares.filter { s -> sharers.none { it.first.equals(s.person, ignoreCase = true) } }.forEach { planning.deleteDebt(it) }
+            // The whole bill is owed to them (or by them, for income), linked to this entry so it changes and goes with it.
+            val whole = savedAmount + parts.sumOf { it.amountMinor }
+            if (party != null) {
+                planning.saveDebt(com.leftovers.app.data.unpaidFor(savedType, whole, party, owedNote, savedDate.toEpochDay(), mainId, savedUnpaid))
+            } else {
+                // Paid from an account after all.
+                savedUnpaid?.let { planning.deleteDebt(it) }
+            }
             if (smsId > 0) sms.dismiss(smsId)
             val repeats = repeatMonthly && !isEditing
             if (repeats) {
@@ -794,6 +1281,8 @@ class EditorViewModel(
             onDone(
                 when {
                     isEditing && sharers.isEmpty() -> "Changes saved"
+                    party != null && savedType == TxType.EXPENSE -> "${describe(whole)} added · to pay $party later, in Accounts"
+                    party != null -> "${describe(whole)} added · $party still to pay you, in Accounts"
                     sharers.isNotEmpty() && sharers.map { it.second }.distinct().size == 1 -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
                         "${sharers.joinToString(" and ") { it.first }} ${if (sharers.size == 1) "owes" else "owe"} you ${describe(sharers[0].second)}${if (sharers.size > 1) " each" else ""}"
                     sharers.isNotEmpty() -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
@@ -824,6 +1313,7 @@ class EditorViewModel(
             // A split bill goes as a whole: its parts, and what people owe for it.
             savedParts.forEach { repository.deleteTransaction(it) }
             savedShares.forEach { planning.deleteDebt(it) }
+            savedUnpaid?.let { planning.deleteDebt(it) }
             stopRepeating?.let { planning.deleteRecurring(it.toRecurring()) }
             onDone()
         }
@@ -836,7 +1326,7 @@ private val stripDay = DateTimeFormatter.ofPattern("EEE")
 enum class OwedSplit(val label: String) { EACH("Each"), SPLIT("Split"), BY_AMOUNT("By amount") }
 
 /** What the add screen is logging. Swiping across the amount moves between expense and income; the lent or borrowed button sets owed. */
-enum class EntryKind(val label: String) { EXPENSE("Spending"), INCOME("Income"), OWED("Lent or borrowed") }
+enum class EntryKind(val label: String) { EXPENSE("Spending"), INCOME("Income"), TRANSFER("Transfer"), OWED("Lent or borrowed") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -868,7 +1358,10 @@ fun EditorScreen(
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
     // Swiping across the amount moves between Expense and Income; the new one slides in from its side.
-    val kinds = listOf(EntryKind.EXPENSE, EntryKind.INCOME)
+    // Transfer, its own page (#52, #83): with two accounts to move money between. An entry already logged can become
+    // one too, when it was really money moved between accounts; not a split bill, whose parts and shares it couldn't keep.
+    val kinds = if (viewModel.editingTransfer != null) listOf(EntryKind.TRANSFER)
+    else listOf(EntryKind.EXPENSE, EntryKind.INCOME) + (if (accounts.size >= 2 && !(viewModel.isEditing && viewModel.isSplitBill)) listOf(EntryKind.TRANSFER) else emptyList())
     val density = LocalDensity.current
     val swipeIn = with(density) { 56.dp.toPx() }
     val swipeAt = with(density) { 44.dp.toPx() }
@@ -894,7 +1387,7 @@ fun EditorScreen(
                     else -> null
                 }
                 if (next != null) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    Haptics.feel(view, HapticFeedbackConstants.CLOCK_TICK)
                     viewModel.selectKind(next)
                 } else {
                     swipeScope.launch { swipe.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f)) }
@@ -929,13 +1422,15 @@ fun EditorScreen(
                 onClear = viewModel::clearAmount,
                 onConfirm = {
                     val ok = viewModel.save(onDone = onSaved, describe = money::format)
-                    if (!ok) view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                    if (!ok) Haptics.feel(view, HapticFeedbackConstants.REJECT)
                 },
                 confirmEnabled = viewModel.amountMinor > 0,
-                confirmLabel = if (viewModel.isEditing) "Save" else if (viewModel.scheduled) "Schedule" else "Add",
+                confirmLabel = if (viewModel.isEditing || viewModel.editingTransfer != null) "Save" else if (viewModel.transfer && viewModel.repeatTransfer) "Repeat" else if (viewModel.scheduled) "Schedule" else "Add",
                 modifier = Modifier
                     .navigationBarsPadding()
                     .padding(16.dp),
+                onOperator = viewModel::onOperator,
+                onEquals = viewModel::onEquals,
             )
         }
     }
@@ -963,9 +1458,23 @@ fun EditorScreen(
         ) {
             // In lent or borrowed, this goes back to the expense or income it came from.
             if (viewModel.owed) RoundButton(Lucide.ChevronLeft, "Back", viewModel::leaveOwed) else RoundButton(Lucide.X, "Close", onClose)
-            Spacer(Modifier.weight(1f))
+            Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
             if (viewModel.owed) {
                 Text("Lent or borrowed", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+            } else if (viewModel.editingTransfer != null) {
+                Text("Edit transfer", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+            } else if (kinds.size > 2) {
+                // Three take all the room between the buttons, so a small phone isn't squeezed; a big one keeps
+                // them a sensible width, in the middle.
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    SegmentedToggle(
+                        options = kinds,
+                        selected = viewModel.kind,
+                        label = { it.label },
+                        onSelect = viewModel::selectKind,
+                        modifier = Modifier.widthIn(max = 330.dp).fillMaxWidth(),
+                    )
+                }
             } else {
                 SegmentedToggle(
                     options = kinds,
@@ -975,35 +1484,124 @@ fun EditorScreen(
                     modifier = Modifier.width(210.dp),
                 )
             }
-            Spacer(Modifier.weight(1f))
-            if (viewModel.isEditing) {
+            Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
+            if (viewModel.isEditing || viewModel.editingTransfer != null) {
                 RoundButton(Lucide.Trash2, "Delete", { confirmDelete = true }, tint = c.negative)
             } else {
-                Spacer(Modifier.size(44.dp))
+                // Balances the button on the left, so a title or two-way toggle sits in the middle.
+                if (kinds.size <= 2 || viewModel.owed) Spacer(Modifier.size(44.dp))
             }
         }
 
         if (!viewModel.loaded) return@Column
 
-        Column(
+        // On a short screen this part scrolls rather than squashing its rows; with room to spare it sits centred.
+        Box(
             Modifier
                 .then(if (wide) Modifier.padding(vertical = 16.dp) else Modifier.weight(1f))
                 .fillMaxWidth()
-                .then(swipeable)
-                .then(sliding),
+                .then(swipeable),
+            contentAlignment = Alignment.Center,
+        ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(sliding)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             val display = money.groupInput(viewModel.amountText)
+            // A little smaller during a sum, so the sum above has room and nothing below is crowded.
             val targetSize = when (display.length) {
                 in 0..5 -> 64f
                 in 6..7 -> 54f
                 in 8..9 -> 44f
                 else -> 36f
-            }
+            } * if (viewModel.inSum) 0.8f else 1f
             // Ease between sizes as digits are added instead of jumping.
             val size by animateFloatAsState(targetSize, spring(dampingRatio = 0.9f, stiffness = 500f), label = "amountSize")
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // A sum on the keypad: what's been added so far, and what it comes to.
+            // While it leaves (= pressed, or erased back to one number) it keeps showing the sum it had.
+            val inSum = viewModel.inSum
+            val lastSum = remember { arrayOfNulls<Any>(3) }
+            if (inSum) {
+                lastSum[0] = viewModel.sumParts
+                lastSum[1] = com.leftovers.app.util.AmountSum.signed(viewModel.sumParts.whole)
+                lastSum[2] = com.leftovers.app.util.AmountSum.problem(viewModel.sumParts.whole)
+            }
+            AnimatedVisibility(
+                inSum,
+                enter = fadeIn(tween(160)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 500f), expandFrom = Alignment.Bottom),
+                // Drops down into the amount below and melts away as the total lands there.
+                exit = fadeOut(tween(200)) + slideOutVertically(tween(260)) { it } + scaleOut(tween(260), targetScale = 0.9f) +
+                    shrinkVertically(tween(280, delayMillis = 60), shrinkTowards = Alignment.Bottom),
+            ) {
+                com.leftovers.app.ui.components.SumTape(
+                    parts = lastSum[0] as? com.leftovers.app.util.AmountSum.Parts ?: com.leftovers.app.util.AmountSum.Parts("", "", ""),
+                    total = lastSum[1] as Long?,
+                    problem = lastSum[2] as com.leftovers.app.util.AmountSum.Problem?,
+                    number = money::groupInput,
+                    money = money::format,
+                    onNumber = { i ->
+                        Haptics.detent(view)
+                        viewModel.editSumNumber(i)
+                    },
+                    onOperator = { i ->
+                        Haptics.detent(view)
+                        viewModel.turnSumOperator(i)
+                    },
+                    modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp),
+                )
+            }
+            // The total landing in the amount: a brief swell that settles back.
+            val settle = remember { androidx.compose.animation.core.Animatable(1f) }
+            LaunchedEffect(viewModel.settles) {
+                if (viewModel.settles > 0) {
+                    settle.snapTo(1f)
+                    settle.animateTo(1.07f, tween(120))
+                    settle.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 380f))
+                }
+            }
+            // Long-press the amount to paste: a number becomes the amount, a bank message fills the entry in (#76).
+            // The clipboard is only read when Paste is tapped.
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            var pasteOpen by remember { mutableStateOf(false) }
+            Box {
+            if (pasteOpen) {
+                androidx.compose.ui.window.Popup(
+                    alignment = Alignment.TopCenter,
+                    offset = androidx.compose.ui.unit.IntOffset(0, with(LocalDensity.current) { -52.dp.roundToPx() }),
+                    onDismissRequest = { pasteOpen = false },
+                ) {
+                    val has = clipboard.hasText()
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (c.isDark) androidx.compose.ui.graphics.Color(0xFF2A2A33) else androidx.compose.ui.graphics.Color.White)
+                            .border(1.dp, c.borderTop, CircleShape)
+                            .pressable({
+                                pasteOpen = false
+                                clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let(viewModel::paste)
+                            }, pressedScale = 0.94f)
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Lucide.ClipboardPaste, contentDescription = null, tint = if (has) c.textPrimary else c.textTertiary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (has) "Paste" else "Nothing to paste", style = MaterialTheme.typography.labelLarge, color = if (has) c.textPrimary else c.textTertiary)
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.graphicsLayer { scaleX = settle.value; scaleY = settle.value }.then(if (viewModel.isEditing) Modifier else Modifier.pointerInput(Unit) {
+                    detectTapGestures(onLongPress = {
+                        Haptics.feel(view, HapticFeedbackConstants.LONG_PRESS)
+                        pasteOpen = true
+                    })
+                }),
+            ) {
                 // Tapping the symbol switches currency, for spending abroad.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1036,15 +1634,19 @@ fun EditorScreen(
                     },
                 )
             }
+            }
             Spacer(Modifier.height(16.dp))
             // A long note is cut short here rather than pushing the buttons below off screen.
             NotePill(viewModel.note, onClick = { showNote = true }, modifier = Modifier.padding(horizontal = 32.dp).widthIn(max = 320.dp))
             // Someone paying you back, typed as income (or you paying them, as spending): one tap records it in
             // Money owed instead, so it isn't counted twice. Only for a new entry, by the note's name or the amount.
             val owedNow by viewModel.openOwed.collectAsStateWithLifecycle()
-            val payback = if (viewModel.isEditing || viewModel.owed || viewModel.amountMinor <= 0) null
+            val payback = if (viewModel.isEditing || viewModel.owed || viewModel.transfer || viewModel.amountMinor <= 0) null
             else remember(owedNow, viewModel.note, viewModel.amountMinor, viewModel.type) {
                 com.leftovers.app.util.Payback.find(com.leftovers.app.data.noteText(viewModel.note), viewModel.amountMinor, viewModel.type == TxType.INCOME, owedNow)
+            }
+            viewModel.messageHint?.let { hint ->
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = c.warning, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
             }
             if (payback != null) {
                 val undo = LocalUndo.current
@@ -1064,7 +1666,7 @@ fun EditorScreen(
             // An envelope budget by #tag: one tap counts this entry in it, instead of typing the tag (#57).
             val envelope by viewModel.envelope.collectAsStateWithLifecycle()
             val envelopeTag = envelope?.envelopeTag
-            if (envelopeTag != null && envelope?.envelopeCovers(viewModel.date) == true && viewModel.type == TxType.EXPENSE && !viewModel.owed) {
+            if (envelopeTag != null && envelope?.envelopeCovers(viewModel.date) == true && viewModel.type == TxType.EXPENSE && !viewModel.owed && !viewModel.transfer) {
                 val on = viewModel.inEnvelope(envelopeTag)
                 Spacer(Modifier.height(10.dp))
                 Chip(
@@ -1076,8 +1678,171 @@ fun EditorScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
+            val buttonsScroll = rememberScrollState()
+            if (viewModel.transfer) {
+                // A transfer: the account it comes from and the one it goes to, in place of the buttons, with a
+                // swap between them (as in most money apps).
+                // The swap button stays in the middle, whatever the accounts are called: From fills the left half from
+                // the middle out, To the right half.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        AccountPicker(accounts, viewModel.accountId) { id ->
+                            // Picking where it goes as where it comes from swaps them round.
+                            if (id == viewModel.transferTo) viewModel.swapTransfer() else viewModel.chooseAccount(id)
+                        }
+                    }
+                    // The same flat glass as the account pills beside it, so the row reads as one piece.
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .pressable(viewModel::swapTransfer, pressedScale = 0.9f)
+                            .clip(CircleShape)
+                            .background(c.glass)
+                            .border(1.dp, c.borderBottom, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Lucide.ArrowRightLeft, contentDescription = "Swap from and to", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        AccountPicker(accounts, viewModel.transferTo) { id ->
+                            if (id == viewModel.accountId) viewModel.swapTransfer() else viewModel.transferTo = id
+                        }
+                    }
+                }
+                // Each account now, and after this: what you'd see on its card once it's moved.
+                val from = accounts.firstOrNull { it.id == viewModel.accountId }
+                val to = accounts.firstOrNull { it.id == viewModel.transferTo }
+                val moving = viewModel.totalMinor.coerceAtLeast(0)
+                // Kept live while this page is open: the estimates below, and the save, read today's rates.
+                val rates by viewModel.rates.collectAsStateWithLifecycle()
+                if (from != null && to != null) {
+                    // An account in its own currency shows in it ($100.00 → $219.50), with what really leaves or
+                    // arrives there: typed in that currency, what's typed in "Arrives as", or today's rate.
+                    fun nativeChange(a: AccountWithBalance, incoming: Boolean): Long? {
+                        val code = a.currency ?: return null
+                        if (viewModel.foreignCurrency == code) return viewModel.amountMinor
+                        if (incoming) com.leftovers.app.util.AmountInput.toMinor(viewModel.arrivesText)?.takeIf { it > 0 }?.let { return it }
+                        return viewModel.inCurrency(moving, code)
+                    }
+                    // A saved transfer being changed is already in both balances: take it out first, so the "after"
+                    // is with the changed one instead of on top of it. So is an entry being made into a transfer,
+                    // which goes when it's saved.
+                    fun savedEffect(a: AccountWithBalance): Long {
+                        val native = a.currency != null
+                        viewModel.editingTransfer?.let { t ->
+                            var effect = 0L
+                            if (t.toAccountId == a.id) effect += if (native) t.toNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
+                            if (t.fromAccountId == a.id) effect -= if (native) t.fromNativeMinor ?: viewModel.inCurrency(t.amountMinor, a.currency!!) ?: 0 else t.amountMinor
+                            return effect
+                        }
+                        val e = viewModel.editedEntry?.takeIf { viewModel.isEditing && it.accountId == a.id } ?: return 0
+                        val amount = if (native) e.foreignMinor?.takeIf { e.foreignCurrency == a.currency } ?: viewModel.inCurrency(e.amountMinor, a.currency!!) ?: 0 else e.amountMinor
+                        return if (e.type == TxType.INCOME) amount else -amount
+                    }
+                    @Composable
+                    fun line(a: AccountWithBalance, incoming: Boolean) {
+                        val code = a.currency
+                        val m = if (code != null) com.leftovers.app.util.Money(code) else money
+                        val now = if (code != null) a.nativeMinor ?: 0L else a.balanceMinor
+                        val change = (if (code != null) nativeChange(a, incoming) else moving)?.let { if (incoming) it else -it }
+                        val after = change?.let { now - savedEffect(a) + it }
+                        Text(
+                            if (moving > 0 && after != null) "${a.name}  ${m.format(now)} → ${m.format(after)}" else "${a.name}  ${m.format(now)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (moving > 0 && after != null && after < 0) c.negative else c.textSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).privateAmount(),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    line(from, incoming = false)
+                    line(to, incoming = true)
+                }
+                // Into an account in its own currency: what arrived there, as the bank did it (filled in at today's rate).
+                val toCode = to?.currency
+                if (toCode != null && viewModel.foreignCurrency != toCode && moving > 0) {
+                    val estimate = viewModel.inCurrency(moving, toCode)
+                    Spacer(Modifier.height(10.dp))
+                    MoneyField(
+                        viewModel.arrivesText,
+                        { viewModel.arrivesText = it },
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                        label = "Arrives in ${to.name} as" + (estimate?.let { " (about ${com.leftovers.app.util.Money(toCode).format(it)} today)" } ?: ""),
+                        symbol = com.leftovers.app.util.Money(toCode).symbol,
+                    )
+                }
+                // Buttons like the Spending page's: Repeat every month; Pay off a card (or an account below zero) in
+                // full; or move All of what's in the From account.
+                val payOff = to?.balanceMinor?.takeIf { it < 0 && viewModel.foreignCurrency == null }?.let { -it }
+                val all = from?.balanceMinor?.takeIf { it > 0 && from.currency == null && viewModel.foreignCurrency == null }
+                // Again: a recent transfer in one tap (its accounts, amount and note), or a note used before. In the
+                // same row as the buttons, so the page fits above the dates on any phone.
+                val recent by viewModel.recentTransfers.collectAsStateWithLifecycle()
+                val notes by viewModel.transferNotes.collectAsStateWithLifecycle()
+                val again = if (viewModel.amountMinor <= 0 && viewModel.editingTransfer == null) recent.filter { r -> accounts.any { it.id == r.fromAccountId } && accounts.any { it.id == r.toAccountId } } else emptyList()
+                val noteChips = if (viewModel.note.isBlank() && again.isEmpty()) notes else emptyList()
+                Spacer(Modifier.height(10.dp))
+                val quickScroll = rememberScrollState()
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(quickScroll, enabled = quickScroll.maxValue > 0).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    if (viewModel.editingTransfer == null && !viewModel.isEditing) NamedRound(
+                        Lucide.Repeat,
+                        "Repeat",
+                        if (viewModel.repeatTransfer) "Don't repeat" else "Repeat every month",
+                        { viewModel.repeatTransfer = !viewModel.repeatTransfer },
+                        tint = if (viewModel.repeatTransfer) c.onAccent else c.textSecondary,
+                        container = if (viewModel.repeatTransfer) c.accent else null,
+                    )
+                    if (payOff != null) {
+                        val on = viewModel.totalMinor == payOff
+                        NamedRound(
+                            // Tapped again, it's off: the amount clears.
+                            Lucide.CreditCard, "Pay off", if (on) "Clear amount" else "Pay off ${money.format(payOff)}", { viewModel.toggleQuickAmount(payOff, on) },
+                            tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
+                        )
+                    }
+                    if (all != null) {
+                        val on = viewModel.totalMinor == all
+                        NamedRound(
+                            Lucide.Wallet, "All of it", if (on) "Clear amount" else "Move all ${money.format(all)}", { viewModel.toggleQuickAmount(all, on) },
+                            tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
+                        )
+                    }
+                    // Just the latest, so nothing hangs off the edge of the screen.
+                    again.take(1).forEach { r ->
+                        val f = accounts.first { it.id == r.fromAccountId }.name
+                        val t = accounts.first { it.id == r.toAccountId }.name
+                        Chip("$f → $t  ${money.format(r.amountMinor)}", onClick = { viewModel.useAgain(r) }, icon = Lucide.History)
+                    }
+                    noteChips.take(if (payOff != null || all != null) 1 else 2).forEach { n -> Chip(n, onClick = { viewModel.note = n }) }
+                }
+                if (viewModel.repeatTransfer) {
+                    Text(
+                        "Every month on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.textSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                }
+            } else
             // Top-aligned outside lent or borrowed, so the account chip lines up with the buttons, their names below.
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = if (viewModel.owed) Alignment.CenterVertically else Alignment.Top) {
+            // Slides sideways on a narrow phone, where the account and every button don't fit across.
+            Row(
+                // Scrolls only when it doesn't fit, so on most phones a swipe across it changes page.
+                Modifier.horizontalScroll(buttonsScroll, enabled = buttonsScroll.maxValue > 0).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = if (viewModel.owed) Alignment.CenterVertically else Alignment.Top,
+            ) {
                 if (viewModel.owed) {
                     RoundButton(
                         Lucide.HandCoins,
@@ -1095,8 +1860,13 @@ fun EditorScreen(
                         modifier = Modifier.width(200.dp),
                     )
                 } else {
-                if (accounts.size > 1) {
-                    AccountPicker(accounts, viewModel.accountId) { viewModel.chooseAccount(it) }
+                if (accounts.isNotEmpty()) {
+                    AccountPicker(
+                        accounts, viewModel.accountId,
+                        later = if (viewModel.type == TxType.EXPENSE) "Not paid yet" else "Not received yet",
+                        laterSelected = viewModel.later,
+                        onLater = viewModel::chooseLater,
+                    ) { viewModel.chooseAccount(it) }
                 }
                 run {
                     val repeating = viewModel.repeatMonthly
@@ -1107,6 +1877,7 @@ fun EditorScreen(
                         {
                             viewModel.repeatMonthly = !repeating
                             if (!repeating) {
+                                viewModel.leaveLater()
                                 viewModel.splits.clear()
                                 viewModel.clearPeople()
                             }
@@ -1138,6 +1909,39 @@ fun EditorScreen(
                     ReceiptThumb(path, onOpen = { viewReceipt = true })
                 }
             }
+            // Not paid yet: who it's owed to (or who owes it), picked from people and shops already in Money owed.
+            AnimatedVisibility(viewModel.later && !viewModel.owed && !viewModel.transfer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                val knownPeople by viewModel.knownPeople.collectAsStateWithLifecycle()
+                val expense = viewModel.type == TxType.EXPENSE
+                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (viewModel.needParty) {
+                        Text(
+                            if (expense) "Add who you'll pay" else "Add who'll pay you",
+                            color = c.warning,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(start = 20.dp),
+                        )
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item {
+                            GlassTextField(
+                                viewModel.laterParty,
+                                viewModel::typeParty,
+                                placeholder = if (expense) "To pay, e.g. Bike shop" else "Who pays, e.g. Client",
+                                modifier = Modifier.width(210.dp),
+                            )
+                        }
+                        val typed = viewModel.laterParty.trim()
+                        items(knownPeople.filter { typed.isEmpty() || (it.contains(typed, ignoreCase = true) && !it.equals(typed, ignoreCase = true)) }.take(8), key = { it.lowercase() }) { name ->
+                            Chip(name, onClick = { viewModel.typeParty(name) })
+                        }
+                    }
+                }
+            }
             // Lent or borrowed money still comes out of, or goes into, an account.
             if (viewModel.owed && accounts.size > 1) {
                 Spacer(Modifier.height(10.dp))
@@ -1154,7 +1958,7 @@ fun EditorScreen(
                 )
             }
             val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
-            if (aiConfig != null && viewModel.receiptPath != null && !viewModel.owed) {
+            if (aiConfig != null && viewModel.receiptPath != null && !viewModel.owed && !viewModel.transfer) {
                 val message = viewModel.receiptMessage
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1227,6 +2031,7 @@ fun EditorScreen(
                 )
             }
         }
+        }
 
         DateStrip(
             selected = viewModel.date,
@@ -1235,7 +2040,9 @@ fun EditorScreen(
         )
         Spacer(Modifier.height(12.dp))
 
-        if (viewModel.owed) {
+        if (viewModel.transfer) {
+            // No category: a transfer isn't spending or income.
+        } else if (viewModel.owed) {
             AnimatedVisibility(viewModel.needPerson, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Text(
                     if (viewModel.lent) "Add who you lent it to" else "Add who you borrowed it from",
@@ -1518,7 +2325,7 @@ fun EditorScreen(
                     )
                     Text("Tags", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
                     if (tags.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             tags.forEach { tag -> Chip("#$tag", { tags = tags - tag }, icon = Lucide.X, selected = true) }
                         }
                     }
@@ -1537,7 +2344,7 @@ fun EditorScreen(
                     val typed = tagDraft.trim().trimStart('#').lowercase()
                     val matches = usedTags.filter { it !in tags && it.startsWith(typed) && it != typed }.take(6)
                     if (matches.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             matches.forEach { tag -> Chip("#$tag", { addTag(tag) }, icon = Lucide.Plus) }
                         }
                     }
@@ -1557,7 +2364,21 @@ fun EditorScreen(
         )
     }
 
-    if (confirmDelete) {
+    if (confirmDelete && viewModel.editingTransfer != null) {
+        GlassAlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this transfer?") },
+            text = { Text("Both accounts go back to their balances without it.", color = c.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    Haptics.delete(view)
+                    viewModel.deleteTransfer { onSaved("Transfer deleted") }
+                }) { Text("Delete", color = c.negative) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = c.textSecondary) } },
+        )
+    } else if (confirmDelete) {
         val linked by produceState<RecurringItem?>(null) { value = viewModel.linkedSubscription() }
         var stopRepeating by remember { mutableStateOf(true) }
         GlassAlertDialog(
@@ -1591,7 +2412,7 @@ fun EditorScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    Haptics.confirm(view)
+                    Haptics.delete(view)
                     viewModel.delete(linked?.takeIf { stopRepeating }, onClose)
                 }) { Text("Delete", color = c.negative) }
             },
@@ -1632,10 +2453,19 @@ private fun NotePill(note: String, onClick: () -> Unit, modifier: Modifier = Mod
 
 /** The account this entry goes to; tap to pick another. */
 @Composable
-private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?, onSelect: (Long) -> Unit) {
+private fun AccountPicker(
+    accounts: List<AccountWithBalance>,
+    selectedId: Long?,
+    /** With a name, the list ends with a choice for not paid yet: no account until it's settled. */
+    later: String? = null,
+    laterSelected: Boolean = false,
+    onLater: () -> Unit = {},
+    onSelect: (Long) -> Unit,
+) {
     val c = LocalAppColors.current
     var open by remember { mutableStateOf(false) }
     val current = accounts.firstOrNull { it.id == selectedId } ?: accounts.first()
+    val showLater = later != null && laterSelected
     Box {
         Row(
             Modifier
@@ -1647,10 +2477,11 @@ private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?,
                 .padding(start = 12.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(CategoryIcons[current.icon], contentDescription = null, tint = Color(current.color), modifier = Modifier.size(16.dp))
+            if (showLater) Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+            else Icon(CategoryIcons[current.icon], contentDescription = null, tint = Color(current.color), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                current.name,
+                if (showLater) later!! else current.name,
                 style = MaterialTheme.typography.labelLarge,
                 color = c.textPrimary,
                 maxLines = 1,
@@ -1660,23 +2491,63 @@ private fun AccountPicker(accounts: List<AccountWithBalance>, selectedId: Long?,
             Spacer(Modifier.width(4.dp))
             Icon(Lucide.ChevronDown, contentDescription = "Change account", tint = c.textTertiary, modifier = Modifier.size(14.dp))
         }
+        // A long list (more than six) opens as a sheet with a search, rather than a menu to scroll through.
+        if (open && accounts.size > ACCOUNTS_IN_MENU) {
+            AccountSheet(accounts, current.id.takeUnless { showLater }, later = later, laterSelected = showLater, onLater = { onLater(); open = false }, onDismiss = { open = false }) {
+                onSelect(it)
+                open = false
+            }
+        }
         DropdownMenu(
-            expanded = open,
+            expanded = open && accounts.size <= ACCOUNTS_IN_MENU,
             onDismissRequest = { open = false },
             shape = RoundedCornerShape(20.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             accounts.forEach { a ->
                 DropdownMenuItem(
-                    text = { Text(a.name, color = c.textPrimary) },
+                    // Each with its balance, to see where money can come from.
+                    text = {
+                        Column {
+                            Text(a.name, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                a.shownBalance(LocalMoney.current),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (a.shownNegative) c.negative else c.textSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.privateAmount(),
+                            )
+                        }
+                    },
                     leadingIcon = { Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(18.dp)) },
-                    trailingIcon = if (a.id == current.id) {
+                    trailingIcon = if (a.id == current.id && !showLater) {
                         { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
                     } else {
                         null
                     },
                     onClick = {
                         onSelect(a.id)
+                        open = false
+                    },
+                )
+            }
+            if (later != null) {
+                androidx.compose.material3.HorizontalDivider(color = c.borderBottom)
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(later, color = c.textPrimary, maxLines = 1)
+                            Text("Settle it later from any account", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
+                        }
+                    },
+                    leadingIcon = { Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = if (showLater) {
+                        { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onLater()
                         open = false
                     },
                 )
@@ -1943,12 +2814,7 @@ private fun SplitBody(
                     }
                 }
             }
-            Text("Add a part", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.filter { it.id != mainCategory?.id }.forEach { cat ->
-                    Chip(cat.name, onClick = { pick = cat.id }, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = pick == cat.id)
-                }
-            }
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.id != mainCategory?.id }), pick, { pick = it }, label = "Add a part")
             val canAdd = pick != null && partMinor > 0 && partMinor < rest
             fun addPart() {
                 // Read now, not when this was made: the keyboard's ✓ can hold on to an older copy of it.
@@ -2015,7 +2881,7 @@ private fun PeopleBody(total: Long, known: List<String>, viewModel: EditorViewMo
             )
             val choices = (known + people).distinctBy { it.lowercase() }
             if (choices.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     choices.forEach { name ->
                         val picked = people.any { it.equals(name, ignoreCase = true) }
                         Chip(name, onClick = { toggle(name) }, icon = if (picked) Lucide.Check else null, selected = picked)
@@ -2167,9 +3033,86 @@ private fun AllCategoriesSheet(categories: List<Category>, selected: Long?, onDi
             if (found.isEmpty()) {
                 Text("No category called that", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                found.forEach { cat ->
-                    Chip(cat.name, onClick = { onPick(cat.id) }, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color), selected = cat.id == selected)
+            // Turning the wheel only marks one; the button takes it, so passing a category doesn't close the sheet.
+            var pick by rememberSaveable { mutableStateOf(selected) }
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(found), pick, { pick = it })
+            val picked = found.firstOrNull { it.id == pick }
+            PrimaryButton(picked?.let { "Use ${it.name}" } ?: "Choose a category", { picked?.let { onPick(it.id) } }, Modifier.fillMaxWidth(), enabled = picked != null)
+        }
+    }
+}
+
+/** More accounts than this, and choosing one opens [AccountSheet] instead of a menu. */
+private const val ACCOUNTS_IN_MENU = 6
+
+/** Every account, with its balance and a search, for someone with many of them. */
+@Composable
+private fun AccountSheet(
+    accounts: List<AccountWithBalance>,
+    selected: Long?,
+    later: String? = null,
+    laterSelected: Boolean = false,
+    onLater: () -> Unit = {},
+    onDismiss: () -> Unit,
+    onPick: (Long) -> Unit,
+) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = accounts.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Accounts", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            GlassTextField(query, { query = it.take(30) }, placeholder = "Search")
+            if (found.isEmpty()) {
+                Text("No account called that", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+            }
+            Glass(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    found.forEachIndexed { i, a ->
+                        if (i > 0) com.leftovers.app.ui.components.RowDivider(inset = 16.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .pressable({ onPick(a.id) }, pressedScale = 0.985f)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(a.name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(
+                                a.shownBalance(money),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (a.shownNegative) c.negative else c.textSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(start = 8.dp).privateAmount(),
+                            )
+                            if (a.id == selected) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            if (later != null) {
+                Glass(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().pressable(onLater, pressedScale = 0.985f).padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(later, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text("Settle it later from any account", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        if (laterSelected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -2201,4 +3144,13 @@ internal fun settleAccount(picked: Long?, known: List<Long>, home: Long?, defaul
     picked != null && picked in known -> picked
     picked != null -> known.firstOrNull()
     else -> home?.takeIf { it in known } ?: default.takeIf { it in known } ?: known.firstOrNull()
+}
+
+/** 1st, 2nd, 3rd, 11th, 21st... */
+internal fun Int.ordinalText(): String = toString() + when {
+    this % 100 in 11..13 -> "th"
+    this % 10 == 1 -> "st"
+    this % 10 == 2 -> "nd"
+    this % 10 == 3 -> "rd"
+    else -> "th"
 }

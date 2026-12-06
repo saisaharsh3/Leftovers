@@ -5,6 +5,242 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.0
+
+Transfers, Insights, own and owe, and a dial for every amount. It installs over 1.10.1 or any 1.11.0 pre-release and keeps your data. Thank you to everyone who tested the pre-releases ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+**The big ones**
+
+- **Transfers have their own page** (#52, #83): Spending | Income | Transfer on the add screen, with swap, both balances before and after, Pay off and All of it; repeating transfers every month; and transfers between currencies that keep what the bank really gave
+- **Own & owe:** Accounts shows what you own and what you owe, with net worth at the top. An account can be cash or bank, investments, things you own, a credit card or a loan
+- **Insights redesigned:** balance over time (#72), money in and out, any period, several accounts or categories at once, and a financial health score (#73)
+- **Subscriptions every so many days, weeks, months or years** (#89, #91), and a bill can be paid early (#85)
+- **Amounts on a dial**, categories on a wheel, accounts as cards, and pop-ups that float, with sounds and haptic feedback you can tune
+- **A shopping list** with prices, aisles and a spend limit, added to your spending in one go
+- **Add from a bank message:** share one into Leftovers or paste it on the add screen (#76), and keypad sums you can touch (#79)
+- **Safe to spend is never more than your accounts hold** (#87), today's bills don't come out of today (#74), and bills not paid yet come off it and the month-end forecast
+- **New versions:** pull down on Updates to check, a banner while you use the app, a notification when you don't, and installing from inside the app in the `-ai` APK
+- **New here:** the first time you open each main page, a short sheet says what it is, what it can do and how, with each page step by step, with pictures, in Help & features
+
+**Everything new since 1.10.1**
+
+- Search Activity with filters like "food >500 last month", and pick several accounts and categories at once
+- Detected payments: the newest five on Home, See all for every one, and Add all with one Undo
+- Privacy mode hides the big totals and stays hidden after the app closes (#73); Display size Large, Standard or Small, and exact amounts with cents (#88)
+- Fits every phone: on a narrow screen the app is drawn a little smaller so the layout holds, and the phone's font size is followed up to 1.3x
+- Carrying over a budget has a ceiling: a month takes in at most its own plan, so a mistyped budget can't flood the months after. Left on Plan and Budget is never more than your accounts hold
+- A year's statement counts each month's budget once, and leaves out spending from accounts kept out of the budget
+- Money owed: bills paid later and income still to come in say To pay or To receive, settled with Paid or Received, and an account's "How this balance adds up" ends at its balance
+- The assistant draws charts, makes PDF, CSV, Excel and Word files, can open any page, and has guardrails: amounts far over usual and dates ahead are flagged before you confirm, and each delete takes its own tap
+- With App lock on, unlocking returns to where you were, and Block screenshots can be turned off
+- The add screen comes back as you left it if Android closes the app in the background
+- Share entries with a friend's Leftovers; app icon shortcuts; no-spend days on the calendar
+- Bank messages in more countries, currencies and languages; a note before asking for SMS access says what's read and kept; a privacy policy (PRIVACY.md)
+- Opening a tab from Help or the assistant works like tapping it, so back and the tab bar behave as usual
+- Fixed: carry-over with a payday start, changing a budget no longer changes what past months carried, long amounts no longer cut off, and a bill paid early several times shows the right next charge
+
+## 1.11.0-rc16
+
+A small update to 1.11.0-rc15. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- A sum on the keypad with no total says why, "too big for one amount" or "can't divide by 0", instead of showing a dash
+- With App lock on, **Block screenshots** can now be turned off: screenshots work, and Recent apps still hides your balances on Android 13 and later
+
+Everything else is as in 1.11.0-rc15 and the pre-releases below.
+
+## 1.11.0-rc15
+
+A small update to 1.11.0-rc14. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Sums on the keypad are pieces you can touch**: tap any number in a sum to change it, and the total follows as you type. Tap an operator to switch it between + − × ÷
+- Numbers and operators glide into place, the total rolls digit by digit, and pressing = drops the sum into the amount
+- A long sum shows two lines and melts away softly at the edges, without crowding the screen
+- A sum that comes to less than nothing says so, instead of showing ₹0
+- Rolling numbers across the app blur slightly as they move
+
+Everything else is as in 1.11.0-rc14 and the pre-releases below.
+
+## 1.11.0-rc14
+
+A small update to 1.11.0-rc13. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Highlights** keeps its shapes with larger text: the price pills grow to fit, each date on the subscriptions timeline stays on one line, and the close button is a clean solid circle
+- A money-owed link with an impossible amount leaves that line out instead of upsetting your totals
+- A backup file edited to ask for endless password work no longer freezes the import
+
+Everything else is as in 1.11.0-rc13 and the pre-releases below.
+
+## 1.11.0-rc13
+
+A small update to 1.11.0-rc12. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **New versions are told about on the phone too**: a notification once for each new version opens Updates to download and install it. Opening Updates clears it along with the bell's dot
+- Coming back to the app looks for a new version, so the bell's dot shows without pulling down Home
+- **Highlights** opens by itself after an update that adds new sections to it
+- Updates opens without a stutter
+- The dials tick on every phone as each mark passes, with a crisp tick where the phone supports it
+- Settings search finds every setting, such as Haptic feedback, Sounds and Reset app, and words like vibration, mute or blur
+
+Everything else is as in 1.11.0-rc12, 1.11.0-rc11 and 1.11.0-rc10 below.
+
+## 1.11.0-rc12
+
+A small update to 1.11.0-rc11. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Highlights** has three new sections: subscriptions every 28 days or every 2 years, the amount dial, and sound and feel. Open it from Notices
+- Find a category, the search beside Category, is listed among the smaller changes
+
+Everything else is as in 1.11.0-rc11 and 1.11.0-rc10 below.
+
+## 1.11.0-rc11
+
+A quick fix for 1.11.0-rc10. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **A flicked dial rolls on:** flick the amount dial (or any dial) and it spins on fast, then slows gradually to rest. In rc10 it stopped as soon as the finger let go. Grab it mid-roll to stop it there
+
+Everything else is as in 1.11.0-rc10 below: subscriptions every so many days, weeks, months or years, sounds, haptic feedback levels and more.
+
+## 1.11.0-rc10
+
+A new pre-release before 1.11.0, with sounds, subscriptions every few days or weeks, and the dial made smoother. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Subscriptions every so many days, weeks, months or years** (#89, #91): a 28-day recharge, a gym every 4 weeks, weekly, every 3 months, every 2 years. Repeats picks Days, Weeks, Months or Years, each on its own dial. Each charge falls on its own date, so a month can have two or none, and the monthly total counts what it costs on average (₹299 every 28 days is about ₹325 a month). Choose the next charge as today, tomorrow or another day
+- **Sounds for every control:** a soft tap for buttons, a click for each key, a tick as dials and wheels turn, a pop when something is chosen, a chime when saved. Recorded sounds by Kenney (CC0). Only with the ringer on; Settings has Sounds (Quiet, Normal, Loud)
+- **Haptic feedback** in Settings: off, or Low, Medium and High
+- **The dial:** it follows a typed amount and ticks as it glides; a flick rolls on and slows; holding − or + keeps stepping, faster the longer it's held
+- **A search beside Category** turns the wheel to the first name that matches
+- Choices and rows of chips sit in the middle
+
+### What to test
+
+1. **Subscriptions every few days or weeks** (#89, #91): add one every 28 days or every 2 weeks. Do the calendar, the next charge and the monthly total look right? Does it log itself on its day?
+2. **Sounds and haptics:** with the ringer on, do the sounds feel right, not too loud or too many? Try Quiet, Normal and Loud, and Haptic feedback Low, Medium and High
+3. **The dial:** type an amount, flick, and hold − or +. Is it smooth?
+4. **Everyday use**, and everything from earlier pre-releases: see [#90](https://github.com/saisaharsh3/Leftovers/issues/90).
+
+Found something? [Open an issue](https://github.com/saisaharsh3/Leftovers/issues/new) with your phone, Android version and what you did. If everything works, a comment on #90 saying so helps just as much.
+
+## 1.11.0-rc9
+
+A new pre-release before 1.11.0, with a new look for every pop-up. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it** ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
+
+- **Pop-ups float:** each rises as a rounded card instead of sliding up from the bottom edge
+- **Amounts on a dial:** the number large, over a ruler you drag or flick, with − and + to nudge it. What a mark is worth grows with the amount (₹10 at first, then ₹100, ₹500, ₹5,000 and more), so one drag reaches lakhs, and every stop is a round number. Tap the number to type it
+- **Months on a dial** for how long a goal takes and a subscription's custom interval
+- **Accounts as cards** with their balances, wherever money comes from or goes
+- **Categories on a wheel** that holds any number: swipe it, and the one in the middle is chosen
+- **Choices slide:** the chosen one moves under a pill; a list too long to fit becomes a wheel
+- A light tick you feel as each mark, category or choice passes
+- Activity's filters use the cards and the wheel, each with All first
+- An envelope budget kept in one account is limited by that account's balance, and its spending from there counts even when the account is left out of Safe to spend (#87). Plan and Budgets show the same daily figure as Home
+- An entry that was really money moved between accounts can be changed into a transfer when you edit it
+
+### What to test
+
+1. **Pop-ups:** open a few (a subscription, a savings goal, Money owed, a budget, Activity's filters). Do they open and close smoothly?
+2. **The amount dial:** drag it, flick it, use − and +, and type an amount. Does it land on round numbers and reach big amounts quickly?
+3. **Feel:** on your phone, do you feel a light tick as the dial, the wheel and the choices move?
+4. **The category wheel:** with many categories, is it easy to find and pick one?
+5. **Envelopes** (#87): an envelope kept in one account shouldn't offer more than that account holds.
+6. **Edit an entry into a transfer:** edit a plain entry, choose Transfer, save. Are both balances right?
+7. **Everyday use**, and everything from earlier pre-releases: see [#90](https://github.com/saisaharsh3/Leftovers/issues/90).
+
+Found something? [Open an issue](https://github.com/saisaharsh3/Leftovers/issues/new) with your phone, Android version and what you did. If everything works, a comment on #90 saying so helps just as much.
+
+## 1.11.0-rc8
+
+The last pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data. **Please help test it**: if nothing serious turns up, this becomes 1.11.0.
+
+- Updates install from inside the app: in the APK ending `-ai` and in Leftovers Dev, Updates downloads the new version and hands it to Android to confirm. No more trips to GitHub. If you're on a pre-release, you're told about the next one too
+- The Updates page is redrawn: a contour map tinted by how things stand, when it last checked, and this version's links at the bottom
+- The assistant can open any page: Help, a month's recap, payments found in messages, adding income, a transfer, or one entry, goal or subscription
+- Opening Home, Activity, Insights or Plan from the assistant works like tapping the tab, so back and the tab bar behave as usual
+- Guardrails for the assistant, checked by the app itself: amounts far over what you usually log and dates ahead are flagged before you confirm, each delete takes its own tap (at most 5 a message), and it never leaves the chat while changes wait. A Guardrails line at the top of every chat says what it can and can't do
+
+### What to test
+
+1. **Update from inside the app** (the `-ai` APK or Leftovers Dev): Settings → Updates → Download and install. Allow Leftovers to install apps when asked, then confirm. Does it update, and is all your data still there?
+2. **The Updates page**: does it look right in both dark and light themes, and when there's no update?
+3. **Opening pages from the assistant**: ask it to "open plan", "take me to goals", "show last month's recap" or "open my Netflix subscription". After it opens, do back and the tab bar work as normal?
+4. **Guardrails**: ask it to add an unusually large amount (an extra zero) or something dated next week: is it flagged on the card? Ask it to delete a few entries: does Confirm all leave the deletes for a tap each?
+5. **The Guardrails line**: tap it to open and close it. Is it clear, and does it match your AI settings (read-only, notes, on this phone)?
+6. **Everyday use**: add, edit and delete entries, check Home's numbers and Insights, as you normally would.
+
+Found something? [Open an issue](https://github.com/saisaharsh3/Leftovers/issues/new) with your phone, Android version and what you did. If everything works, a comment saying so helps just as much.
+
+## 1.11.0-rc7
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- Financial health judges a month still going by where it's heading: half the budget gone in the first days no longer shows as Great
+- Ask the assistant to open a page (open subscriptions, take me to goals) and it goes straight there
+- Activity loads 100 entries at a time and more as you scroll, so All time stays smooth
+- How often a subscription repeats is a row of chips, easier to tap
+
+## 1.11.0-rc6
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- Subscriptions can repeat on a custom interval: every N months or every N years, for bi-monthly, 15-month and multi-year plans (#89)
+
+## 1.11.0-rc5
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- Paid a bill early: choose whether it stays on its usual day next time, or moves to the day you paid from now on (#85)
+
+## 1.11.0-rc4
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- With App lock on, unlocking goes back to the screen you were on, an entry half typed included, instead of Home
+
+## 1.11.0-rc3
+
+The latest pre-release before 1.11.0. It installs over 1.10.1 or an earlier pre-release and keeps your data.
+
+- The add screen comes back as you left it when Android closes the app in the background: Spending, Income or Transfer, the amount, note, day, accounts, category and Repeat
+
+## 1.11.0-rc2
+
+A second pre-release before 1.11.0, with fixes from trying rc1. It installs over rc1 or 1.10.1 and keeps your data.
+
+- The Transfer page fits above the dates on any phone: nothing hidden or cut off at the edge
+- The swap button between From and To stays in place, whatever the accounts are called
+- Swiping between Spending, Income and Transfer works again
+- Sliding across Insights' bar charts shows a line at the bar you're on
+- The monthly recap button is back at the top of Insights
+- The Calendar card's line no longer loses its first letter
+
+## 1.11.0-rc1
+
+A pre-release before 1.11.0: transfers made easy, Insights, a shopping list and a lot more. It installs over 1.10.1 and keeps your data.
+
+**The big ones**
+
+- **Transfers have their own page** (#52, #83): Spending | Income | Transfer on the add screen, with swap, both balances before and after, Pay off, All of it, and recent transfers to do again. Every Transfer button opens it, and saved transfers are changed and deleted there too
+- **Repeating transfers:** every month on their day, caught up on missed months, stopped from Accounts
+- **Transfers between currencies** keep what the bank really gave, so a dollar account's balance doesn't drift with the rate
+- **Insights redesigned:** balance over time (#72), money in and out, any period, account or category, and a financial health score (#73)
+- **A shopping list** with prices, aisles and a spend limit, added to your spending in one go
+- **Add from a bank message:** share one into Leftovers or paste it on the add screen (#76)
+- **Safe to spend is never more than your accounts hold** (#87), today's bills don't come out of today (#74), and a bill can be paid early (#85)
+- **Privacy mode** hides the big totals, and stays hidden after the app closes (#73)
+- **Display size:** Large, Standard or Small, and exact amounts with cents (#88)
+
+**Everything new since 1.10.1**
+
+- Keypad sums (+ − × ÷ =) on the add screen (#79), and long-press the amount to paste a number or a bank message
+- Search Activity with filters like "food >500 last month"
+- Detected payments: the newest five on Home, See all for every one, and Add all with one Undo
+- Share entries with a friend's Leftovers; app icon shortcuts; no-spend days on the calendar
+- The assistant draws charts, makes PDF, CSV, Excel and Word files, keeps chats in a side panel and can read the financial health score
+- Bank messages in more countries, currencies and languages
+- Before asking for SMS access, a note says what's read and kept; a privacy policy (PRIVACY.md)
+- The widget shows the new daily limit when that's on
+- Choosing an account shows balances, with a search when there are many
+- Fixed: carry-over with a payday start, changing a budget no longer changes what past months carried, long amounts no longer cut off, and a bill paid early several times shows the right next charge
+
 ## 1.10.1
 
 Plan ahead, split fairly. It installs over 1.10.0 and keeps your data.

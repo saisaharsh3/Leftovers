@@ -33,6 +33,8 @@ data class AppSettings(
     val dynamicColor: Boolean,
     /** Frosted, see-through bars, cards and dialogs; off gives solid surfaces. */
     val glassEffects: Boolean,
+    /** How big everything in the app is drawn: text, buttons and spacing together. */
+    val appSize: AppSize = AppSize.SMALL,
     /** Black background for OLED screens, when the dark theme is in use. */
     val pureBlack: Boolean = false,
     /** Over a photo: liquid glass that bends the picture, or frosted glass, lighter on slower phones. */
@@ -56,6 +58,16 @@ data class AppSettings(
     val budgetAlerts: Boolean,
     /** A split bill shows as one entry with its parts under it; off, each part is listed on its own. */
     val splitsAsOneBill: Boolean = true,
+    /** Amounts with their cents everywhere, balances and totals too, instead of rounded (#88). */
+    val exactAmounts: Boolean = false,
+    /** Soft clicks and chimes with the haptics, when the ringer is on. */
+    val sounds: Boolean = true,
+    /** How loud those sounds are: 0 quiet, 1 normal, 2 loud. */
+    val soundLevel: Int = 1,
+    /** Vibrations as things are tapped, turned, chosen and saved. */
+    val haptics: Boolean = true,
+    /** How strong they are: 0 low, 1 medium (the phone's own), 2 high. */
+    val hapticLevel: Int = 1,
     /** Activity shows every entry rather than one month's: the last choice, kept (#41). */
     val activityAllTime: Boolean = false,
     val defaultAccountId: Long,
@@ -63,8 +75,15 @@ data class AppSettings(
     /** Minutes after midnight for the daily reminder. */
     val reminderMinutes: Int,
     val appLock: Boolean,
-    /** No screenshots or screen recording, and a blank preview in Recents (#44); always so with [appLock]. */
+    /** Privacy mode (#73): amounts start hidden each time the app opens. */
+    val hideAmountsOnOpen: Boolean = false,
+    /** No screenshots or screen recording, and a blank preview in Recents (#44), without [appLock]. */
     val blockScreenshots: Boolean = false,
+    /**
+     * The same with [appLock] on, where it's on unless turned off. Off, screenshots work, and Recents still shows a
+     * blank preview where Android can (13 and later).
+     */
+    val blockScreenshotsLocked: Boolean = true,
     /** How long the app can be away before it locks again: 0 is straight away. */
     val lockAfterSeconds: Int = 0,
     /** With an app PIN or password, fingerprint or face can unlock too. */
@@ -128,6 +147,15 @@ data class AppSettings(
     val updateAvailable: String? = null,
     /** The newer version already seen in Notices, so the bell's dot goes once it has been. */
     val updateSeen: String? = null,
+    /**
+     * A page's intro the first time it's opened ([com.leftovers.app.util.PageIntros]): on for a new install, off for
+     * one from before them, whose user knows the app already.
+     */
+    val pageIntros: Boolean = false,
+    /** The pages whose intro has been shown and closed. */
+    val introsSeen: Set<String> = emptySet(),
+    /** One-time tips already shown and closed (see [Tips]). */
+    val tipsSeen: Set<String> = emptySet(),
 )
 
 class SettingsRepository(context: Context) {
@@ -140,6 +168,7 @@ class SettingsRepository(context: Context) {
             themeMode = ThemeMode.entries.firstOrNull { it.name == p[THEME] } ?: ThemeMode.DARK,
             dynamicColor = p[DYNAMIC_COLOR] ?: false,
             glassEffects = p[GLASS_EFFECTS] ?: true,
+            appSize = AppSize.entries.firstOrNull { it.name == p[APP_SIZE] } ?: AppSize.SMALL,
             pureBlack = p[PURE_BLACK] ?: false,
             liquidGlass = p[LIQUID_GLASS] ?: true,
             backdrop = p[BACKDROP] ?: "AURORA",
@@ -162,6 +191,7 @@ class SettingsRepository(context: Context) {
                 carry = CarryMode.entries.firstOrNull { it.name == p[CARRY_MODE] } ?: CarryMode.ASK,
                 carryFrom = p[CARRY_FROM]?.let { runCatching { YearMonth.parse(it) }.getOrNull() },
                 carryChoices = BudgetPlan.decodeChoices(p[CARRY_CHOICES]),
+                pastBase = BudgetPlan.decodeBases(p[PAST_BASE]),
                 extraIncome = p[EXTRA_INCOME] ?: false,
                 startDay = p[BUDGET_START_DAY] ?: 1,
                 rangeMinor = p[RANGE_BUDGET] ?: 0L,
@@ -178,12 +208,19 @@ class SettingsRepository(context: Context) {
             ),
             budgetAlerts = p[BUDGET_ALERTS] ?: true,
             splitsAsOneBill = p[SPLITS_ONE_BILL] ?: true,
+            exactAmounts = p[EXACT_AMOUNTS] ?: false,
+            sounds = p[SOUNDS] ?: true,
+            soundLevel = (p[SOUND_LEVEL] ?: 1).coerceIn(0, 2),
+            haptics = p[HAPTICS] ?: true,
+            hapticLevel = (p[HAPTIC_LEVEL] ?: 1).coerceIn(0, 2),
             activityAllTime = p[ACTIVITY_ALL_TIME] ?: false,
             defaultAccountId = p[DEFAULT_ACCOUNT] ?: 1L,
             reminderEnabled = p[REMINDER] ?: false,
             reminderMinutes = p[REMINDER_TIME] ?: (21 * 60),
             appLock = p[APP_LOCK] ?: false,
+            hideAmountsOnOpen = p[HIDE_AMOUNTS] ?: false,
             blockScreenshots = p[BLOCK_SCREENSHOTS] ?: false,
+            blockScreenshotsLocked = p[BLOCK_SCREENSHOTS_LOCKED] ?: true,
             lockAfterSeconds = p[LOCK_AFTER] ?: 0,
             lockFingerprint = p[LOCK_FINGERPRINT] ?: true,
             smsDetection = p[SMS] ?: false,
@@ -217,16 +254,25 @@ class SettingsRepository(context: Context) {
             whatsNewSeen = p[WHATS_NEW_SEEN],
             updateAvailable = p[UPDATE_AVAILABLE],
             updateSeen = p[UPDATE_SEEN],
+            pageIntros = p[PAGE_INTROS] ?: false,
+            introsSeen = p[INTROS_SEEN].orEmpty(),
+            tipsSeen = p[TIPS_SEEN].orEmpty(),
         )
     }.sharedLive()
 
     /** Forgets every setting, as on a fresh install. */
     suspend fun clearAll() = store.edit { it.clear() }
 
+    /** First launch done: a new user, so each page introduces itself the first time it's opened. */
     suspend fun completeOnboarding(currencyCode: String) = store.edit {
         it[CURRENCY] = currencyCode
+        it[PAGE_INTROS] = true
         it[ONBOARDED] = true
     }
+
+    suspend fun introSeen(page: String) = store.edit { it[INTROS_SEEN] = it[INTROS_SEEN].orEmpty() + page }
+
+    suspend fun tipSeen(tip: String) = store.edit { it[TIPS_SEEN] = it[TIPS_SEEN].orEmpty() + tip }
 
     suspend fun setCurrency(code: String) = store.edit { it[CURRENCY] = code }
     suspend fun setThemeMode(mode: ThemeMode) = store.edit { it[THEME] = mode.name }
@@ -253,7 +299,17 @@ class SettingsRepository(context: Context) {
     }
     suspend fun setMonthlyBudget(minor: Long) = store.edit { it[MONTHLY_BUDGET] = minor }
 
-    suspend fun savePlan(plan: BudgetPlan) = store.edit {
+    suspend fun savePlan(plan: BudgetPlan) {
+        // The months already over keep the budget they had: a change is from this month on, and what they left
+        // to carry over doesn't change with it. One given here, as a backup restores them, comes first.
+        val old = settings.first().plan
+        val now = old.cycleOf(java.time.LocalDate.now()).month
+        val kept = if (plan.isSet) old.keptBases(now) + plan.pastBase else emptyMap()
+        writePlan(plan, kept)
+    }
+
+    private suspend fun writePlan(plan: BudgetPlan, kept: Map<YearMonth, Long>) = store.edit {
+        if (kept.isEmpty()) it.remove(PAST_BASE) else it[PAST_BASE] = BudgetPlan.encodeBases(kept)
         it[BUDGET_MODE] = plan.mode.name
         it[MONTHLY_BUDGET] = plan.monthlyMinor
         it[YEARLY_BUDGET] = plan.yearlyMinor
@@ -290,6 +346,12 @@ class SettingsRepository(context: Context) {
     }
     suspend fun setBudgetAlerts(enabled: Boolean) = store.edit { it[BUDGET_ALERTS] = enabled }
     suspend fun setSplitsAsOneBill(enabled: Boolean) = store.edit { it[SPLITS_ONE_BILL] = enabled }
+    suspend fun setExactAmounts(enabled: Boolean) = store.edit { it[EXACT_AMOUNTS] = enabled }
+    suspend fun setSounds(enabled: Boolean) = store.edit { it[SOUNDS] = enabled }
+    suspend fun setSoundLevel(level: Int) = store.edit { it[SOUND_LEVEL] = level.coerceIn(0, 2) }
+    suspend fun setHaptics(enabled: Boolean) = store.edit { it[HAPTICS] = enabled }
+    suspend fun setHapticLevel(level: Int) = store.edit { it[HAPTIC_LEVEL] = level.coerceIn(0, 2) }
+    suspend fun setAppSize(size: AppSize) = store.edit { it[APP_SIZE] = size.name }
 
     /** Keeps what [accountId]'s bank said its balance was, as of [at]; only a newer figure replaces it. */
     suspend fun setBankBalance(accountId: Long, minor: Long, at: Long) = store.edit {
@@ -304,7 +366,9 @@ class SettingsRepository(context: Context) {
         it[REMINDER_TIME] = minutes
     }
     suspend fun setAppLock(enabled: Boolean) = store.edit { it[APP_LOCK] = enabled }
+    suspend fun setHideAmountsOnOpen(enabled: Boolean) = store.edit { it[HIDE_AMOUNTS] = enabled }
     suspend fun setBlockScreenshots(enabled: Boolean) = store.edit { it[BLOCK_SCREENSHOTS] = enabled }
+    suspend fun setBlockScreenshotsLocked(enabled: Boolean) = store.edit { it[BLOCK_SCREENSHOTS_LOCKED] = enabled }
 
     suspend fun setLockAfter(seconds: Int) = store.edit { it[LOCK_AFTER] = seconds }
 
@@ -436,9 +500,16 @@ class SettingsRepository(context: Context) {
         val RANGE_FROM = stringPreferencesKey("range_from")
         val RANGE_TO = stringPreferencesKey("range_to")
         val CARRY_CHOICES = stringPreferencesKey("carry_choices")
+        val PAST_BASE = stringPreferencesKey("past_base")
         val CARRY_FROM = stringPreferencesKey("carry_from")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val SPLITS_ONE_BILL = booleanPreferencesKey("splits_one_bill")
+        val APP_SIZE = stringPreferencesKey("app_size")
+        val EXACT_AMOUNTS = booleanPreferencesKey("exact_amounts")
+        val SOUNDS = booleanPreferencesKey("sounds")
+        val SOUND_LEVEL = intPreferencesKey("sound_level")
+        val HAPTICS = booleanPreferencesKey("haptics")
+        val HAPTIC_LEVEL = intPreferencesKey("haptic_level")
         val BANK_BALANCES = stringPreferencesKey("bank_balances")
         val ACTIVITY_ALL_TIME = booleanPreferencesKey("activity_all_time")
         val SENT_ALERTS = stringSetPreferencesKey("sent_alerts")
@@ -460,11 +531,16 @@ class SettingsRepository(context: Context) {
         val WHATS_NEW_SEEN = stringPreferencesKey("whats_new_seen")
         val UPDATE_AVAILABLE = stringPreferencesKey("update_available")
         val UPDATE_SEEN = stringPreferencesKey("update_seen")
+        val PAGE_INTROS = booleanPreferencesKey("page_intros")
+        val INTROS_SEEN = stringSetPreferencesKey("intros_seen")
+        val TIPS_SEEN = stringSetPreferencesKey("tips_seen")
         val DEFAULT_ACCOUNT = longPreferencesKey("default_account")
         val REMINDER = booleanPreferencesKey("reminder")
         val REMINDER_TIME = intPreferencesKey("reminder_time")
         val APP_LOCK = booleanPreferencesKey("app_lock")
+        val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts_on_open")
         val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
+        val BLOCK_SCREENSHOTS_LOCKED = booleanPreferencesKey("block_screenshots_locked")
         val LOCK_AFTER = androidx.datastore.preferences.core.intPreferencesKey("lock_after_seconds")
         val LOCK_FINGERPRINT = booleanPreferencesKey("lock_fingerprint")
         val SMS = booleanPreferencesKey("sms_detection")
@@ -509,3 +585,9 @@ data class BankFigure(val minor: Long, val at: Long) {
         }.toMap()
     }
 }
+
+/**
+ * How big the app is drawn, on top of the phone's own display and font size: Small fits more on a screen, Large is
+ * easier to read and tap. [scale] multiplies everything together, so the layout keeps its shape.
+ */
+enum class AppSize(val label: String, val scale: Float) { SMALL("Small", 0.9f), MEDIUM("Standard", 1f), LARGE("Large", 1.12f) }

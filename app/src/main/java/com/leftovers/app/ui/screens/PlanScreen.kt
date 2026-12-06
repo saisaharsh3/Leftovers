@@ -1,5 +1,6 @@
 package com.leftovers.app.ui.screens
 
+import com.leftovers.app.data.billsToPay
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leftovers.app.data.availableFor
+import com.leftovers.app.data.billsOn
 import com.leftovers.app.data.periodName
 import com.leftovers.app.data.BudgetMode
 import com.leftovers.app.data.BudgetPlan
@@ -74,6 +77,10 @@ data class PlanUiState(
     val budget: Long = 0,
     val spent: Long = 0,
     val dailyLimit: Long = 0,
+    /** The money there is to spend ([availableFor]), or null when the balances aren't kept. */
+    val available: Long? = null,
+    /** How much of the budget's days have gone, today included: where spending would be at an even pace. */
+    val pace: Float? = null,
     val recurring: List<RecurringItem> = emptyList(),
     val goals: List<GoalWithSaved> = emptyList(),
     val owedToYou: Long = 0,
@@ -84,24 +91,37 @@ class PlanViewModel(
     repository: TransactionRepository,
     settings: SettingsRepository,
     planning: PlanningRepository,
+    accounts: com.leftovers.app.data.AccountRepository,
 ) : ViewModel() {
     val state: StateFlow<PlanUiState> = combine(
         repository.allTransactions,
         settings.settings,
         planning.recurring,
         planning.goals,
-        planning.debts,
-    ) { all, s, recurring, goals, debts ->
+        combine(planning.debts, accounts.accounts, ::Pair),
+    ) { all, s, recurring, goals, (debts, accountList) ->
         val open = debts.openBalances()
         val cycle = s.plan.cycleOf(java.time.LocalDate.now())
         val items = all.filter { it.date in cycle }
         val budget = s.plan.budgetFor(cycle.month, all)
+        val available = accountList.availableFor(s.plan, debts.billsToPay())
         PlanUiState(
             loaded = true,
+            available = available,
             plan = s.plan,
             budget = budget,
             spent = items.filter { !it.outOfBudget }.totalOf(TxType.EXPENSE),
-            dailyLimit = dailyBudget(budget, items, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end)?.dailyLimit ?: 0,
+            dailyLimit = dailyBudget(
+                budget, items, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
+                billsToday = if (s.plan.envelope) 0L else items.billsOn(java.time.LocalDate.now(), recurring),
+                // The same as Home: never more than the money there is (#87).
+                available = available,
+            )?.dailyLimit ?: 0,
+            pace = run {
+                val days = (cycle.end.toEpochDay() - cycle.start.toEpochDay() + 1).toFloat()
+                val gone = (java.time.LocalDate.now().toEpochDay() - cycle.start.toEpochDay() + 1).toFloat()
+                (gone / days).takeIf { days > 0 }?.coerceIn(0f, 1f)
+            },
             // Scheduled one-offs (#68) are on Home, not counted as subscriptions here.
             recurring = recurring.filterNot { it.once },
             goals = goals,
@@ -121,6 +141,7 @@ fun PlanScreen(
     onOpenCategories: () -> Unit,
     onOpenDebts: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenShopping: () -> Unit = {},
     viewModel: PlanViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -139,7 +160,7 @@ fun PlanScreen(
         ) {
             item {
                 if (state.plan.isSet) {
-                    BudgetHero(state, onOpenBudget, onEditPlan, Modifier.appear(0))
+                    BudgetHero(state, onOpenBudget, Modifier.appear(0))
                 } else {
                     Glass(Modifier.fillMaxWidth().appear(0), strong = true, shape = RoundedCornerShape(32.dp)) {
                         Column(Modifier.padding(24.dp)) {
@@ -159,7 +180,7 @@ fun PlanScreen(
                 }
             }
 
-            item { SectionHeader("Subscriptions", Modifier.appear(1), action = "Manage", onAction = onOpenSubscriptions) }
+            item { SectionHeader("Subscriptions", Modifier.appear(1)) }
             item {
                 // Payments and recurring income both count; yearly ones as their monthly share, like the Subscriptions screen.
                 val active = state.recurring.filter { it.active }
@@ -201,6 +222,10 @@ fun PlanScreen(
                 }
             }
 
+            // What's left to buy, between what's planned to pay (subscriptions) and what's saved for (goals).
+            item { SectionHeader("Shopping list", Modifier.appear(2)) }
+            item { ShoppingCard(onOpenShopping, Modifier.appear(2)) }
+
             item { SectionHeader("Savings goals", Modifier.appear(2), action = if (state.goals.isEmpty()) null else "All", onAction = onOpenGoals) }
             if (state.goals.isEmpty()) {
                 item {
@@ -230,14 +255,6 @@ fun PlanScreen(
             item {
                 Glass(Modifier.fillMaxWidth().appear(3)) {
                     Column(Modifier.padding(vertical = 6.dp)) {
-                        ListRow(
-                            "Budget plan",
-                            subtitle = planSummary(state.plan),
-                            leading = { IconTile(Lucide.SlidersHorizontal, c.textPrimary, size = 42.dp) },
-                            trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp)) },
-                            onClick = onEditPlan,
-                        )
-                        RowDivider()
                         ListRow(
                             "Money owed",
                             subtitle = when {
@@ -278,28 +295,40 @@ private fun planSummary(plan: BudgetPlan): String {
 }
 
 @Composable
-private fun BudgetHero(state: PlanUiState, onOpen: () -> Unit, onEdit: () -> Unit, modifier: Modifier = Modifier) {
+private fun BudgetHero(state: PlanUiState, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
-    val left = state.budget - state.spent
+    val left = com.leftovers.app.data.leftToShow(state.budget, state.spent, state.available)
+    val byBalance = left < state.budget - state.spent
     val used = if (state.budget > 0) state.spent.toFloat() / state.budget else 1f
     Glass(modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(32.dp), onClick = onOpen) {
         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Gauge(used, Modifier.size(220.dp)) {
+            Gauge(used, Modifier.size(220.dp), pace = state.pace?.takeIf { state.budget > 0 }) {
                 Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (left >= 0) "Left this month" else "Over budget", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                    Text(if (left < 0) "Over budget" else if (state.plan.mode == BudgetMode.MONTHLY || state.plan.mode == BudgetMode.YEARLY) "Left this month" else "Left to spend", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                     RollingText(money.format(abs(left)), MaterialTheme.typography.headlineLarge, if (left >= 0) c.textPrimary else c.negative)
-                    Text("of ${money.format(state.budget)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(if (byBalance) "Up to your balance" else "of ${money.format(state.budget)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    if (state.plan.mode != BudgetMode.MONTHLY) Text(planSummary(state.plan), style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1, textAlign = TextAlign.Center)
                 }
             }
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("Daily allowance", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                    Text(money.formatWhole(state.dailyLimit), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(money.formatWhole(state.dailyLimit), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleMedium), color = c.textPrimary)
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     Text("Used", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                     Text("${(used * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.End)
+                    // What the mark on the ring means: ahead of it is spending faster than the days are going.
+                    state.pace?.takeIf { state.budget > 0 }?.let { p ->
+                        val ahead = used > p + 0.03f
+                        Text(
+                            if (ahead) "Spending fast" else "On track",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (ahead) c.warning else c.positive,
+                            textAlign = TextAlign.End,
+                        )
+                    }
                 }
             }
         }

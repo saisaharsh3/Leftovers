@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -110,6 +111,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.sync.withLock
 
 sealed interface ChatItem {
@@ -118,10 +124,17 @@ sealed interface ChatItem {
     /** [photo]: a photo went with it (kept for a saved chat, where the picture itself isn't); [file]: an attached file's name. */
     data class User(override val key: Long, val text: String, val image: android.graphics.Bitmap? = null, val file: String? = null, val photo: Boolean = image != null) : ChatItem
     data class Bot(override val key: Long, val text: String) : ChatItem
-    data class Change(override val key: Long, val kind: ChangeKind, val summary: String, val state: ChangeState) : ChatItem
+    /** [warning]: what looks off about it, said on its card while it waits. */
+    data class Change(override val key: Long, val kind: ChangeKind, val summary: String, val state: ChangeState, val warning: String? = null) : ChatItem
 
     /** What the AI looked at to answer, e.g. "Looked at totals for 1–31 Oct". */
     data class Seen(override val key: Long, val text: String) : ChatItem
+
+    /** A chart the AI asked for, drawn from the user's entries. */
+    data class Chart(override val key: Long, val chart: com.leftovers.app.ai.ChartData) : ChatItem
+
+    /** A file the AI made, waiting in the app's cache for the user to Save or Share it. */
+    data class File(override val key: Long, val file: com.leftovers.app.ai.Attachment.File) : ChatItem
 
     /** Small grey line, e.g. what the AI looked at; [error] lines are red. */
     data class Note(override val key: Long, val text: String, val error: Boolean = false) : ChatItem
@@ -141,7 +154,11 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         private set
     /** Changes waiting for Apply/Cancel; the chat input is locked until they're decided. */
     var waiting by mutableIntStateOf(0)
+    /** Of those waiting, how many "Confirm all" takes: every one but deletes, which are confirmed one at a time. */
+    var confirmable by mutableIntStateOf(0)
         private set
+    /** A page the chat asked to open ("open subscriptions"), for the screen to go to; cleared once it has. */
+    var openRequest by mutableStateOf<com.leftovers.app.ai.OpenTarget?>(null)
 
     private var nextKey = 0L
     private val decisions = kotlinx.coroutines.sync.Mutex()
@@ -151,6 +168,14 @@ class AssistantViewModel(private val container: AppContainer, private val assist
     private val pending = mutableMapOf<Long, Pair<ToolCall, ProposedChange>>()
     private var rounds = 0
     private var changesThisMessage = 0
+    /** A page was opened for this message: only the first, so a later one can't pull the user away again. */
+    private var openedThisMessage = false
+    private var deletesThisMessage = 0
+
+    private fun counted() {
+        waiting = pending.size
+        confirmable = pending.values.count { it.second.kind != com.leftovers.app.ai.ChangeKind.DELETE }
+    }
     /** The request being answered, so Stop can cancel it. */
     private var job: Job? = null
 
@@ -158,6 +183,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
     val store = com.leftovers.app.ai.ChatStore(container.appContext)
     /** This chat's id in [store]; a new one for each new chat. */
     private var chatId = System.currentTimeMillis()
+    /** Which saved chat is open, to mark it in the list of chats. */
+    val openChatId: Long get() = chatId
     /**
      * The chat so far, for an AI that hasn't seen it: after switching AI, or opening a saved chat. It becomes that AI's
      * own earlier messages when it starts.
@@ -206,6 +233,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         if (message.isEmpty() || busy || waiting > 0 || config.value == null) return
         rounds = 0
         changesThisMessage = 0
+        deletesThisMessage = 0
+        openedThisMessage = false
         if (file != null && context != null) {
             // Read on the phone, hidden and capped, then sent as text with the message.
             busy = true
@@ -262,11 +291,12 @@ class AssistantViewModel(private val container: AppContainer, private val assist
             ToolOutcome(call, "The user cancelled this change. Don't retry it.")
         }
         results += outcome
-        waiting = pending.size
+        counted()
         if (pending.isEmpty()) runTurn { session!!.sendToolResults(takeResults()) } else persist()
     }
 
-    fun decideAll(apply: Boolean) = pending.keys.toList().forEach { decide(it, apply) }
+    /** Skips them all, or confirms all but the deletes: each of those takes its own tap. */
+    fun decideAll(apply: Boolean) = pending.filterValues { !apply || it.second.kind != com.leftovers.app.ai.ChangeKind.DELETE }.keys.toList().forEach { decide(it, apply) }
 
     /**
      * Stops the answer being worked on. The provider's history may be half-finished at that point, so the
@@ -285,6 +315,11 @@ class AssistantViewModel(private val container: AppContainer, private val assist
     }
 
     /** A new chat; the one before stays among the saved chats. */
+    /** A small line in the chat from the app itself, like "Saved Report.docx." */
+    fun note(text: String, error: Boolean = false) {
+        items += ChatItem.Note(nextKey++, text, error)
+    }
+
     fun reset(note: String? = null) {
         persist()
         dropSession()
@@ -337,6 +372,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         while (items.lastOrNull().let { it is ChatItem.Note && it.error }) items.removeAt(items.lastIndex)
         rounds = 0
         changesThisMessage = 0
+        deletesThisMessage = 0
+        openedThisMessage = false
         dropSession()
         // The chat before that question; the question itself is what's sent now.
         carry = history(upTo = asked.key)
@@ -357,6 +394,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
                 is ChatItem.Bot -> com.leftovers.app.ai.ChatStore.Line('b', i.text)
                 is ChatItem.Change -> com.leftovers.app.ai.ChatStore.Line('c', i.summary, i.kind.name, i.state.name)
                 is ChatItem.Seen -> com.leftovers.app.ai.ChatStore.Line('s', i.text)
+                is ChatItem.Chart -> com.leftovers.app.ai.ChatStore.Line('n', "Chart: ${i.chart.title}, ${i.chart.subtitle}. Ask for it again to see it.")
+                is ChatItem.File -> com.leftovers.app.ai.ChatStore.Line('n', "File: ${i.file.name}. Ask for it again to save or share it.")
                 is ChatItem.Note -> com.leftovers.app.ai.ChatStore.Line('n', i.text, error = i.error)
             }
         }
@@ -380,6 +419,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
                 is ChatItem.Bot -> turns += com.leftovers.app.ai.PastTurn(false, i.text)
                 // A change belongs to the AI's turn that proposed it.
                 is ChatItem.Change -> turns += com.leftovers.app.ai.PastTurn(false, "(Change ${i.state.name.lowercase()}: ${i.summary})")
+                is ChatItem.Chart -> turns += com.leftovers.app.ai.PastTurn(false, "(Showed a chart: ${i.chart.title}, ${i.chart.subtitle})")
+                is ChatItem.File -> turns += com.leftovers.app.ai.PastTurn(false, "(Made a file: ${i.file.name})")
                 else -> Unit
             }
         }
@@ -401,6 +442,7 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         results.clear()
         pending.clear()
         waiting = 0
+        confirmable = 0
     }
 
     private suspend fun ensureSession(): ChatSession {
@@ -469,6 +511,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         }
         val shared = mutableListOf<String>()
         val t = tools!!
+        // A page asked for: opened once the turn's calls are all looked at, and only if no change is left waiting.
+        var open: Pair<Int, com.leftovers.app.ai.OpenTarget>? = null
         for (call in turn.calls) {
             if (rounds > SOFT_ROUNDS) {
                 results += ToolOutcome(call, "Step limit reached. Don't call more tools; answer with what you have.", isError = true)
@@ -478,21 +522,38 @@ class AssistantViewModel(private val container: AppContainer, private val assist
                 is Prepared.Answer -> {
                     results += ToolOutcome(call, p.content, p.isError)
                     p.shared?.let(shared::add)
+                    when (val made = p.attachment) {
+                        is com.leftovers.app.ai.Attachment.Chart -> items += ChatItem.Chart(nextKey++, made.chart)
+                        is com.leftovers.app.ai.Attachment.File -> items += ChatItem.File(nextKey++, made)
+                        is com.leftovers.app.ai.Attachment.Open ->
+                            if (openedThisMessage || open != null) results[results.lastIndex] = ToolOutcome(call, "Not opened: a page was already opened for this message.", isError = true)
+                            else open = results.lastIndex to made.target
+                        null -> {}
+                    }
                 }
                 is Prepared.Change -> {
+                    val delete = p.change.kind == com.leftovers.app.ai.ChangeKind.DELETE
                     if (changesThisMessage >= MAX_CHANGES) {
                         results += ToolOutcome(call, "Too many changes in one message. Ask the user to continue in a new message.", isError = true)
+                    } else if (delete && deletesThisMessage >= MAX_DELETES) {
+                        results += ToolOutcome(call, "At most $MAX_DELETES deletes in one message, so this one wasn't proposed. Tell the user to ask for the rest in another message.", isError = true)
                     } else {
                         changesThisMessage++
+                        if (delete) deletesThisMessage++
                         val key = nextKey++
-                        items += ChatItem.Change(key, p.change.kind, p.change.summary, ChangeState.PENDING)
+                        items += ChatItem.Change(key, p.change.kind, p.change.summary, ChangeState.PENDING, p.change.warning)
                         pending[key] = call to p.change
                     }
                 }
             }
         }
+        open?.let { (index, target) ->
+            // Leaving the chat with changes to confirm would leave them behind, unseen.
+            if (pending.isNotEmpty()) results[index] = ToolOutcome(results[index].call, "Not opened: there are changes waiting for the user to confirm here first. Say they can ask again after.", isError = true)
+            else { openedThisMessage = true; openRequest = target }
+        }
         if (shared.isNotEmpty()) items += ChatItem.Seen(nextKey++, "Looked at ${shared.joinToString(", ")}")
-        waiting = pending.size
+        counted()
         return pending.isNotEmpty()
     }
 
@@ -507,6 +568,8 @@ class AssistantViewModel(private val container: AppContainer, private val assist
         const val SOFT_ROUNDS = 8
         const val HARD_ROUNDS = 10
         const val MAX_CHANGES = 15
+        // Said on the Guardrails card at the start of a chat: change both together.
+        const val MAX_DELETES = 5
         /** Earlier messages given to an AI that hasn't seen the chat. */
         const val MAX_HISTORY = 50
         const val MAX_HISTORY_CHARS = 60_000
@@ -526,6 +589,8 @@ fun AssistantScreen(
     onBack: () -> Unit,
     /** A question to send straight away, e.g. from Insights; sent once, only when an AI is connected. */
     ask: String = "",
+    /** Goes to a page of the app the chat was asked to open. */
+    onOpen: (com.leftovers.app.ai.OpenTarget) -> Unit = {},
     // Kept by the activity, not this screen: going back doesn't stop an answer, and the chat is still here
     // on return. Chats are also saved on the phone (unless that's turned off), to open again from History.
     viewModel: AssistantViewModel = viewModel(
@@ -534,6 +599,13 @@ fun AssistantScreen(
     ),
 ) {
     val c = LocalAppColors.current
+    // "Open subscriptions": straight there. The chat carries on underneath and is here on coming back.
+    LaunchedEffect(viewModel.openRequest) {
+        viewModel.openRequest?.let { place ->
+            viewModel.openRequest = null
+            onOpen(place)
+        }
+    }
     val config by viewModel.config.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     var showSetup by rememberSaveable { mutableStateOf(false) }
@@ -550,6 +622,36 @@ fun AssistantScreen(
     val born = remember { viewModel.items.maxOfOrNull { it.key } ?: -1L }
     val arrived = remember { mutableSetOf<Long>() }
     var attached by rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
+    // A made file on its way to where the user picks; nothing is written outside the app until they do.
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf<android.net.Uri?>(null) }
+    var savingName by remember { mutableStateOf("") }
+    val saveAs = androidx.activity.compose.rememberLauncherForActivityResult(com.leftovers.app.util.SaveAs()) { to ->
+        val from = saving
+        saving = null
+        if (to != null && from != null) scope.launch {
+            val done = runCatching { com.leftovers.app.util.Exports.copy(context, from, to) }
+            viewModel.note(if (done.isSuccess) "Saved $savingName." else "Couldn't save it: ${done.exceptionOrNull()?.message}", error = done.isFailure)
+        }
+    }
+    val money = com.leftovers.app.util.LocalMoney.current
+    fun save(uri: android.net.Uri, name: String, kind: com.leftovers.app.util.Exports.Kind) {
+        saving = uri
+        savingName = name
+        saveAs.launch(name to kind.mime)
+    }
+    fun share(uri: android.net.Uri, kind: com.leftovers.app.util.Exports.Kind, title: String) {
+        runCatching { context.startActivity(com.leftovers.app.util.Exports.shareIntent(uri, kind, title)) }
+    }
+    /** A chart becomes a picture only when it's saved or shared. */
+    fun chartImage(chart: com.leftovers.app.ai.ChartData, then: (android.net.Uri, String) -> Unit) = scope.launch {
+        val name = com.leftovers.app.util.Exports.fileName(chart.title + ", " + chart.subtitle, com.leftovers.app.util.Exports.Kind.PNG)
+        val made = runCatching {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.leftovers.app.util.ChartImage.png(chart, money) }
+            com.leftovers.app.util.Exports.write(context, name, bytes)
+        }
+        made.onSuccess { then(it, name) }.onFailure { viewModel.note("Couldn't make the picture: ${it.message}", error = true) }
+    }
     var cameraFile by remember { mutableStateOf<java.io.File?>(null) }
     var photoMenu by remember { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
@@ -580,7 +682,7 @@ fun AssistantScreen(
         subtitle = cfg?.let { "${it.provider.label} · ${it.model}" } ?: "Not connected",
         onBack = onBack,
         actions = {
-            if (cfg != null) RoundButton(Lucide.History, "Saved chats", { showHistory = true })
+            if (cfg != null) RoundButton(Lucide.History, "Chats", { showHistory = true })
             if (cfg != null && viewModel.items.isNotEmpty()) RoundButton(Lucide.PenLine, "New chat", { viewModel.reset() })
             RoundButton(Lucide.Settings, "AI settings", { showSetup = true })
         },
@@ -671,7 +773,8 @@ fun AssistantScreen(
         },
     ) { padding ->
         if (cfg == null) {
-            ConnectPrompt(Modifier.padding(top = padding.calculateTopPadding())) { showSetup = true }
+            val privacy by viewModel.privacy.collectAsStateWithLifecycle()
+            ConnectPrompt(Modifier.padding(top = padding.calculateTopPadding()), !privacy.allowChanges, privacy.shareNotes) { showSetup = true }
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -679,7 +782,14 @@ fun AssistantScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (viewModel.items.isEmpty()) item(key = "suggestions") { Suggestions { viewModel.send(it) } }
+                if (viewModel.items.isEmpty()) item(key = "suggestions") {
+                    val privacy by viewModel.privacy.collectAsStateWithLifecycle()
+                    Suggestions(
+                        readOnly = !privacy.allowChanges,
+                        notesShared = privacy.shareNotes,
+                        onDevice = cfg.provider.style == com.leftovers.app.ai.ApiStyle.ON_DEVICE,
+                    ) { viewModel.send(it) }
+                }
                 items(viewModel.items, key = { it.key }) { item ->
                     // New since the screen opened (or the saved chat was): it arrives; what was there is just there.
                     val fresh = item.key > born && item.key >= viewModel.settledKey && item.key !in arrived
@@ -707,6 +817,16 @@ fun AssistantScreen(
                         }
                         is ChatItem.Bot -> Bubble(item.text, mine = false)
                         is ChatItem.Seen -> SeenLine(item.text)
+                        is ChatItem.Chart -> ChartCard(
+                            item.chart,
+                            onSave = { chartImage(item.chart) { uri, name -> save(uri, name, com.leftovers.app.util.Exports.Kind.PNG) } },
+                            onShare = { chartImage(item.chart) { uri, _ -> share(uri, com.leftovers.app.util.Exports.Kind.PNG, item.chart.title) } },
+                        )
+                        is ChatItem.File -> FileCard(
+                            item.file,
+                            onSave = { save(item.file.uri, item.file.name, item.file.kind) },
+                            onShare = { share(item.file.uri, item.file.kind, item.file.title) },
+                        )
                         is ChatItem.Note -> Text(
                             item.text,
                             style = MaterialTheme.typography.bodySmall,
@@ -718,6 +838,7 @@ fun AssistantScreen(
                         is ChatItem.Change -> ChangeCard(
                             item,
                             waiting = if (item.key == viewModel.items.lastOrNull { it is ChatItem.Change && it.state == ChangeState.PENDING }?.key) viewModel.waiting else 0,
+                            confirmable = viewModel.confirmable,
                             onDecide = { apply -> viewModel.decide(item.key, apply) },
                             onDecideAll = viewModel::decideAll,
                         )
@@ -738,7 +859,7 @@ fun AssistantScreen(
     }
 
     if (showSetup) AssistantSetupSheet(onDismiss = { showSetup = false })
-    if (showHistory) SavedChatsSheet(viewModel, onDismiss = { showHistory = false })
+    if (showHistory) ChatsDrawer(viewModel, onDismiss = { showHistory = false })
 
     if (photoMenu) {
         GlassSheet(onDismiss = { photoMenu = false }) {
@@ -761,7 +882,7 @@ fun AssistantScreen(
                 }) { com.leftovers.app.ui.components.ListRow("Choose a photo or screenshot", leading = { Icon(Lucide.Camera, null, tint = c.textPrimary) }) }
                 Glass(Modifier.fillMaxWidth(), onClick = {
                     photoMenu = false
-                    pickFile.launch(arrayOf("text/*", "application/pdf", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/json", "application/octet-stream"))
+                    pickFile.launch(arrayOf("text/*", "application/pdf", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/json", "application/octet-stream"))
                 }) { com.leftovers.app.ui.components.ListRow("A file", subtitle = "CSV, Excel, PDF or text", leading = { Icon(Lucide.ReceiptText, null, tint = c.textPrimary) }) }
             }
         }
@@ -769,35 +890,37 @@ fun AssistantScreen(
 }
 
 @Composable
-private fun ConnectPrompt(modifier: Modifier, onConnect: () -> Unit) {
+private fun ConnectPrompt(modifier: Modifier, readOnly: Boolean, notesShared: Boolean, onConnect: () -> Unit) {
     val c = LocalAppColors.current
-    Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         IconTile(Lucide.BotMessageSquare, c.accent, size = 64.dp)
         Spacer(Modifier.height(16.dp))
         Text("Ask about your money, or tell it what to log", style = MaterialTheme.typography.titleLarge, color = c.textPrimary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Connect Claude, ChatGPT or Gemini with your own API key. It only sees what each question needs, and nothing changes until you tap Apply.",
+            "Connect Claude, ChatGPT or Gemini with your own API key.",
             style = MaterialTheme.typography.bodyMedium,
             color = c.textSecondary,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(20.dp))
+        // Before connecting anything: what it can and can't do with the user's money.
+        Guardrails(readOnly, notesShared, onDevice = false, open = true)
         Spacer(Modifier.height(20.dp))
         PrimaryButton("Connect an AI", onConnect, Modifier.fillMaxWidth())
     }
 }
 
 @Composable
-private fun Suggestions(onPick: (String) -> Unit) {
+private fun Suggestions(readOnly: Boolean, notesShared: Boolean, onDevice: Boolean, onPick: (String) -> Unit) {
     val c = LocalAppColors.current
     Column(Modifier.padding(top = 4.dp)) {
-        Text("Ask about your money, or tell it what to log.", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.padding(start = 6.dp))
-        Text(
-            "Changes always wait for you to confirm.",
-            style = MaterialTheme.typography.bodySmall,
-            color = c.textSecondary,
-            modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 12.dp),
-        )
+        Guardrails(readOnly, notesShared, onDevice)
+        Spacer(Modifier.height(22.dp))
+        Text("Ask about your money, or tell it what to log.", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
         Glass(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 suggestions.forEachIndexed { i, text ->
@@ -812,6 +935,78 @@ private fun Suggestions(onPick: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * What keeps the assistant in bounds, so it can be trusted with the user's money. One line with the promise that
+ * matters most; a tap opens the rest. Each line is enforced by the app itself, not just asked of the AI, and follows
+ * the user's own settings. [open]: shown in full from the start, before an AI is connected.
+ */
+@Composable
+private fun Guardrails(readOnly: Boolean, notesShared: Boolean, onDevice: Boolean, open: Boolean = false) {
+    val c = LocalAppColors.current
+    var expanded by rememberSaveable { mutableStateOf(open) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(c.background.copy(alpha = 0.82f)).background(c.positive.copy(alpha = 0.07f))
+            .border(1.dp, c.positive.copy(alpha = 0.25f), shape)
+            .pressable({ expanded = !expanded }, pressedScale = 0.99f)
+            .animateContentSize()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.positive.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(Lucide.ShieldCheck, contentDescription = null, tint = c.positive, modifier = Modifier.size(17.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Guardrails on", style = MaterialTheme.typography.labelLarge, color = c.textPrimary)
+                Text(
+                    when {
+                        readOnly -> "Read-only: it can look, not change"
+                        onDevice -> "Changes wait for you · nothing leaves the phone"
+                        else -> "Nothing changes until you confirm"
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                )
+            }
+            Icon(
+                Lucide.ChevronDown, contentDescription = if (expanded) "Show less" else "Show the guardrails", tint = c.textTertiary,
+                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn },
+            )
+        }
+        if (expanded) {
+            Column(Modifier.padding(top = 14.dp, start = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!readOnly) {
+                    GuardLine(Lucide.Check, "Every change is shown first, and waits for your Confirm")
+                    GuardLine(Lucide.Trash2, "Deletes take a tap each, at most 5 a message, and can be restored")
+                    GuardLine(Lucide.TriangleAlert, "Unusually big amounts and future dates are flagged")
+                }
+                GuardLine(Lucide.Lock, "No access to settings, accounts, backups, app lock or your AI key")
+                GuardLine(
+                    if (onDevice) Lucide.Smartphone else Lucide.EyeOff,
+                    when {
+                        onDevice -> "Runs on this phone: nothing you ask leaves it"
+                        notesShared -> "Sent only what each question needs, notes as you allowed"
+                        else -> "Sent only what each question needs; notes stay private"
+                    },
+                )
+                GuardLine(Lucide.FileText, "Files stay in the app until you Save or Share")
+                Text("Checked by Leftovers itself, not just asked of the AI.", style = MaterialTheme.typography.labelSmall, color = c.textTertiary, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuardLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    val c = LocalAppColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = c.positive.copy(alpha = 0.85f), modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
     }
 }
 
@@ -831,7 +1026,7 @@ private fun Bubble(text: String, mine: Boolean) {
                 // Held: copied, to paste into a note or a message.
                 .pointerInput(text) {
                     detectTapGestures(onLongPress = {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        if (com.leftovers.app.ui.components.Haptics.enabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                         clipboard.setText(AnnotatedString(text))
                         android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
                     })
@@ -928,7 +1123,66 @@ private fun simpleMarkdown(text: String): AnnotatedString = buildAnnotatedString
 }
 
 @Composable
-private fun ChangeCard(item: ChatItem.Change, waiting: Int, onDecide: (Boolean) -> Unit, onDecideAll: (Boolean) -> Unit) {
+private fun ChartCard(chart: com.leftovers.app.ai.ChartData, onSave: () -> Unit, onShare: () -> Unit) {
+    val c = LocalAppColors.current
+    val money = com.leftovers.app.util.LocalMoney.current
+    Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)) {
+            Text(chart.title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+            Text(
+                chart.subtitle + (chart.total?.let { " · Total ${money.format(it)}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textSecondary,
+            )
+            Spacer(Modifier.height(10.dp))
+            com.leftovers.app.ui.components.ChatChart(chart)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DecisionButton("Save image", primary = false, Modifier.weight(1f), onClick = onSave)
+                DecisionButton("Share", primary = false, Modifier.weight(1f), onClick = onShare)
+            }
+        }
+    }
+}
+
+/** A file the AI made: what it is, then Save (choose where) or Share. It stays in the app until one is tapped. */
+@Composable
+private fun FileCard(file: com.leftovers.app.ai.Attachment.File, onSave: () -> Unit, onShare: () -> Unit) {
+    val c = LocalAppColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val size = remember(file.uri) { com.leftovers.app.util.Exports.size(context, file.uri) }
+    val icon = when (file.kind) {
+        com.leftovers.app.util.Exports.Kind.XLSX, com.leftovers.app.util.Exports.Kind.CSV -> Lucide.FileSpreadsheet
+        com.leftovers.app.util.Exports.Kind.PNG -> Lucide.Image
+        else -> Lucide.FileText
+    }
+    Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(icon, c.accent, size = 40.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(file.name, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(listOfNotNull(file.detail, size).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DecisionButton("Save", primary = true, Modifier.weight(1f), onClick = onSave)
+                DecisionButton("Share", primary = false, Modifier.weight(1f), onClick = onShare)
+            }
+            Text(
+                "Kept in the app until you save or share it.",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textTertiary,
+                modifier = Modifier.padding(top = 8.dp, start = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChangeCard(item: ChatItem.Change, waiting: Int, confirmable: Int, onDecide: (Boolean) -> Unit, onDecideAll: (Boolean) -> Unit) {
     val c = LocalAppColors.current
     val icon = when (item.kind) {
         ChangeKind.ADD -> Lucide.Plus
@@ -939,6 +1193,7 @@ private fun ChangeCard(item: ChatItem.Change, waiting: Int, onDecide: (Boolean) 
         ChangeKind.TRANSFER -> Lucide.Wallet
         ChangeKind.GOAL -> Lucide.PiggyBank
         ChangeKind.OWED -> Lucide.HandCoins
+        ChangeKind.SHOPPING -> Lucide.ShoppingBasket
     }
     val tint = if (item.kind == ChangeKind.DELETE) c.negative else c.accent
     val pending = item.state == ChangeState.PENDING
@@ -954,15 +1209,31 @@ private fun ChangeCard(item: ChatItem.Change, waiting: Int, onDecide: (Boolean) 
             }
             when (item.state) {
                 ChangeState.PENDING -> {
+                    // What looks off, checked by the app (not the AI): said before it's confirmed.
+                    item.warning?.let { w ->
+                        Row(
+                            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.warning.copy(alpha = 0.12f)).padding(10.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(Lucide.TriangleAlert, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(w, style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         DecisionButton("Not now", primary = false, Modifier.weight(1f)) { onDecide(false) }
                         DecisionButton(if (item.kind == ChangeKind.DELETE) "Delete" else "Confirm", primary = true, Modifier.weight(1f), danger = item.kind == ChangeKind.DELETE) { onDecide(true) }
                     }
                     if (waiting > 1) {
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Skip all $waiting", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.pressable({ onDecideAll(false) }, pressedScale = 0.95f).padding(6.dp))
-                            Text("Confirm all $waiting", style = MaterialTheme.typography.labelMedium, color = c.accent, modifier = Modifier.pressable({ onDecideAll(true) }, pressedScale = 0.95f).padding(6.dp))
+                            // Deletes are left out: each takes its own tap.
+                            if (confirmable > 1) Text(
+                                if (confirmable < waiting) "Confirm all $confirmable but deletes" else "Confirm all $confirmable",
+                                style = MaterialTheme.typography.labelMedium, color = c.accent,
+                                modifier = Modifier.pressable({ onDecideAll(true) }, pressedScale = 0.95f).padding(6.dp),
+                            )
                         }
                     }
                 }
@@ -1105,20 +1376,16 @@ fun AssistantSetupSheet(onDismiss: () -> Unit, viewModel: AssistantSetupViewMode
                 }
             }
 
-            Text(if (current == null) "Connect" else "Set up another AI", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The phone's own AI is offered in every build; one without it says where to get the version that has it.
-                AiProvider.entries.forEach { p ->
-                    Chip(p.label, {
-                        if (p != provider) {
-                            provider = p
-                            model = if (current?.provider == p) current.model else p.defaultModel
-                            loaded = emptyList()
-                            loadError = null
-                        }
-                    }, selected = provider == p)
+            com.leftovers.app.ui.components.FormLabel(if (current == null) "Connect" else "Set up another AI")
+            // The phone's own AI is offered in every build; one without it says where to get the version that has it.
+            com.leftovers.app.ui.components.ChoiceRail(AiProvider.entries, provider, { it.label }, { p ->
+                if (p != provider) {
+                    provider = p
+                    model = if (current?.provider == p) current.model else p.defaultModel
+                    loaded = emptyList()
+                    loadError = null
                 }
-            }
+            })
             provider.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.warning, modifier = Modifier.padding(start = 6.dp)) }
             val local = provider == AiProvider.ON_DEVICE
             // This build doesn't have it (F-Droid's, or the plain APK): the GitHub one with it installs over this one.
@@ -1152,12 +1419,10 @@ fun AssistantSetupSheet(onDismiss: () -> Unit, viewModel: AssistantSetupViewMode
                     )
                 }
 
-                Text("Model", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                com.leftovers.app.ui.components.FormLabel("Model")
                 val modelChoices = (provider.suggestedModels + loaded).distinct()
                 if (modelChoices.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        modelChoices.take(40).forEach { m -> Chip(m, { model = m }, selected = model == m) }
-                    }
+                    com.leftovers.app.ui.components.ChoiceRail(modelChoices.take(40), model, { it }, { model = it })
                 }
                 GlassTextField(model, { model = it.trim().take(100) }, placeholder = provider.defaultModel.ifEmpty { "model name" }, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii)
                 val keyForLoad = key.ifEmpty { savedKey.orEmpty() }
@@ -1194,7 +1459,7 @@ fun AssistantSetupSheet(onDismiss: () -> Unit, viewModel: AssistantSetupViewMode
                     }, pressedScale = 0.97f),
                 )
 
-                Text("Answer style", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                com.leftovers.app.ui.components.FormLabel("Answer style")
                 SegmentedToggle(listOf(false, true), thorough, { if (it) "Thorough" else "Quick" }, {
                     thorough = it
                     if (current != null) viewModel.settings.setThorough(it)
@@ -1429,60 +1694,203 @@ private fun PrivacyToggle(title: String, detail: String, checked: Boolean, onCha
 
 class AssistantSetupViewModel(val settings: AssistantSettings) : ViewModel()
 
-/** Chats kept on the phone: open one to carry on, delete one or all, or stop keeping them. */
+/**
+ * The list of chats, as a panel from the left like other AI apps: search, a new chat, the chats grouped by when they
+ * were last used (the open one marked), and at the foot whether chats are kept at all. Long-press a chat to delete it.
+ * Tap outside, swipe it away to the left, or go back to close it.
+ */
 @Composable
-private fun SavedChatsSheet(viewModel: AssistantViewModel, onDismiss: () -> Unit) {
+private fun ChatsDrawer(viewModel: AssistantViewModel, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
+    val scope = rememberCoroutineScope()
     var keep by remember { mutableStateOf(viewModel.store.enabled) }
     var chats by remember { mutableStateOf<List<com.leftovers.app.ai.ChatStore.Saved>?>(null) }
+    var query by remember { mutableStateOf("") }
+    var menuFor by remember { mutableStateOf<Long?>(null) }
+    var confirmAll by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { chats = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { viewModel.store.list() } }
-    val use24 = com.leftovers.app.util.LocalUse24Hour.current
-    GlassSheet(onDismiss) {
-        Column(
-            Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Saved chats", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            Glass(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(vertical = 6.dp)) {
-                    PrivacyToggle(
-                        "Keep chats on this phone",
-                        "Only here, never in backups or sent anywhere. Off deletes them all.",
-                        keep,
-                    ) { on -> viewModel.store.enabled = on; keep = on; if (!on) chats = emptyList() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val width = with(density) { 320.dp.toPx() }
+    // 0 is closed (off to the left), 1 open; dragging moves it with the finger.
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    val spring = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = 420f)
+    LaunchedEffect(Unit) { shown.animateTo(1f, spring) }
+    fun close(then: () -> Unit = {}) = scope.launch { shown.animateTo(0f, spring); onDismiss(); then() }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { close() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
+        Box(Modifier.fillMaxSize()) {
+            // The chat behind, dimmed as the panel comes in; a tap closes it.
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = shown.value }
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) { detectTapGestures { close() } },
+            )
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .width(320.dp)
+                    .graphicsLayer { translationX = -width * (1f - shown.value) }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { scope.launch { if (shown.value < 0.7f) close() else shown.animateTo(1f, spring) } },
+                        ) { change, drag ->
+                            change.consume()
+                            scope.launch { shown.snapTo((shown.value + drag / width).coerceIn(0f, 1f)) }
+                        }
+                    }
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.Companion.safeDrawing)
+                    .padding(horizontal = 12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Chats", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary, modifier = Modifier.weight(1f))
+                    RoundButton(Lucide.X, "Close", { close() }, size = 40.dp, tint = c.textSecondary)
                 }
-            }
-            val list = chats
-            if (list != null && list.isEmpty()) {
-                Text(if (keep) "No saved chats yet. Each chat is kept here once you've asked something." else "Chats aren't kept.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
-            }
-            if (!list.isNullOrEmpty()) {
-                Glass(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(vertical = 6.dp)) {
-                        list.forEachIndexed { i, chat ->
-                            if (i > 0) com.leftovers.app.ui.components.RowDivider()
-                            val whenText = remember(chat.updated, use24) {
-                                val t = java.time.Instant.ofEpochMilli(chat.updated).atZone(java.time.ZoneId.systemDefault())
-                                t.toLocalDate().friendlyLabel() + " · " + t.toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern(if (use24) "HH:mm" else "h:mm a"))
+                // Search, as you type.
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(c.glass).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Lucide.Search, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text("Search chats", style = MaterialTheme.typography.bodyMedium, color = c.textTertiary)
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.textPrimary),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (query.isNotEmpty()) Icon(Lucide.X, contentDescription = "Clear the search", tint = c.textTertiary, modifier = Modifier.size(16.dp).clip(CircleShape).pressable({ query = "" }))
+                }
+                Spacer(Modifier.height(8.dp))
+                DrawerRow(Lucide.PenLine, "New chat", selected = false) { close { viewModel.reset() } }
+                Spacer(Modifier.height(6.dp))
+
+                val list = chats.orEmpty().filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) || it.lines.any { l -> l.text.contains(query.trim(), ignoreCase = true) } }
+                val today = java.time.LocalDate.now()
+                fun day(chat: com.leftovers.app.ai.ChatStore.Saved) = java.time.Instant.ofEpochMilli(chat.updated).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val groups = list.sortedByDescending { it.updated }.groupBy { chat ->
+                    val d = day(chat)
+                    when {
+                        d == today -> "Today"
+                        d == today.minusDays(1) -> "Yesterday"
+                        d.isAfter(today.minusDays(7)) -> "Previous 7 days"
+                        d.year == today.year -> d.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                        else -> "${d.year}"
+                    }
+                }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+                    if (chats != null && list.isEmpty()) item {
+                        Text(
+                            when {
+                                query.isNotBlank() -> "No chat mentions \u201c${query.trim()}\u201d."
+                                keep -> "Your chats will be listed here."
+                                else -> "Chats aren't kept on this phone. Turn it on below to come back to them."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textTertiary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                        )
+                    }
+                    groups.forEach { (label, items) ->
+                        item(key = "h-$label") {
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = c.textTertiary, modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp))
+                        }
+                        items.forEach { chat ->
+                            item(key = chat.id) {
+                                Box {
+                                    DrawerRow(
+                                        null,
+                                        chat.title.ifBlank { "Chat" },
+                                        selected = chat.id == viewModel.openChatId,
+                                        onLongPress = { menuFor = chat.id },
+                                    ) { close { viewModel.open(chat) } }
+                                    androidx.compose.material3.DropdownMenu(
+                                        expanded = menuFor == chat.id,
+                                        onDismissRequest = { menuFor = null },
+                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    ) {
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text("Delete", color = c.negative) },
+                                            leadingIcon = { Icon(Lucide.Trash2, contentDescription = null, tint = c.negative, modifier = Modifier.size(18.dp)) },
+                                            onClick = {
+                                                menuFor = null
+                                                viewModel.deleteSaved(chat.id)
+                                                chats = chats?.filter { it.id != chat.id }
+                                            },
+                                        )
+                                    }
+                                }
                             }
-                            com.leftovers.app.ui.components.ListRow(
-                                chat.title.ifBlank { "Chat" },
-                                subtitle = whenText,
-                                leading = { IconTile(Lucide.MessageCircle, c.accent, size = 38.dp) },
-                                trailing = {
-                                    RoundButton(Lucide.Trash2, "Delete this chat", {
-                                        viewModel.deleteSaved(chat.id)
-                                        chats = chats?.filter { it.id != chat.id }
-                                    }, size = 36.dp, tint = c.textSecondary)
-                                },
-                                onClick = { viewModel.open(chat); onDismiss() },
-                            )
                         }
                     }
                 }
-                SecondaryButton("Delete all", { viewModel.store.deleteAll(); chats = emptyList() }, Modifier.fillMaxWidth())
+                // Whether chats are kept, and clearing them, at the foot like an app's own settings.
+                com.leftovers.app.ui.components.RowDivider(inset = 0.dp)
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Keep chats on this phone", style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+                        Text("Never in backups or sent anywhere", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = keep,
+                        onCheckedChange = { on -> viewModel.store.enabled = on; keep = on; if (!on) chats = emptyList() },
+                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent),
+                    )
+                }
+                if (!chats.isNullOrEmpty()) {
+                    Text(
+                        if (confirmAll) "Tap again to delete every chat" else "Delete all chats",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.negative,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 12.dp).clip(RoundedCornerShape(10.dp)).pressable({
+                            if (confirmAll) { viewModel.store.deleteAll(); chats = emptyList(); confirmAll = false } else confirmAll = true
+                        }).padding(vertical = 8.dp),
+                    )
+                }
             }
         }
+    }
+}
+
+/** One line in the list of chats: a title, raised when it's the open one. */
+@Composable
+private fun DrawerRow(icon: androidx.compose.ui.graphics.vector.ImageVector?, text: String, selected: Boolean, onLongPress: (() -> Unit)? = null, onClick: () -> Unit) {
+    val c = LocalAppColors.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    Row(
+        Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (selected) c.glassStrong else androidx.compose.ui.graphics.Color.Transparent)
+            .pointerInput(onLongPress) {
+                detectTapGestures(
+                    onLongPress = onLongPress?.let { { _: androidx.compose.ui.geometry.Offset -> com.leftovers.app.ui.components.Haptics.select(view); it() } },
+                    onTap = { onClick() },
+                )
+            }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = c.textPrimary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.textPrimary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }
 

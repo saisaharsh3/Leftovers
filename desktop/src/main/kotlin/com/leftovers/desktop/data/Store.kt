@@ -66,7 +66,7 @@ class View(val book: Book) {
             )
             nativeBalance(a.openingNative, parts, book.prefs.rates[cur])
         }
-        AccountWithBalance(a.id, a.name, a.icon, a.color, a.openingMinor, a.createdAt, a.smsDigits, balance, a.currency, a.openingNative, a.outOfBudget, a.outOfTotal, native, a.position)
+        AccountWithBalance(a.id, a.name, a.icon, a.color, a.openingMinor, a.createdAt, a.smsDigits, balance, a.currency, a.openingNative, a.outOfBudget, a.outOfTotal, native, a.position, a.kind)
     }
 
     val recurring: List<RecurringItem> = book.recurring

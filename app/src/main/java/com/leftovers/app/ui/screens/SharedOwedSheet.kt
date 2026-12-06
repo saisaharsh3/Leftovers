@@ -202,16 +202,12 @@ fun SharedOwedSheet(sent: SharedOwed.Shared, onDismiss: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
                 if (withSpending) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        spendingCategories.forEach { cat -> Chip(cat.name, onClick = { categoryId = cat.id }, selected = chosenCategory == cat.id) }
-                    }
+                    com.leftovers.app.ui.components.CategoryWheel(categoryChoices(spendingCategories), chosenCategory, { categoryId = it }, label = "Category")
                 }
             }
             GlassTextField(person, { person = it.take(30) }, placeholder = "Their name", label = "Who sent this?")
             if (people.isNotEmpty() && sender == null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    people.forEach { name -> Chip(name, onClick = { person = name }, selected = person.trim().equals(name, ignoreCase = true)) }
-                }
+                com.leftovers.app.ui.components.ChoiceRail<String?>(people, people.firstOrNull { it.equals(person.trim(), ignoreCase = true) }, { it.orEmpty() }, { person = it.orEmpty() })
             }
             PrimaryButton(if (withSpending && shares.isNotEmpty()) "Add to Money owed and spending" else "Add to Money owed", {
                 val added: List<Debt> = fresh.map { SharedOwed.mirror(it, person) }
@@ -250,7 +246,7 @@ private fun PickYourName(sent: SharedOwed.Shared, onPick: (String) -> Unit, onDi
                 color = c.textSecondary,
             )
             Text("Which one is you?", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 sent.names.forEach { name ->
                     val amount = sent.lines.filter { it.name == name }.sumOf { it.amountMinor }
                     Chip("$name · ${theirs.format(amount)}", onClick = { onPick(name) })

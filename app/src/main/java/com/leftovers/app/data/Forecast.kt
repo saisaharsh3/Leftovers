@@ -22,8 +22,27 @@ fun forecastMonthEnd(balanceMinor: Long, items: List<TransactionItem>, recurring
         .sumOf { it.amountMinor }
     val daily = spent / today.dayOfMonth
     val daysLeft = month.lengthOfMonth() - today.dayOfMonth
-    fun pending(type: TxType) = subs.filter { it.type == type && it.toRecurring().isPendingIn(month) }.sumOf { it.amountMinor }
+    fun pending(type: TxType) = subs.filter { it.type == type }.sumOf { it.toRecurring().pendingIn(month) * it.amountMinor }
     return balanceMinor - daily * daysLeft - pending(TxType.EXPENSE) + pending(TxType.INCOME)
+}
+
+/**
+ * What [today]'s month is on course to spend by its end: day-to-day spending carried on at its pace so far, and bills
+ * counted as they're scheduled (paid ones as paid, ones still due this month in full), not as a daily habit.
+ * Null on the last day, when the month is all but done. Under three days in, the pace is taken over three days, so one
+ * early shop isn't read as a month of them.
+ */
+fun projectedMonthSpend(items: List<TransactionItem>, recurring: List<RecurringItem>, today: LocalDate = LocalDate.now()): Long? {
+    val month = YearMonth.from(today)
+    if (today.dayOfMonth >= month.lengthOfMonth()) return null
+    val subs = recurring.filter { it.active }
+    fun isBill(t: TransactionItem) = subs.any { it.amountMinor == t.amountMinor && it.logged(t.type, t.categoryId, t.note, t.categoryName) }
+    val spent = items.filter { it.type == TxType.EXPENSE && YearMonth.from(it.date) == month && it.date <= today }
+    val bills = spent.filter(::isBill).sumOf { it.amountMinor }
+    val daily = spent.filterNot(::isBill).sumOf { it.amountMinor }
+    val pace = daily * month.lengthOfMonth() / today.dayOfMonth.coerceAtLeast(3)
+    val due = subs.filter { it.type == TxType.EXPENSE }.sumOf { it.toRecurring().pendingIn(month) * it.amountMinor }
+    return bills + maxOf(pace, daily) + due
 }
 
 /** A repeating expense that looks like a subscription the user hasn't set up yet. */

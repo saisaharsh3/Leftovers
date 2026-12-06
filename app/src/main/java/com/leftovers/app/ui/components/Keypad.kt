@@ -44,8 +44,8 @@ sealed interface KeypadKey {
     data object Erase : KeypadKey
 }
 
-private val keyHeight = 60.dp
-private val gap = 10.dp
+/** Key sizes: a little smaller on a short screen, so the add screen above the keypad keeps its room. */
+private val LocalKeyHeight = androidx.compose.runtime.staticCompositionLocalOf { 60.dp }
 
 @Composable
 fun Keypad(
@@ -55,9 +55,33 @@ fun Keypad(
     confirmEnabled: Boolean,
     modifier: Modifier = Modifier,
     confirmLabel: String = "Add",
+    /** Sums on the keypad: + − × ÷ and =, in a slim row on top. Left out, the keypad is digits only. */
+    onOperator: ((Char) -> Unit)? = null,
+    onEquals: (() -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+    val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 820
+    val keyHeight = if (short) 52.dp else 60.dp
+    val gap = if (short) 8.dp else 10.dp
+    val opHeight = if (short) 38.dp else 46.dp
+    androidx.compose.runtime.CompositionLocalProvider(LocalKeyHeight provides keyHeight) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+    if (onOperator != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            val names = mapOf('+' to "Plus", '−' to "Minus", '×' to "Times", '÷' to "Divided by")
+            com.leftovers.app.util.AmountSum.OPERATORS.forEach { op ->
+                Key(Modifier.weight(1f).semantics { contentDescription = names.getValue(op) }, onClick = { onOperator(op) }, height = opHeight) {
+                    Text(op.toString(), fontSize = 22.sp, color = c.textSecondary)
+                }
+            }
+            if (onEquals != null) {
+                Key(Modifier.weight(1f).semantics { contentDescription = "Equals" }, onClick = onEquals, height = opHeight) {
+                    Text("=", fontSize = 22.sp, color = c.accent)
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
         Column(Modifier.weight(3f), verticalArrangement = Arrangement.spacedBy(gap)) {
             listOf("123", "456", "789").forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -100,6 +124,8 @@ fun Keypad(
             }
         }
     }
+    }
+    }
 }
 
 @Composable
@@ -116,7 +142,7 @@ private fun KeyLabel(text: String) {
 private fun Key(
     modifier: Modifier,
     onClick: () -> Unit,
-    height: Dp = keyHeight,
+    height: Dp = LocalKeyHeight.current,
     fill: Color? = null,
     bordered: Boolean = true,
     onLongClick: (() -> Unit)? = null,
@@ -146,12 +172,13 @@ private fun Key(
                 interactionSource = interaction,
                 indication = null,
                 onClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    Haptics.feel(view, HapticFeedbackConstants.KEYBOARD_TAP)
+                    Sounds.play(Sounds.Kind.KEY)
                     onClick()
                 },
                 onLongClick = onLongClick?.let {
                     {
-                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        Haptics.feel(view, HapticFeedbackConstants.LONG_PRESS)
                         it()
                     }
                 },

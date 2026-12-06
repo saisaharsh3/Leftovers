@@ -25,6 +25,8 @@ import androidx.compose.animation.core.tween
 import com.leftovers.app.data.AccountRepository
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.allTags
+import com.leftovers.app.data.allows
+import com.leftovers.app.data.toggled
 import com.leftovers.app.data.hashtags
 import com.leftovers.app.ui.components.PrimaryButton
 import com.leftovers.app.ui.components.SecondaryButton
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -136,20 +139,54 @@ enum class TypeFilter(val label: String) { ALL("All"), EXPENSE("Spent"), INCOME(
 /** A day's entries; with [label], one list in another order (by amount) instead of a day. */
 data class DayGroup(val date: LocalDate, val items: List<TransactionItem>, val label: String? = null, val transfers: List<TransferLine> = emptyList())
 
+/** Entries drawn at a time in Activity's list. */
+private const val ACTIVITY_PAGE = 100
+
+/**
+ * The days holding the first [limit] entries and transfers, whole days at a time; [groups] itself when that's all of
+ * them. One long list (by amount) is cut at [limit], keeping a split bill's parts with it.
+ */
+internal fun firstEntries(groups: List<DayGroup>, limit: Int): List<DayGroup> {
+    var count = 0
+    val kept = ArrayList<DayGroup>()
+    for (g in groups) {
+        if (count >= limit) break
+        val room = limit - count
+        val size = g.items.size + g.transfers.size
+        if (size <= room || groups.size > 1) {
+            kept += g
+            count += size
+        } else {
+            val items = g.items.take(room).toMutableList()
+            val ids = items.map { it.id }.toMutableSet()
+            for (t in g.items.drop(room)) {
+                if (t.splitOf == null || t.splitOf !in ids) break
+                items += t
+                ids += t.id
+            }
+            kept += g.copy(items = items)
+            count = limit
+        }
+    }
+    return if (kept.size == groups.size && kept.lastOrNull() === groups.lastOrNull()) groups else kept
+}
+
 /** Money moved between two of your accounts that day; [sign] is −1 or +1 for the account Activity is showing, else 0. */
 data class TransferLine(val transfer: com.leftovers.app.data.Transfer, val from: String, val to: String, val sign: Int)
 
 /** Narrows the list to one account, one category and/or one #tag. A tag looks across all months. */
 /** [allTime]: every entry instead of one month's (#29); it isn't a filter, so it doesn't make the list "filtered". */
 data class ActivityFilters(
-    val accountId: Long? = null,
-    val categoryId: Long? = null,
+    /** The accounts shown; none picked shows every account. */
+    val accountIds: Set<Long> = emptySet(),
+    /** The categories shown; none picked shows every category. */
+    val categoryIds: Set<Long> = emptySet(),
     val tag: String? = null,
     val allTime: Boolean = false,
     val sort: ActivitySort = ActivitySort.NEWEST,
 ) {
     /** Some entries are left out; a different order alone leaves everything in. */
-    val narrows get() = accountId != null || categoryId != null || tag != null
+    val narrows get() = accountIds.isNotEmpty() || categoryIds.isNotEmpty() || tag != null
     /** Anything to show as a removable chip. */
     val active get() = narrows || sort != ActivitySort.NEWEST
 }
@@ -160,12 +197,15 @@ enum class ActivitySort(val label: String) { NEWEST("Newest"), HIGHEST("Highest"
 /** How another screen asks Activity to open: which tab, and optionally one account. */
 data class ActivityRequest(val filter: TypeFilter, val accountId: Long? = null, val tag: String? = null)
 
+
 data class FilterOption(val id: Long, val name: String, val icon: String, val color: Long)
 
 data class HistoryUiState(
     val month: YearMonth = YearMonth.now(),
     val filter: TypeFilter = TypeFilter.ALL,
     val query: String = "",
+    /** The filters read from the search ("over ₹500 · last month"), to show what was understood; null without any. */
+    val search: com.leftovers.app.util.SearchQuery? = null,
     val groups: List<DayGroup> = emptyList(),
     /** Every entry of the month regardless of filter, for the calendar. */
     val monthItems: List<TransactionItem> = emptyList(),
@@ -180,6 +220,8 @@ data class HistoryUiState(
     val oneBill: Boolean = true,
     /** What people owe for bills split with them, by the entry (your share) each came from. */
     val shares: Map<Long, List<com.leftovers.app.data.Debt>> = emptyMap(),
+    /** Entries not paid yet, by the entry: who's still to be paid, or still to pay. */
+    val unpaid: Map<Long, com.leftovers.app.data.Debt> = emptyMap(),
     /** False until the entries have been read, for the first moment after Activity opens. */
     val loaded: Boolean = false,
 )
@@ -205,7 +247,7 @@ class HistoryViewModel(
         // It can still be cleared here, until Home switches account again.
         viewModelScope.launch {
             settings.settings.map { it.homeAccountId }.distinctUntilChanged().collect { id ->
-                filters.value = filters.value.copy(accountId = id)
+                filters.value = filters.value.copy(accountIds = setOfNotNull(id))
             }
         }
     }
@@ -216,9 +258,12 @@ class HistoryViewModel(
             month, filter, query, filters,
         ) { (all, accountList, oneBill, debts, transfers), m, f, q, fl ->
             val monthItems = all.filter { YearMonth.from(it.date) == m }
+            // "food >500 last month": amounts and dates are filters, the words are searched for as before.
+            val parsed = com.leftovers.app.util.SearchQuery.parse(q)
+            val text = parsed.words.joinToString(" ")
             val scoped = if (q.isNotBlank()) {
                 val accountNames = accountList.associate { it.id to it.name }
-                all.filter { searchMatches(it, q, accountNames[it.accountId]) && (fl.tag == null || fl.tag in hashtags(it.note)) }
+                all.filter { searchMatches(it, text, accountNames[it.accountId]) && parsed.allows(it.amountMinor, it.date) && (fl.tag == null || fl.tag in hashtags(it.note)) }
             } else if (fl.tag != null) {
                 all.filter { fl.tag in hashtags(it.note) }
             } else if (fl.allTime) {
@@ -227,7 +272,7 @@ class HistoryViewModel(
                 monthItems
             }
             val narrowed = scoped.filter {
-                (fl.accountId == null || it.accountId == fl.accountId) && (fl.categoryId == null || it.categoryId == fl.categoryId)
+                fl.accountIds.allows(it.accountId) && fl.categoryIds.allows(it.categoryId)
             }
             val filtered = when (f) {
                 TypeFilter.ALL -> narrowed
@@ -237,24 +282,26 @@ class HistoryViewModel(
             // Transfers between your own accounts, on their day (#55): not spending or income, so only in the full
             // list by day, never in the totals; filtered to an account, the ones in or out of it.
             val names = accountList.associate { it.id to it.name }
-            val words = q.lowercase().split(' ').filter { it.isNotBlank() }
-            val moved = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryId != null || fl.tag != null) emptyList()
+            val words = parsed.words
+            val moved = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.tag != null) emptyList()
             else transfers.asSequence()
                 .filter { if (q.isNotBlank() || fl.allTime) true else YearMonth.from(LocalDate.ofEpochDay(it.epochDay)) == m }
-                .filter { fl.accountId == null || it.fromAccountId == fl.accountId || it.toAccountId == fl.accountId }
+                .filter { fl.accountIds.isEmpty() || it.fromAccountId in fl.accountIds || it.toAccountId in fl.accountIds }
                 .map { t ->
                     TransferLine(
                         t, names[t.fromAccountId] ?: "?", names[t.toAccountId] ?: "?",
-                        when (fl.accountId) { null -> 0; t.fromAccountId -> -1; else -> 1 },
+                        com.leftovers.app.data.transferDirection(fl.accountIds, t.fromAccountId, t.toAccountId),
                     )
                 }
                 .filter { line -> words.all { w -> "transfer ${line.from} ${line.to} ${line.transfer.note}".lowercase().contains(w) } }
+                .filter { line -> q.isBlank() || parsed.allows(line.transfer.amountMinor, LocalDate.ofEpochDay(line.transfer.epochDay)) }
                 .sortedByDescending { it.transfer.createdAt }
                 .toList()
             HistoryUiState(
                 month = m,
                 filter = f,
                 query = q,
+                search = parsed.takeIf { it.hasFilters },
                 groups = if (fl.sort == ActivitySort.NEWEST) {
                     val byDay = filtered.groupBy { it.epochDay }
                     val movedByDay = moved.groupBy { it.transfer.epochDay }
@@ -265,7 +312,7 @@ class HistoryViewModel(
                     // By amount: one list. A split bill counts as its whole amount and keeps its parts under it.
                     val ids = filtered.map { it.id }.toSet()
                     // A bill split with people counts as what you paid in all.
-                    val owedFor = debts.filter { it.splitOf != null && !it.repayment }.groupBy { it.splitOf!! }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
+                    val owedFor = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
                     val bills = if (!oneBill) filtered.map { listOf(it) }
                     else filtered.filter { it.splitOf == null || it.splitOf !in ids }
                         .map { main -> listOf(main) + filtered.filter { it.splitOf == main.id } }
@@ -284,7 +331,8 @@ class HistoryViewModel(
                     .map { FilterOption(it.categoryId, it.categoryName, it.categoryEmoji, it.categoryColor) },
                 tags = all.allTags(),
                 oneBill = oneBill,
-                shares = debts.filter { it.splitOf != null && !it.repayment }.groupBy { it.splitOf!! },
+                shares = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! },
+                unpaid = debts.filter { it.unpaid && !it.settled && it.splitOf != null }.associateBy { it.splitOf!! },
                 loaded = true,
             )
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
@@ -310,6 +358,8 @@ private enum class ActivityView { LIST, CALENDAR }
 @Composable
 fun HistoryScreen(
     onOpenTransaction: (Long) -> Unit,
+    /** A transfer, opened on the Transfer page to change or delete it. */
+    onEditTransfer: (Long) -> Unit = {},
     onAddForDay: (LocalDate) -> Unit,
     onOpenSubscriptions: (income: Boolean) -> Unit = {},
     /** Opens on this month with this filter (e.g. from Home's Spent or Income); null when not asked. */
@@ -328,17 +378,21 @@ fun HistoryScreen(
         viewModel.setQuery(text)
     }
     var mode by rememberSaveable { mutableStateOf(ActivityView.LIST) }
+    // A long list is drawn a page at a time: the first [ACTIVITY_PAGE] entries, and more as the end comes near, so
+    // All time scrolls smoothly however many there are. The totals and Share still count every entry.
+    var limit by rememberSaveable(state.filters, state.month, state.filter, state.query) { mutableStateOf(ACTIVITY_PAGE) }
+    val paged = remember(state.groups, limit) { firstEntries(state.groups, limit) }
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var filterSheet by rememberSaveable { mutableStateOf(false) }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
     LaunchedEffect(requestedFilter) {
         requestedFilter?.let {
             mode = ActivityView.LIST
             searchOpen = false
             search("")
-            viewModel.setFilters(ActivityFilters(accountId = it.accountId, tag = it.tag))
+            viewModel.setFilters(ActivityFilters(accountIds = setOfNotNull(it.accountId), tag = it.tag))
             viewModel.setMonth(YearMonth.now())
             viewModel.setFilter(it.filter)
             onRequestHandled()
@@ -359,6 +413,13 @@ fun HistoryScreen(
                 },
             )
             if (mode == ActivityView.LIST) {
+                // What's shown, after the month, search and filters: share exactly these.
+                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                val shareMoney = com.leftovers.app.util.LocalMoney.current
+                val shown = state.groups.flatMap { it.items }
+                if (shown.isNotEmpty()) RoundButton(Lucide.Share2, "Share these entries", {
+                    com.leftovers.app.util.ShareEntries.open(shareContext, shown, shareMoney)
+                })
                 RoundButton(Lucide.ListFilter, "Filter", { filterSheet = true })
                 RoundButton(
                     if (searchOpen) Lucide.X else Lucide.Search,
@@ -379,7 +440,15 @@ fun HistoryScreen(
             item(key = "top") {
                 Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = listMotion)) {
                 if (searchOpen) {
-                    GlassTextField(typed, ::search, placeholder = "Search notes, #tags, categories or amounts")
+                    GlassTextField(typed, ::search, placeholder = "Try: food >500 last month")
+                    // What the search understood as filters, so "last month" visibly did something.
+                    state.search?.describe(money::formatWhole)?.let { understood ->
+                        Row(Modifier.padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = c.accent, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(understood, style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                        }
+                    }
                 } else if (state.filters.tag == null || mode == ActivityView.CALENDAR) {
                     // One month at a time, or everything (on the list; the calendar is always one month).
                     if (mode == ActivityView.LIST) {
@@ -482,7 +551,7 @@ fun HistoryScreen(
 
             // Each entry is its own list item (drawn to look like one card per day), so deleting one, or
             // bringing it back with Undo, animates: it fades and the rest of the list glides into place.
-            state.groups.forEachIndexed { groupIndex, group ->
+            paged.forEachIndexed { groupIndex, group ->
                 item(key = "header-${group.date}") {
                     val spent = group.items.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor }
                     Row(
@@ -497,7 +566,7 @@ fun HistoryScreen(
                     }
                 }
                 // Each split bill on a card of its own: the entry, its parts, and who owes for it (#36).
-                val cards = billCards(group.items, state.shares, state.oneBill)
+                val cards = billCards(group.items, state.shares, state.oneBill, state.unpaid)
                 cards.forEachIndexed { cardIndex, card ->
                     // A split bill is its row and where its money went; its parts and shares aren't rows of their own.
                     val bill = card.drop(1).any { it.under() }
@@ -548,6 +617,13 @@ fun HistoryScreen(
                     }
                 }
             }
+            // Near the end of what's drawn: the next page. The list composes this just before it scrolls into view.
+            if (paged !== state.groups) {
+                item(key = "more-$limit") {
+                    LaunchedEffect(Unit) { limit += ACTIVITY_PAGE }
+                    Box(Modifier.fillMaxWidth().height(48.dp))
+                }
+            }
         }
     }
 
@@ -561,9 +637,9 @@ fun HistoryScreen(
 @Composable
 private fun ActiveFilters(state: HistoryUiState, onChange: (ActivityFilters) -> Unit, modifier: Modifier = Modifier) {
     val f = state.filters
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.accounts.firstOrNull { it.id == f.accountId }?.let { Chip(it.name, { onChange(f.copy(accountId = null)) }, icon = Lucide.X, selected = true) }
-        state.categories.firstOrNull { it.id == f.categoryId }?.let { Chip(it.name, { onChange(f.copy(categoryId = null)) }, icon = Lucide.X, selected = true) }
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        state.accounts.filter { it.id in f.accountIds }.forEach { a -> Chip(a.name, { onChange(f.copy(accountIds = f.accountIds - a.id)) }, icon = Lucide.X, selected = true) }
+        state.categories.filter { it.id in f.categoryIds }.forEach { cat -> Chip(cat.name, { onChange(f.copy(categoryIds = f.categoryIds - cat.id)) }, icon = Lucide.X, selected = true) }
         f.tag?.let { Chip("#$it", { onChange(f.copy(tag = null)) }, icon = Lucide.X, selected = true) }
         if (f.sort != ActivitySort.NEWEST) Chip(f.sort.label, { onChange(f.copy(sort = ActivitySort.NEWEST)) }, icon = Lucide.X, selected = true)
     }
@@ -580,45 +656,40 @@ private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Un
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Filter", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            @Composable
-            fun Section(title: String, content: @Composable () -> Unit) {
-                Text(title, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-            }
-            Section("Sort") {
-                ActivitySort.entries.forEach { o ->
-                    Chip(
-                        o.label, { onChange(f.copy(sort = o)) },
-                        icon = when (o) { ActivitySort.NEWEST -> Lucide.Calendar; ActivitySort.HIGHEST -> Lucide.TrendingUp; ActivitySort.LOWEST -> Lucide.TrendingDown },
-                        selected = o == f.sort,
-                    )
-                }
-            }
+            // Each a rail, with All first to stop filtering by it.
+            com.leftovers.app.ui.components.FormLabel("Sort")
+            com.leftovers.app.ui.components.ChoiceRail(
+                ActivitySort.entries, f.sort, { it.label }, { onChange(f.copy(sort = it)) },
+                icon = { o -> when (o) { ActivitySort.NEWEST -> Lucide.Calendar; ActivitySort.HIGHEST -> Lucide.TrendingUp; ActivitySort.LOWEST -> Lucide.TrendingDown } },
+            )
+            // Accounts as cards and categories on the wheel, as when adding a subscription, each with All first.
             if (state.accounts.isNotEmpty()) {
-                Section("Account") {
-                    state.accounts.forEach { a ->
-                        Chip(a.name, { onChange(f.copy(accountId = a.id.takeIf { it != f.accountId })) }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = a.id == f.accountId)
-                    }
-                }
+                com.leftovers.app.ui.components.FormLabel("Account")
+                com.leftovers.app.ui.components.AccountCards(
+                    listOf(com.leftovers.app.ui.components.AccountChoice(null, "All accounts", Lucide.LayoutGrid, c.textSecondary, null)) +
+                        state.accounts.map { com.leftovers.app.ui.components.AccountChoice(it.id, it.name, CategoryIcons[it.icon], Color(it.color), null) },
+                    f.accountIds,
+                    { id -> onChange(f.copy(accountIds = if (id == null) emptySet() else f.accountIds.toggled(id))) },
+                )
             }
-            Section("Category") {
+            // Categories as chips, so several can be picked at once; All lets go of them.
+            com.leftovers.app.ui.components.FormLabel(if (f.categoryIds.isEmpty()) "Category" else "Category · ${f.categoryIds.size} picked")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("All", { onChange(f.copy(categoryIds = emptySet())) }, icon = Lucide.LayoutGrid, selected = f.categoryIds.isEmpty())
                 state.categories.forEach { cat ->
-                    Chip(cat.name, { onChange(f.copy(categoryId = cat.id.takeIf { it != f.categoryId })) }, icon = CategoryIcons[cat.icon], iconTint = Color(cat.color), selected = cat.id == f.categoryId)
+                    Chip(cat.name, { onChange(f.copy(categoryIds = f.categoryIds.toggled(cat.id))) }, icon = CategoryIcons[cat.icon], iconTint = Color(cat.color), selected = cat.id in f.categoryIds)
                 }
             }
-            Section("Tag") {
-                if (state.tags.isEmpty()) {
-                    Text(
-                        "Add #tags to notes, like \"Dinner #goa\", to group entries across categories and months.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textTertiary,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                } else {
-                    state.tags.forEach { t ->
-                        Chip("#$t", { onChange(f.copy(tag = t.takeIf { it != f.tag })) }, selected = t == f.tag)
-                    }
-                }
+            com.leftovers.app.ui.components.FormLabel("Tag")
+            if (state.tags.isEmpty()) {
+                Text(
+                    "Add #tags to notes, like \"Dinner #goa\", to group entries across categories and months.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textTertiary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            } else {
+                com.leftovers.app.ui.components.ChoiceRail(listOf<String?>(null) + state.tags, f.tag, { it?.let { t -> "#$t" } ?: "All" }, { onChange(f.copy(tag = it)) })
             }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

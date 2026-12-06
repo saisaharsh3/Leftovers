@@ -1,5 +1,6 @@
 package com.leftovers.app.ui.screens
 
+import com.leftovers.app.ui.components.privateAmount
 import com.leftovers.app.ui.components.LocalUndo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -9,6 +10,7 @@ import com.leftovers.app.data.TxType
 import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,7 @@ import com.leftovers.app.data.Account
 import com.leftovers.app.data.AccountRepository
 import com.leftovers.app.data.AccountWithBalance
 import com.leftovers.app.data.Palette
+import com.leftovers.app.data.openBalances
 import com.leftovers.app.data.SettingsRepository
 import com.leftovers.app.data.Transfer
 import com.leftovers.app.ui.AppViewModelProvider
@@ -99,20 +102,54 @@ data class BalanceBreakdown(
     /** Still open: money lent out of this account, and money borrowed into it. */
     val lent: Long = 0,
     val borrowed: Long = 0,
+    /**
+     * Settled through this account: bills logged as not paid yet and paid from it, income that came in later, and
+     * money paid back for entries that had no account. Out is positive. Money lent and paid back through the same
+     * account evens out and isn't here.
+     */
+    val settled: Long = 0,
     val entries: Int,
     /** Entries dated before the account was added, whose effect the opening balance may already include. */
     val olderCount: Int,
     val olderNet: Long,
 ) {
-    val balance: Long get() = opening + income - spent + transfersIn - transfersOut - lent + borrowed
+    val balance: Long get() = opening + income - spent + transfersIn - transfersOut - lent + borrowed - settled
+}
+
+/** Where [account]'s balance comes from: the same sums the balance itself is made of (see AccountDao). */
+fun balanceBreakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt>): BalanceBreakdown {
+    val mine = items.filter { it.accountId == account.id }
+    val here = debtList.filter { it.accountId == account.id }
+    // Still open with someone, as lent or borrowed; a part paid on a bill not paid yet is settling, not lending.
+    val open = here.filter { !it.settled && !(it.repayment && it.unpaid) }
+    val addedOn = java.time.Instant.ofEpochMilli(account.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
+    val older = mine.filter { it.epochDay < addedOn }
+    return BalanceBreakdown(
+        opening = account.openingMinor,
+        income = mine.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor },
+        spent = mine.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor },
+        transfersIn = transferList.filter { it.toAccountId == account.id }.sumOf { it.amountMinor },
+        transfersOut = transferList.filter { it.fromAccountId == account.id }.sumOf { it.amountMinor },
+        lent = open.filter { it.amountMinor > 0 }.sumOf { it.amountMinor },
+        borrowed = open.filter { it.amountMinor < 0 }.sumOf { -it.amountMinor },
+        settled = (here - open.toSet()).sumOf { it.amountMinor },
+        entries = mine.size,
+        olderCount = older.size,
+        olderNet = older.sumOf { if (it.type == TxType.INCOME) it.amountMinor else -it.amountMinor },
+    )
 }
 
 class AccountsViewModel(
     private val repository: AccountRepository,
     private val settings: SettingsRepository,
     transactions: TransactionRepository,
-    planning: com.leftovers.app.data.PlanningRepository,
+    private val planning: com.leftovers.app.data.PlanningRepository,
 ) : ViewModel() {
+    /** Paid (or received) [amountMinor] of what's open with [person], out of or into [accountId]. */
+    fun settleUp(person: String, amountMinor: Long, accountId: Long?) {
+        viewModelScope.launch { planning.settleUp(person, amountMinor, accountId, chosen = true) }
+    }
+
     /** The accounts in this order, as they were dragged (#47). */
     fun reorder(ids: List<Long>) {
         viewModelScope.launch { repository.reorder(ids) }
@@ -124,29 +161,20 @@ class AccountsViewModel(
     val allTransactions: StateFlow<List<TransactionItem>> =
         transactions.allTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun breakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt> = debts.value): BalanceBreakdown {
-        val mine = items.filter { it.accountId == account.id }
-        val open = debtList.filter { it.accountId == account.id && !it.settled }
-        val addedOn = java.time.Instant.ofEpochMilli(account.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
-        val older = mine.filter { it.epochDay < addedOn }
-        return BalanceBreakdown(
-            opening = account.openingMinor,
-            income = mine.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor },
-            spent = mine.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor },
-            transfersIn = transferList.filter { it.toAccountId == account.id }.sumOf { it.amountMinor },
-            transfersOut = transferList.filter { it.fromAccountId == account.id }.sumOf { it.amountMinor },
-            lent = open.filter { it.amountMinor > 0 }.sumOf { it.amountMinor },
-            borrowed = open.filter { it.amountMinor < 0 }.sumOf { -it.amountMinor },
-            entries = mine.size,
-            olderCount = older.size,
-            olderNet = older.sumOf { if (it.type == TxType.INCOME) it.amountMinor else -it.amountMinor },
-        )
-    }
+    fun breakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt> = debts.value): BalanceBreakdown =
+        balanceBreakdown(account, items, transferList, debtList)
 
     val accounts: StateFlow<List<AccountWithBalance>> =
         repository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val transfers: StateFlow<List<Transfer>> =
         repository.transfers.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val repeating: StateFlow<List<com.leftovers.app.data.RepeatingTransfer>> =
+        repository.repeatingTransfers.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Stops it repeating; what it already moved stays. */
+    fun stopRepeating(r: com.leftovers.app.data.RepeatingTransfer) {
+        viewModelScope.launch { repository.deleteRepeating(r) }
+    }
     /** The app's currency and the rates set for others, for accounts in their own currency. */
     val appCurrency: StateFlow<String> =
         settings.settings.map { it.currencyCode }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "INR")
@@ -211,14 +239,48 @@ class AccountsViewModel(
         viewModelScope.launch { repository.setAccount(ids, backTo) }
     }
 
-    fun transfer(from: Long, to: Long, amount: Long, note: String, day: LocalDate = LocalDate.now()) {
-        viewModelScope.launch {
-            repository.saveTransfer(Transfer(fromAccountId = from, toAccountId = to, amountMinor = amount, epochDay = day.toEpochDay(), note = note))
-        }
-    }
-
     fun deleteTransfer(transfer: Transfer) {
         viewModelScope.launch { repository.deleteTransfer(transfer) }
+    }
+}
+
+/** What an account is, when it isn't a plain cash or bank account, before the rest of its line. */
+private fun accountLine(a: AccountWithBalance, rest: String?): String? {
+    // Not when the name says it already ("HDFC credit card").
+    val kind = com.leftovers.app.data.AccountKind.label(a.kind).takeIf { a.kind != com.leftovers.app.data.AccountKind.CASH && !a.name.contains(it, ignoreCase = true) }
+    return listOfNotNull(kind, rest).joinToString(" · ").ifEmpty { null }
+}
+
+/** What's owed on a card or loan, as a plain amount (its balance is below zero by that much). */
+private fun AccountWithBalance.owedText(appMoney: com.leftovers.app.util.Money): String {
+    val m = currency?.let { com.leftovers.app.util.Money(it, appMoney.exact) } ?: appMoney
+    return m.format(-(if (currency != null) nativeMinor ?: 0L else balanceMinor))
+}
+
+/** One row per person with what's open with them; [onOpen] settles it. */
+@Composable
+private fun PeopleRows(list: List<com.leftovers.app.data.PersonBalance>, first: Boolean, onOpen: (com.leftovers.app.data.PersonBalance) -> Unit) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    list.forEachIndexed { i, b ->
+        if (i > 0 || !first) RowDivider()
+        val unpaid = b.entries.filter { it.unpaid && !it.repayment }
+        val owesYou = b.netMinor > 0
+        ListRow(
+            title = b.person,
+            subtitle = when {
+                unpaid.isNotEmpty() -> (if (owesYou) "Not received yet" else "Not paid yet") + (unpaid.firstOrNull()?.note?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+                owesYou -> "Lent"
+                else -> "Borrowed"
+            },
+            leading = {
+                Box(Modifier.size(42.dp).clip(CircleShape).background(c.glass), contentAlignment = Alignment.Center) {
+                    Icon(if (unpaid.isNotEmpty()) Lucide.CalendarClock else Lucide.HandCoins, contentDescription = null, tint = if (owesYou) c.positive else c.warning, modifier = Modifier.size(20.dp))
+                }
+            },
+            trailing = { Text(money.format(kotlin.math.abs(b.netMinor)), style = MaterialTheme.typography.titleSmall, color = if (owesYou) c.positive else c.textPrimary, modifier = Modifier.privateAmount()) },
+            onClick = { onOpen(b) },
+        )
     }
 }
 
@@ -233,6 +295,59 @@ private fun GripHandle(color: androidx.compose.ui.graphics.Color) {
     }
 }
 
+/** A kind of account as a tile: its icon over a short name, tinted with the account's colour when chosen. */
+@Composable
+private fun KindTile(kind: String, selected: Boolean, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalAppColors.current
+    val bg by animateColorAsState(if (selected) accent.copy(alpha = 0.20f) else c.glass, androidx.compose.animation.core.tween(160), label = "kindBg")
+    val edge by animateColorAsState(if (selected) accent else c.borderBottom, androidx.compose.animation.core.tween(160), label = "kindEdge")
+    val tint by animateColorAsState(if (selected) accent else c.textSecondary, androidx.compose.animation.core.tween(160), label = "kindTint")
+    Column(
+        modifier
+            .pressable(onClick, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(18.dp))
+            .background(bg)
+            .border(if (selected) 1.5.dp else 1.dp, edge, RoundedCornerShape(18.dp))
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(CategoryIcons[kindIcons[kind] ?: "wallet"], contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(
+            kindShort(kind),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) c.textPrimary else c.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun kindShort(kind: String) = when (kind) {
+    com.leftovers.app.data.AccountKind.INVEST -> "Invest"
+    com.leftovers.app.data.AccountKind.THING -> "Things"
+    com.leftovers.app.data.AccountKind.CARD -> "Card"
+    com.leftovers.app.data.AccountKind.LOAN -> "Loan"
+    else -> "Money"
+}
+
+private fun kindHint(kind: String) = when (kind) {
+    com.leftovers.app.data.AccountKind.INVEST -> "Demat, mutual funds, PPF. Money moved in is a transfer, not spending."
+    com.leftovers.app.data.AccountKind.THING -> "A bike, gold, a laptop, at what it's worth. Change its value any time."
+    com.leftovers.app.data.AccountKind.CARD -> "Spending on it adds to what you owe; paying the bill is a transfer."
+    com.leftovers.app.data.AccountKind.LOAN -> "What's left to pay. Each payment from your bank is a transfer to it."
+    else -> "Cash, a bank account or a wallet: money you spend from."
+}
+
+/** The icon a new account gets for what it is, until one's picked. */
+private val kindIcons = mapOf(
+    com.leftovers.app.data.AccountKind.CASH to "wallet",
+    com.leftovers.app.data.AccountKind.INVEST to "trending-up",
+    com.leftovers.app.data.AccountKind.THING to "gem",
+    com.leftovers.app.data.AccountKind.CARD to "credit-card",
+    com.leftovers.app.data.AccountKind.LOAN to "landmark",
+)
+
 private val accountIcons = listOf(
     "banknote", "landmark", "wallet", "credit-card", "smartphone", "piggy-bank", "coins", "building", "briefcase", "trending-up",
     "hand-coins", "gem", "shield", "house", "globe", "plane", "laptop", "store", "shopping-bag", "gift", "graduation-cap", "heart-pulse",
@@ -243,10 +358,25 @@ fun AccountsScreen(
     onBack: () -> Unit,
     /** Opens an entry to change it. */
     onOpenTransaction: (Long) -> Unit = {},
+    /** Opens the add screen's Transfer page, from (or to) this account; null for none in particular. */
+    onTransfer: (Long?) -> Unit = {},
+    /** Opens Money owed: everything lent and borrowed, settled or not. */
+    onOpenDebts: () -> Unit = {},
     viewModel: AccountsViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val transfers by viewModel.transfers.collectAsStateWithLifecycle()
+    val repeating by viewModel.repeating.collectAsStateWithLifecycle()
+    var stopping by remember { mutableStateOf<com.leftovers.app.data.RepeatingTransfer?>(null) }
+    stopping?.let { r ->
+        GlassAlertDialog(
+            onDismissRequest = { stopping = null },
+            title = { Text("Stop this transfer?") },
+            text = { Text("It won't happen again. The transfers it already made stay as they are.", color = LocalAppColors.current.textSecondary) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { viewModel.stopRepeating(r); stopping = null }) { Text("Stop", color = LocalAppColors.current.negative) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { stopping = null }) { Text("Keep", color = LocalAppColors.current.textSecondary) } },
+        )
+    }
     val bank by viewModel.bankBalances.collectAsStateWithLifecycle()
     val defaultId by viewModel.defaultAccountId.collectAsStateWithLifecycle()
     val c = LocalAppColors.current
@@ -263,6 +393,20 @@ fun AccountsScreen(
     var hidden by remember { mutableStateOf<Long?>(null) }
     var viewingFrom by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val rowBounds = remember { mutableMapOf<Long, androidx.compose.ui.geometry.Rect>() }
+    val debtList by viewModel.debts.collectAsStateWithLifecycle()
+    val people = remember(debtList) { debtList.openBalances() }
+    val sheet = remember(accounts, people) { com.leftovers.app.data.ownAndOwe(accounts, people) }
+    val owning = accounts.filterNot { com.leftovers.app.data.AccountKind.owes(it.kind) }
+    val owing = accounts.filter { com.leftovers.app.data.AccountKind.owes(it.kind) }
+    var settling by remember { mutableStateOf<com.leftovers.app.data.PersonBalance?>(null) }
+    settling?.let { b ->
+        val view = androidx.compose.ui.platform.LocalView.current
+        SettleSheet(b, accounts, onDismiss = { settling = null }) { amount, account ->
+            viewModel.settleUp(b.person, amount, account)
+            com.leftovers.app.ui.components.Haptics.confirm(view)
+            settling = null
+        }
+    }
 
     GlassScreen(
         title = "Accounts",
@@ -273,7 +417,7 @@ fun AccountsScreen(
                 Modifier.frosted(fadeTop = true).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                SecondaryButton("Transfer", { transferring = true }, Modifier.weight(1f), icon = Lucide.Repeat)
+                SecondaryButton("Transfer", { if (accounts.size >= 2) onTransfer(null) else transferring = true }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
                 PrimaryButton(
                     "New account",
                     { editing = Account(name = "", icon = "wallet", color = Palette.IRIS) },
@@ -290,27 +434,62 @@ fun AccountsScreen(
             item {
                 Glass(Modifier.sharedContainer("accounts").fillMaxWidth().appear(0), strong = true, shape = RoundedCornerShape(32.dp)) {
                     Column(Modifier.padding(22.dp)) {
-                        Text("Total across accounts", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                        // What you own less what you owe: every account, and what people owe you or you owe them.
+                        Text("Net worth", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                         Spacer(Modifier.height(4.dp))
-                        RollingText(money.format(accounts.filterNot { it.outOfTotal }.sumOf { it.balanceMinor }), MaterialTheme.typography.displaySmall, c.textPrimary)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Starts from each account's opening balance", style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
+                        RollingText(money.format(sheet.netWorthMinor), MaterialTheme.typography.displaySmall, if (sheet.netWorthMinor < 0) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Column {
+                                Text("Own", style = MaterialTheme.typography.labelMedium, color = c.textTertiary)
+                                Text(money.formatWhole(sheet.ownMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary, modifier = Modifier.privateAmount())
+                            }
+                            Column {
+                                Text("Owe", style = MaterialTheme.typography.labelMedium, color = c.textTertiary)
+                                Text(money.formatWhole(sheet.oweMinor), style = MaterialTheme.typography.titleSmall, color = if (sheet.oweMinor > 0) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
+                            }
+                            Column {
+                                Text("On Home", style = MaterialTheme.typography.labelMedium, color = c.textTertiary)
+                                Text(money.formatWhole(accounts.filterNot { it.outOfTotal }.sumOf { it.balanceMinor }), style = MaterialTheme.typography.titleSmall, color = c.textPrimary, modifier = Modifier.privateAmount())
+                            }
+                        }
+                    }
+                }
+            }
+            // Just the first account so far: what adding the rest is for, with the button for it.
+            if (accounts.size <= 1 && people.isEmpty()) item {
+                Glass(Modifier.fillMaxWidth().padding(top = 14.dp).appear(1), shape = RoundedCornerShape(24.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        com.leftovers.app.ui.components.IconTile(Lucide.Landmark, c.accent, size = 40.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Add your bank, cards and savings", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                            Text("Each one here, and your net worth adds them up.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            Modifier.clip(CircleShape).background(c.accent)
+                                .pressable({ editing = Account(name = "", icon = "wallet", color = Palette.IRIS) }, pressedScale = 0.94f)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) { Text("Add", style = MaterialTheme.typography.labelLarge, color = c.onAccent) }
                     }
                 }
             }
             item {
                 SectionHeader(
-                    "Your accounts", Modifier.appear(1),
-                    action = if (accounts.size > 1) (if (arranging) "Done" else "Reorder") else null,
+                    "What you own", Modifier.appear(1),
+                    action = if (owning.size > 1) (if (arranging) "Done" else "Reorder") else null,
                     onAction = { arranging = !arranging },
                 )
             }
             item {
                 Glass(Modifier.fillMaxWidth().appear(1)) {
                     // While reordering, a row is held and dragged up or down; otherwise it opens the account.
+                    Column {
                     com.leftovers.app.ui.components.DragReorderColumn(
-                        accounts, key = { it.id }, enabled = arranging,
-                        onOrder = { list -> viewModel.reorder(list.map { it.id }) },
+                        owning, key = { it.id }, enabled = arranging,
+                        // What you own first, then what you owe, as everywhere accounts are listed.
+                        onOrder = { list -> viewModel.reorder(list.map { it.id } + owing.map { it.id }) },
                         modifier = Modifier.padding(vertical = 6.dp),
                     ) { a, i, lifted ->
                         // Lifted, it sits on a solid card: see-through, the shadow under it showed as a light outline.
@@ -321,7 +500,7 @@ fun AccountsScreen(
                                 modifier = Modifier
                                     .trackScreenBounds { rowBounds[a.id] = it }
                                     .then(if (hidden == a.id) Modifier.graphicsLayer { alpha = 0f } else Modifier),
-                                subtitle = bankLine(a, bank[a.id], money) ?: if (a.id == defaultId) "Default for new entries" else null,
+                                subtitle = accountLine(a, bankLine(a, bank[a.id], money) ?: if (a.id == defaultId) "Default for new entries" else null),
                                 leading = { CategoryIcon(a.icon, a.color, size = 42.dp) },
                                 trailing = {
                                     if (arranging) GripHandle(c.textTertiary)
@@ -329,10 +508,68 @@ fun AccountsScreen(
                                         a.shownBalance(money),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = if (a.shownNegative) c.negative else c.textPrimary,
+                                        modifier = Modifier.privateAmount(),
                                     )
                                 },
                                 onClick = if (arranging) null else ({ viewingFrom = rowBounds[a.id]; viewing = a.id }),
                             )
+                        }
+                    }
+                    // People (or a client) who owe you: tap to mark it received.
+                    PeopleRows(people.filter { it.netMinor > 0 }, first = owning.isEmpty()) { settling = it }
+                    }
+                }
+            }
+            val owedPeople = people.filter { it.netMinor < 0 }
+            if (owing.isNotEmpty() || owedPeople.isNotEmpty()) {
+                item { SectionHeader("What you owe", Modifier.appear(2)) }
+                item {
+                    Glass(Modifier.fillMaxWidth().appear(2)) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            owing.forEachIndexed { i, a ->
+                                if (i > 0) RowDivider()
+                                ListRow(
+                                    title = a.name,
+                                    modifier = Modifier.trackScreenBounds { rowBounds[a.id] = it }.then(if (hidden == a.id) Modifier.graphicsLayer { alpha = 0f } else Modifier),
+                                    subtitle = accountLine(a, null),
+                                    leading = { CategoryIcon(a.icon, a.color, size = 42.dp) },
+                                    trailing = { Text(a.owedText(money), style = MaterialTheme.typography.titleSmall, color = if (a.balanceMinor < 0) c.negative else c.textPrimary, modifier = Modifier.privateAmount()) },
+                                    onClick = { viewingFrom = rowBounds[a.id]; viewing = a.id },
+                                )
+                            }
+                            // Bills not paid yet, and money borrowed: tap to mark it paid, from an account.
+                            PeopleRows(owedPeople, first = owing.isEmpty()) { settling = it }
+                        }
+                    }
+                }
+            }
+            if (debtList.isNotEmpty()) {
+                item {
+                    Text(
+                        "Everything lent and borrowed is in Money owed",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accent,
+                        modifier = Modifier.padding(top = 12.dp, start = 6.dp).pressable(onOpenDebts, pressedScale = 0.97f).padding(vertical = 6.dp),
+                    )
+                }
+            }
+            // Transfers that happen every month (savings on payday), with when each goes next; tap one to stop it.
+            if (repeating.isNotEmpty()) {
+                item { SectionHeader("Repeating transfers", Modifier.appear(2)) }
+                item {
+                    Glass(Modifier.fillMaxWidth().appear(2)) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            repeating.forEachIndexed { i, r ->
+                                if (i > 0) RowDivider(inset = 16.dp)
+                                val from = accounts.find { it.id == r.fromAccountId }?.name ?: "?"
+                                val to = accounts.find { it.id == r.toAccountId }?.name ?: "?"
+                                ListRow(
+                                    title = "$from → $to",
+                                    subtitle = listOf("Every month · next ${r.nextDate().friendlyLabel()}", r.note).filter { it.isNotBlank() }.joinToString(" · "),
+                                    onClick = { stopping = r },
+                                    trailing = { Text(money.format(r.amountMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary) },
+                                )
+                            }
                         }
                     }
                 }
@@ -401,13 +638,21 @@ fun AccountsScreen(
                     .border(1.dp, c.glassStrong, RoundedCornerShape(22.dp))
                     .padding(horizontal = 18.dp, vertical = 16.dp),
             ) {
-                Text("Balance", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                Text(a.shownBalance(money), style = MaterialTheme.typography.displaySmall, color = if (a.shownNegative) c.negative else c.textPrimary)
+                val owes = com.leftovers.app.data.AccountKind.owes(a.kind)
+                Text(
+                    when {
+                        owes -> "Owed"
+                        a.kind == com.leftovers.app.data.AccountKind.INVEST || a.kind == com.leftovers.app.data.AccountKind.THING -> "Worth"
+                        else -> "Balance"
+                    },
+                    style = MaterialTheme.typography.labelLarge, color = c.textSecondary,
+                )
+                Text(if (owes) a.owedText(money) else a.shownBalance(money), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = if (a.shownNegative) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
                 if (a.currency != null) {
-                    Text("About ${money.formatWhole(a.balanceMinor)} converted. In and out below are in ${money.symbol}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text("About ${money.formatWhole(a.balanceMinor)} converted. In and out below are in ${money.symbol}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.privateAmount())
                 }
                 Text(
-                    "In ${money.formatWhole(b.income + b.transfersIn + b.borrowed)} · Out ${money.formatWhole(b.spent + b.transfersOut + b.lent)}",
+                    "In ${money.formatWhole(b.income + b.transfersIn + b.borrowed + maxOf(0, -b.settled))} · Out ${money.formatWhole(b.spent + b.transfersOut + b.lent + maxOf(0, b.settled))}",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                     modifier = Modifier.padding(top = 2.dp),
@@ -463,7 +708,7 @@ fun AccountsScreen(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (accounts.size >= 2) SecondaryButton("Transfer", { close { transferring = true } }, Modifier.weight(1f), icon = Lucide.Repeat)
+                if (accounts.size >= 2) SecondaryButton("Transfer", { close { onTransfer(a.id) } }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
                 PrimaryButton("Edit", { close { editing = a.toAccount() } }, Modifier.weight(1.4f), icon = Lucide.Pencil)
             }
         }
@@ -531,12 +776,6 @@ fun AccountsScreen(
         }
     }
 
-    if (transferring && accounts.size >= 2) {
-        TransferSheet(accounts, onDismiss = { transferring = false }) { from, to, amount, note, day ->
-            viewModel.transfer(from, to, amount, note, day)
-            transferring = false
-        }
-    }
     androidx.compose.runtime.LaunchedEffect(transferring, accounts.size) {
         if (transferring && accounts.size < 2) {
             transferring = false
@@ -573,7 +812,10 @@ private fun AccountEditor(
     var rateProblem by remember { mutableStateOf<String?>(null) }
     // An account in its own currency needs its rate, or its entries couldn't be counted (#30).
     val rateOk = currency == null || (rate.toBigDecimalOrNull()?.signum() ?: 0) > 0
-    val startOpening = if (initial.currency != null) initial.openingNative ?: 0L else initial.openingMinor
+    // Cash and bank, investments, things you own, or a card or loan you owe on.
+    var kind by rememberSaveable { mutableStateOf(initial.kind) }
+    // A card or loan is entered as what's owed on it; it's kept below zero.
+    val startOpening = com.leftovers.app.data.typedOpening(initial.kind, if (initial.currency != null) initial.openingNative ?: 0L else initial.openingMinor)
     var opening by rememberSaveable { mutableStateOf(if (startOpening != 0L) AmountInput.fromMinor(startOpening) else "") }
     var makeDefault by rememberSaveable { mutableStateOf(isDefault) }
     var inBudget by rememberSaveable { mutableStateOf(!initial.outOfBudget) }
@@ -597,7 +839,44 @@ private fun AccountEditor(
                 Spacer(Modifier.width(14.dp))
                 Text(if (initial.id == 0L) "New account" else "Edit account", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             }
-            GlassTextField(name, { name = it.take(24) }, placeholder = "e.g. HDFC, GPay, Credit card", label = "Name")
+            GlassTextField(
+                name, { name = it.take(24) },
+                placeholder = when (kind) {
+                    com.leftovers.app.data.AccountKind.INVEST -> "e.g. Zerodha, PPF, Mutual funds"
+                    com.leftovers.app.data.AccountKind.THING -> "e.g. Bike, Gold, Laptop"
+                    com.leftovers.app.data.AccountKind.CARD -> "e.g. HDFC credit card"
+                    com.leftovers.app.data.AccountKind.LOAN -> "e.g. Home loan, Bike loan"
+                    else -> "e.g. HDFC, GPay, Cash"
+                },
+                label = "Name",
+            )
+            com.leftovers.app.ui.components.FormLabel("What it is")
+            // Five tiles in one row, an icon over a short name, with what the chosen one means under them.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.leftovers.app.data.AccountKind.all.forEach { k ->
+                    KindTile(k, selected = k == kind, accent = Color(color), modifier = Modifier.weight(1f), onClick = {
+                        if (k != kind && initial.id == 0L) {
+                            // A new account starts in or out of Home's balance and the budget by what it is, and
+                            // with an icon to match; both can still be changed.
+                            val spend = com.leftovers.app.data.AccountKind.spendable(k)
+                            inBudget = spend
+                            inTotal = spend
+                            if (icon in kindIcons.values || icon == "wallet") icon = kindIcons[k] ?: icon
+                        }
+                        // The same starting amount, read the new way: a balance, or what's owed on a card or loan.
+                        val kept = com.leftovers.app.data.openingFor(kind, AmountInput.toMinor(opening) ?: 0L)
+                        val shown = com.leftovers.app.data.typedOpening(k, kept)
+                        opening = if (shown != 0L) AmountInput.fromMinor(shown) else ""
+                        kind = k
+                    })
+                }
+            }
+            Text(
+                kindHint(kind),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textSecondary,
+                modifier = Modifier.padding(start = 6.dp).animateContentSize(),
+            )
             ListRow(
                 "Currency",
                 subtitle = currency?.let { code -> com.leftovers.app.util.currencyOptions.firstOrNull { it.code == code }?.let { "${it.name} (${it.code})" } ?: code }
@@ -650,26 +929,32 @@ private fun AccountEditor(
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
-            MoneyField(
+            MoneyDial(
                 opening,
                 { opening = it },
-                label = "Current balance when you start tracking",
+                label = when (kind) {
+                    com.leftovers.app.data.AccountKind.INVEST -> "What it's worth now"
+                    com.leftovers.app.data.AccountKind.THING -> "What it's worth"
+                    com.leftovers.app.data.AccountKind.CARD -> "Owed on it now"
+                    com.leftovers.app.data.AccountKind.LOAN -> "Left to pay now"
+                    else -> "Current balance when you start tracking"
+                },
                 symbol = currency?.let { com.leftovers.app.util.Money(it).symbol },
             )
-            GlassTextField(
+            if (kind == com.leftovers.app.data.AccountKind.CASH || kind == com.leftovers.app.data.AccountKind.CARD) GlassTextField(
                 digits,
                 { v -> digits = v.filter(Char::isDigit).take(4) },
                 placeholder = "e.g. 1234",
                 label = "Account or card ending (for SMS)",
                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
             )
-            Text(
+            if (kind == com.leftovers.app.data.AccountKind.CASH || kind == com.leftovers.app.data.AccountKind.CARD) Text(
                 "Bank SMS that mention these last digits are added to this account.",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textTertiary,
                 modifier = Modifier.padding(start = 6.dp),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // First: an icon from a picture of your own, such as your bank's logo.
                 OwnIcons(icon, color) { icon = it }
                 accountIcons.forEach { key ->
@@ -720,9 +1005,10 @@ private fun AccountEditor(
             PrimaryButton(
                 "Save",
                 {
-                    val typed = AmountInput.toMinor(opening) ?: 0L
+                    val typed = com.leftovers.app.data.openingFor(kind, AmountInput.toMinor(opening) ?: 0L)
                     onSave(
                         initial.copy(
+                            kind = kind,
                             name = name.trim(), icon = icon, color = color, smsDigits = digits.ifBlank { null },
                             currency = currency,
                             outOfBudget = !inBudget,
@@ -758,13 +1044,14 @@ internal fun TransferSheet(
     onSave: (Long, Long, Long, String, LocalDate) -> Unit,
 ) {
     val c = LocalAppColors.current
-    var from by rememberSaveable { mutableStateOf(initial?.fromAccountId ?: accounts[0].id) }
+    val start = initial
+    var from by rememberSaveable { mutableStateOf(start?.fromAccountId ?: accounts[0].id) }
     // The day it happened: today unless it's being caught up on later (#54).
-    var day by rememberSaveable { mutableStateOf(initial?.epochDay ?: LocalDate.now().toEpochDay()) }
+    var day by rememberSaveable { mutableStateOf(start?.epochDay ?: LocalDate.now().toEpochDay()) }
     var picking by remember { mutableStateOf(false) }
-    var to by rememberSaveable { mutableStateOf(initial?.toAccountId ?: accounts[1].id) }
-    var amount by rememberSaveable { mutableStateOf(initial?.let { AmountInput.fromMinor(it.amountMinor) } ?: "") }
-    var note by rememberSaveable { mutableStateOf(initial?.note.orEmpty()) }
+    var to by rememberSaveable { mutableStateOf(start?.toAccountId ?: accounts[1].id) }
+    var amount by rememberSaveable { mutableStateOf(start?.amountMinor?.takeIf { it > 0 }?.let(AmountInput::fromMinor) ?: "") }
+    var note by rememberSaveable { mutableStateOf(start?.note.orEmpty()) }
     val minor = AmountInput.toMinor(amount) ?: 0L
 
     GlassSheet(onDismiss) {
@@ -774,15 +1061,11 @@ internal fun TransferSheet(
         ) {
             Text(if (initial == null) "Move money" else "Edit transfer", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             Text("Transfers between your own accounts don't count as spending or income.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            Text("From", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                accounts.forEach { a -> Chip(a.name, onClick = { from = a.id; if (to == a.id) to = accounts.first { it.id != a.id }.id }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = from == a.id) }
-            }
-            Text("To", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                accounts.filter { it.id != from }.forEach { a -> Chip(a.name, onClick = { to = a.id }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = to == a.id) }
-            }
-            MoneyField(amount, { amount = it }, label = "Amount", large = true)
+            com.leftovers.app.ui.components.FormLabel("From")
+            com.leftovers.app.ui.components.AccountCards(accountChoices(accounts), from, { id -> id?.let { from = it; if (to == it) to = accounts.first { a -> a.id != it }.id } })
+            com.leftovers.app.ui.components.FormLabel("To")
+            com.leftovers.app.ui.components.AccountCards(accountChoices(accounts.filter { it.id != from }), to, { id -> id?.let { to = it } })
+            MoneyDial(amount, { amount = it }, label = "Amount")
             Chip(LocalDate.ofEpochDay(day).friendlyLabel(), onClick = { picking = true }, icon = com.leftovers.app.ui.icons.Lucide.Calendar)
             GlassTextField(note, { note = it.take(60) }, placeholder = "e.g. ATM withdrawal", label = "Note (optional)")
             PrimaryButton(if (initial == null) "Transfer" else "Save", { onSave(from, to, minor, note.trim(), LocalDate.ofEpochDay(day)) }, Modifier.fillMaxWidth(), enabled = minor > 0 && from != to)
@@ -833,10 +1116,8 @@ private fun MoveEntriesSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
-            Text("Move to", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                targets.forEach { a -> Chip(a.name, onClick = { to = a.id }, icon = CategoryIcons[a.icon], iconTint = Color(a.color), selected = to == a.id) }
-            }
+            com.leftovers.app.ui.components.FormLabel("Move to")
+            com.leftovers.app.ui.components.AccountCards(accountChoices(targets), to, { id -> id?.let { to = it } })
             PrimaryButton("Move entries", { targets.find { it.id == to }?.let(onMove) }, Modifier.fillMaxWidth())
         }
     }
@@ -864,6 +1145,9 @@ private fun BalanceBreakdownCard(b: BalanceBreakdown, createdAt: Long) {
             if (b.transfersOut > 0) line("Transfers out", b.transfersOut, "− ")
             if (b.lent > 0) line("Lent, not paid back yet", b.lent, "− ")
             if (b.borrowed > 0) line("Borrowed, not paid back yet", b.borrowed, "+ ")
+            // Bills paid later, income that came in later, and money paid back into another account.
+            if (b.settled > 0) line("Settled with people", b.settled, "− ")
+            if (b.settled < 0) line("Settled with people", -b.settled, "+ ")
             RowDivider(inset = 0.dp)
             Spacer(Modifier.height(4.dp))
             line("Balance", b.balance, "")

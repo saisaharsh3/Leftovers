@@ -179,6 +179,8 @@ fun Modifier.peekSource(peek: TransactionPeek, id: Long): Modifier =
 fun TransactionPeekCard(
     peek: TransactionPeek,
     onEdit: (Long) -> Unit,
+    /** A transfer's Edit opens the Transfer page; without it, the small sheet. */
+    onEditTransfer: ((Long) -> Unit)? = null,
     viewModel: TransactionPeekViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     // A person's share, on its own: the same editor as on Money owed.
@@ -200,7 +202,7 @@ fun TransactionPeekCard(
             onSettle = { viewModel.settleShare(it); peek.share = null },
         )
     }
-    TransferPeek(peek, viewModel)
+    TransferPeek(peek, viewModel, onEditTransfer)
     val item = peek.open ?: return
     val c = LocalAppColors.current
     val money = LocalMoney.current
@@ -216,8 +218,10 @@ fun TransactionPeekCard(
     val main = if (item.splitOf != null) all.firstOrNull { it.id == item.splitOf } ?: item else item
     val bill = listOf(main) + all.filter { it.splitOf == main.id }
     val debtList by viewModel.debts.collectAsStateWithLifecycle()
-    val shares = debtList.filter { it.splitOf == main.id && !it.repayment }
+    val shares = debtList.filter { it.splitOf == main.id && !it.repayment && !it.unpaid }
     val isBill = bill.size > 1 || shares.isNotEmpty()
+    // Not paid yet: what's owed for it goes with the entry, and comes back with Undo.
+    val later = debtList.filter { it.unpaid && it.splitOf != null && bill.any { b -> b.id == it.splitOf } }
     var askDelete by remember { mutableStateOf(false) }
     val oneBill by viewModel.oneBill.collectAsStateWithLifecycle()
 
@@ -272,12 +276,13 @@ fun TransactionPeekCard(
         ) {
             Text(if (income) "Received" else "Spent", style = MaterialTheme.typography.labelLarge, color = if (income) c.positive else c.textSecondary)
             // "Spent" already says which way it went, so no minus sign.
-            Text(if (income) "+" + money.format(item.amountMinor) else money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, color = tone)
+            Text(if (income) "+" + money.format(item.amountMinor) else money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = tone)
             val foreign = item.foreignMinor
             val code = item.foreignCurrency
             Text(
                 listOfNotNull(
-                    item.date.friendlyLabel() + " · " + item.timeLabel(),
+                    item.date.friendlyLabel() + " · " + item.timeLabel() +
+                        (later.firstOrNull { it.splitOf == main.id && !it.settled }?.let { d -> if (d.amountMinor < 0) " · to pay ${d.person}" else " · ${d.person} to pay" } ?: ""),
                     if (foreign != null && code != null) "paid ${Money(code).format(foreign)}" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
@@ -409,36 +414,46 @@ fun TransactionPeekCard(
                 SecondaryButton("Only this", {
                     close {
                         viewModel.delete(listOf(item))
-                        undo.show("Entry deleted") { viewModel.restore(listOf(item)) }
+                        val back = later.filter { it.splitOf == item.id }
+                        undo.show("Entry deleted") { viewModel.restore(listOf(item)); viewModel.restoreShares(back) }
                     }
                 }, Modifier.weight(1f))
                 PrimaryButton("Whole bill", {
                     close {
                         viewModel.delete(bill)
                         viewModel.deleteShares(shares)
-                        undo.show("Bill deleted") { viewModel.restore(bill); viewModel.restoreShares(shares) }
+                        undo.show("Bill deleted") { viewModel.restore(bill); viewModel.restoreShares(shares + later) }
                     }
                 }, Modifier.weight(1f), icon = Lucide.Trash2)
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // On a narrow phone the round buttons are a little smaller and Edit has no pencil, so "Edit bill" fits.
+            val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400
+            val round = if (narrow) 50.dp else 56.dp
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 10.dp)) {
                 // Round, like Add again, so the three fit side by side.
                 com.leftovers.app.ui.components.RoundButton(Lucide.Trash2, "Delete", {
                     if (isBill) askDelete = true
                     else close {
                         viewModel.delete(listOf(item))
-                        undo.show("Entry deleted") { viewModel.restore(listOf(item)) }
+                        undo.show("Entry deleted") { viewModel.restore(listOf(item)); viewModel.restoreShares(later) }
                     }
-                }, size = 56.dp)
+                }, size = round)
+                // As text and a link a friend's Leftovers can add it from.
+                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                val shareMoney = com.leftovers.app.util.LocalMoney.current
+                com.leftovers.app.ui.components.RoundButton(Lucide.Share2, "Share", {
+                    com.leftovers.app.util.ShareEntries.open(shareContext, listOf(item), shareMoney)
+                }, size = round)
                 // The same again, for today.
                 com.leftovers.app.ui.components.RoundButton(Lucide.Repeat, "Add again for today", {
                     close { viewModel.addAgain(item) { id -> undo.show("Added again for today") { viewModel.removeAgain(id) } } }
-                }, size = 56.dp)
+                }, size = round)
                 PrimaryButton(
                     if (isBill && oneBill) "Edit bill" else "Edit",
                     { close { onEdit(if (isBill && oneBill) main.id else item.id) } },
                     Modifier.weight(1f),
-                    icon = Lucide.Pencil,
+                    icon = if (narrow) null else Lucide.Pencil,
                 )
             }
         }
@@ -447,7 +462,7 @@ fun TransactionPeekCard(
 
 /** Tapping a transfer in Activity: a card with where the money went, how much and when, to change or delete it. */
 @Composable
-private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewModel) {
+private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewModel, onEditTransfer: ((Long) -> Unit)?) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val undo = LocalUndo.current
@@ -486,7 +501,7 @@ private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewMo
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
             Text("Moved", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-            Text(money.format(transfer.amountMinor), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
+            Text(money.format(transfer.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
             Text(
                 java.time.LocalDate.ofEpochDay(transfer.epochDay).friendlyLabel() + " · not spending or income",
                 style = MaterialTheme.typography.bodySmall,
@@ -500,7 +515,7 @@ private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewMo
                     undo.show("Transfer deleted") { viewModel.restoreTransfer(transfer) }
                 }
             }, size = 56.dp)
-            PrimaryButton("Edit", { close { editing = transfer } }, Modifier.weight(1f), icon = Lucide.Pencil)
+            PrimaryButton("Edit", { close { if (onEditTransfer != null) onEditTransfer(transfer.id) else editing = transfer } }, Modifier.weight(1f), icon = Lucide.Pencil)
         }
     }
 }

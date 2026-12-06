@@ -241,6 +241,44 @@ fun GlassTextField(
     }
 }
 
+
+/**
+ * An amount on a dial: typed when tapped, or dragged along a tape in round steps, in the app's currency or [symbol].
+ * The same text as [MoneyField] keeps, so a form can swap one for the other.
+ */
+@Composable
+fun MoneyDial(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, hint: String? = null, symbol: String? = null) {
+    val money = LocalMoney.current
+    com.leftovers.app.ui.components.AmountDial(
+        text = value,
+        // The same rule as typing in any amount: up to nine digits and two decimals.
+        onTextChange = { t -> AmountInput.sanitize(t)?.let(onValueChange) },
+        symbol = symbol ?: LocalMoney.current.symbol,
+        modifier = modifier,
+        label = label,
+        hint = hint,
+        toMinor = { com.leftovers.app.util.AmountInput.toMinor(it) },
+        fromMinor = { com.leftovers.app.util.AmountInput.fromMinor(it) },
+        group = remember(money) { { t: String -> money.groupInput(t) } },
+        // The ruler's marks read short ("500", "2k", "15k"), without the currency.
+        markLabel = remember(money) { { v: Long -> money.compact(v).replace(money.symbol, "").trim().replace(Regex("[.,]00$"), "") } },
+    )
+}
+
+/** Categories as tiles to choose from, each with its icon and colour. */
+fun categoryChoices(categories: List<com.leftovers.app.data.Category>): List<com.leftovers.app.ui.components.CategoryChoice> =
+    categories.map { com.leftovers.app.ui.components.CategoryChoice(it.id, it.name, com.leftovers.app.ui.icons.CategoryIcons[it.emoji], androidx.compose.ui.graphics.Color(it.color)) }
+
+/** [accounts] as cards to choose from, each with its balance in its own currency. */
+@Composable
+fun accountChoices(accounts: List<com.leftovers.app.data.AccountWithBalance>): List<com.leftovers.app.ui.components.AccountChoice> {
+    val money = LocalMoney.current
+    return accounts.map { a ->
+        val balance = if (a.currency != null) com.leftovers.app.util.Money(a.currency).format(a.nativeMinor ?: 0L) else money.format(a.balanceMinor)
+        com.leftovers.app.ui.components.AccountChoice(a.id, a.name, com.leftovers.app.ui.icons.CategoryIcons[a.icon], androidx.compose.ui.graphics.Color(a.color), balance)
+    }
+}
+
 @Composable
 fun MoneyField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, large: Boolean = false, focusRequester: FocusRequester? = null, symbol: String? = null, onDone: (() -> Unit)? = null) {
     GlassTextField(
@@ -309,6 +347,7 @@ fun GlassAlertDialog(
     @Suppress("UNUSED_PARAMETER") containerColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(30.dp),
 ) {
+    SilentOpenClose()
     val c = LocalAppColors.current
     val glassShape = RoundedCornerShape(30.dp)
     val blurs = rememberWindowBlur()
@@ -352,6 +391,7 @@ fun GlassDatePickerDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    SilentOpenClose()
     val c = LocalAppColors.current
     val glassShape = RoundedCornerShape(30.dp)
     val blurs = rememberWindowBlur()
@@ -411,10 +451,20 @@ private fun BlurBehindDialog(enabled: Boolean, appear: Animatable<Float, Animati
     }
 }
 
+/** Sheets and pop-ups open and close without a sound: the tap that opens or closes one stays silent. */
+@Composable
+private fun SilentOpenClose() {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.leftovers.app.ui.components.Sounds.hush()
+        onDispose { com.leftovers.app.ui.components.Sounds.hush() }
+    }
+}
+
 /** Bottom sheet with the app's dark glass styling. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    SilentOpenClose()
     // Liquid glass, like the tab bar and pop-ups: drawn on the app's own screen so it can bend it. Not from
     // inside a dialog, which is a window of its own and would be drawn over the sheet.
     val layer = com.leftovers.app.ui.components.LocalPopupLayer.current
@@ -491,6 +541,7 @@ fun MorphCard(
     /** The card's first frame is on screen: the tapped card can step aside now, so it never leaves a gap first. */
     onShown: () -> Unit = {},
     content: @Composable ColumnScope.(close: (then: () -> Unit) -> Unit) -> Unit) {
+    SilentOpenClose()
     val c = LocalAppColors.current
     // Liquid glass, like the tab bar: the card bends the screen behind it, which is blurred only lightly so the
     // bend still shows. Otherwise frosted glass over a more blurred screen.
@@ -506,6 +557,7 @@ fun MorphCard(
     fun close(then: () -> Unit = {}) {
         if (closing) return
         closing = true
+        com.leftovers.app.ui.components.Sounds.hush()
         scope.launch {
             var revealed = false
             // The tapped card comes back while the pop-up is still fading into it, so there's no empty gap.
@@ -663,6 +715,16 @@ fun MorphCard(
 
 
 /**
+ * Where a sheet goes when dragged by [dy] from [now]: down, with the finger; up past where it rests, a little, with
+ * more resistance the further it goes, so it feels held rather than stuck.
+ */
+private fun stretch(now: Float, dy: Float): Float {
+    val next = now + dy
+    if (next >= 0f) return next
+    return (now + dy * 0.25f * (1f + now / 160f).coerceIn(0.1f, 1f)).coerceAtLeast(-48f)
+}
+
+/**
  * A bottom sheet on the app's own screen, in liquid glass: it slides up, the screen behind dims and blurs a
  * little, and a tap outside, Back or dragging the handle down closes it. It moves up above the keyboard.
  */
@@ -685,6 +747,7 @@ private fun LiquidSheet(
     fun close() {
         if (closing) return
         closing = true
+        com.leftovers.app.ui.components.Sounds.hush()
         scope.launch {
             shown.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
             latestDismiss()
@@ -694,7 +757,8 @@ private fun LiquidSheet(
     val sheet: @Composable () -> Unit = {
         androidx.compose.runtime.CompositionLocalProvider(locals) {
             val c = LocalAppColors.current
-            val top = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            // A card that floats over the screen, rounded all round, clear of the edges: not a drawer pulled up.
+            val top = RoundedCornerShape(30.dp)
             Box(Modifier.fillMaxSize()) {
                 // The screen behind: dimmed and lightly blurred, fading with the sheet. A tap closes it. Over another
                 // sheet or pop-up it only dims, so that one stays in sight (the blur would show the screen instead).
@@ -707,14 +771,25 @@ private fun LiquidSheet(
                         .then(if (over) Modifier.background(c.background.copy(alpha = 0.35f)) else Modifier)
                         .pointerInput(Unit) { detectTapGestures { close() } },
                 )
-                // Room for the sheet: below the status bar, above the keyboard; a tall form scrolls inside it.
-                Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp).imePadding()) {
+                // Room for the sheet: below the status bar, above the keyboard and the navigation bar, with a margin
+                // all round; a tall form scrolls inside it.
+                Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp).navigationBarsPadding().imePadding().padding(horizontal = 10.dp).padding(bottom = 10.dp)) {
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .onGloballyPositioned { height = it.size.height.toFloat().coerceAtLeast(1f) }
-                        .graphicsLayer { translationY = (1f - shown.value) * height + drag.value }
+                        // It rises and grows into place, and shrinks a little as it's pulled down, like something held.
+                        .graphicsLayer {
+                            val s = shown.value
+                            translationY = (1f - s) * height * 0.7f + drag.value
+                            val pulled = (drag.value / height).coerceIn(0f, 1f)
+                            val scale = (0.9f + 0.1f * s) * (1f - 0.06f * pulled)
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = s.coerceIn(0f, 1f)
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                        }
                         .drawBackdrop(
                             backdrop = backdrop,
                             shape = { top },
@@ -724,8 +799,7 @@ private fun LiquidSheet(
                                 blur(30.dp.toPx())
                                 lens(20.dp.toPx(), 40.dp.toPx(), chromaticAberration = true)
                             },
-                            // No rim all round: the sheet is as wide as the screen, so one ran down both edges of the
-                            // phone like an outline (#58). The light catches only its rounded top, drawn below.
+                            // The rim is drawn below: light on the top edge, fading down the sides.
                             highlight = null,
                             onDrawSurface = {
                                 drawRect(if (c.isDark) androidx.compose.ui.graphics.Color(0xFF14141B).copy(alpha = 0.74f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f))
@@ -733,15 +807,14 @@ private fun LiquidSheet(
                         )
                         .drawWithContent {
                             drawContent()
-                            val r = 32.dp.toPx()
                             val w = 1.dp.toPx()
-                            val edge = Path().apply {
-                                moveTo(w / 2, r)
-                                arcTo(Rect(w / 2, w / 2, 2 * r, 2 * r), 180f, 90f, false)
-                                lineTo(size.width - r, w / 2)
-                                arcTo(Rect(size.width - 2 * r, w / 2, size.width - w / 2, 2 * r), 270f, 90f, false)
-                            }
-                            drawPath(edge, c.borderTop, style = Stroke(w))
+                            drawRoundRect(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.borderTop, c.borderBottom.copy(alpha = c.borderBottom.alpha * 0.5f))),
+                                topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2),
+                                size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(30.dp.toPx() - w / 2),
+                                style = Stroke(w),
+                            )
                         }
                         // Taps inside stay inside.
                         .pointerInput(Unit) { detectTapGestures { } },
@@ -753,7 +826,7 @@ private fun LiquidSheet(
                                 .fillMaxWidth()
                                 .pointerInput(Unit) {
                                     detectVerticalDragGestures(
-                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) } },
+                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo(stretch(drag.value, dy)) } },
                                         onDragEnd = {
                                             if (drag.value > height * 0.25f) close()
                                             else scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.8f)) }
@@ -799,12 +872,11 @@ private fun LiquidSheet(
                         }
                         Box(
                             Modifier
-                                .navigationBarsPadding()
                                 .nestedScroll(pull)
                                 // A form that doesn't scroll: the drag reaches here directly.
                                 .pointerInput(Unit) {
                                     detectVerticalDragGestures(
-                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) } },
+                                        onVerticalDrag = { _, dy -> scope.launch { drag.snapTo(stretch(drag.value, dy)) } },
                                         onDragEnd = { settle() },
                                     )
                                 },
@@ -830,6 +902,8 @@ sealed interface BillLine {
         val parts: List<TransactionItem>,
         val shares: List<com.leftovers.app.data.Debt>,
         val ofBill: Boolean = false,
+        /** Not paid yet (or not received yet): what's owed for it, while it's open. */
+        val later: com.leftovers.app.data.Debt? = null,
     ) : BillLine
     data class Share(val debt: com.leftovers.app.data.Debt, val main: TransactionItem) : BillLine
 }
@@ -838,9 +912,14 @@ sealed interface BillLine {
  * [items] as cards: entries on their own share a card, and each split bill gets one of its own, the entry
  * first, then its parts and the people who owe for it. With [oneBill] off, every entry is on its own line.
  */
-internal fun billCards(items: List<TransactionItem>, shares: Map<Long, List<com.leftovers.app.data.Debt>>, oneBill: Boolean): List<List<BillLine>> {
+internal fun billCards(
+    items: List<TransactionItem>,
+    shares: Map<Long, List<com.leftovers.app.data.Debt>>,
+    oneBill: Boolean,
+    unpaid: Map<Long, com.leftovers.app.data.Debt> = emptyMap(),
+): List<List<BillLine>> {
     // Separately, each entry has a line of its own, still marked as split, with the bill's whole amount (#36).
-    if (!oneBill) return listOf(items.map { BillLine.Entry(it, false, items.filter { p -> p.splitOf == it.id }, shares[it.id].orEmpty(), ofBill = it.splitOf != null) })
+    if (!oneBill) return listOf(items.map { BillLine.Entry(it, false, items.filter { p -> p.splitOf == it.id }, shares[it.id].orEmpty(), ofBill = it.splitOf != null, later = unpaid[it.id]) })
         .filter { it.isNotEmpty() }
     val ordered = splitOrder(items)
     val ids = ordered.map { it.id }.toSet()
@@ -852,10 +931,10 @@ internal fun billCards(items: List<TransactionItem>, shares: Map<Long, List<com.
         val parts = ordered.filter { it.splitOf == item.id }.sortedBy { it.id }
         val owed = shares[item.id].orEmpty()
         if (parts.isEmpty() && owed.isEmpty()) {
-            plain += BillLine.Entry(item, false, emptyList(), emptyList())
+            plain += BillLine.Entry(item, false, emptyList(), emptyList(), later = unpaid[item.id])
         } else {
             if (plain.isNotEmpty()) { cards += plain; plain = mutableListOf() }
-            cards += listOf<BillLine>(BillLine.Entry(item, false, parts, owed)) +
+            cards += listOf<BillLine>(BillLine.Entry(item, false, parts, owed, later = unpaid[item.id])) +
                 parts.map { BillLine.Entry(it, true, emptyList(), emptyList()) } +
                 owed.map { BillLine.Share(it, item) }
         }
@@ -867,6 +946,7 @@ internal fun billCards(items: List<TransactionItem>, shares: Map<Long, List<com.
 /** What a split bill's entry says under its title: how it was split, and the whole amount. */
 internal fun billSubtitle(whenText: String, line: BillLine.Entry): String = when {
     line.part -> "part of the split"
+    line.later != null -> "$whenText · " + if (line.later.amountMinor < 0) "to pay ${line.later.person}" else "${line.later.person} to pay"
     line.ofBill -> "$whenText · part of a split"
     // The whole amount is on the right, under this entry's share, so the line stays short enough to read.
     line.shares.isNotEmpty() -> "$whenText · split with ${line.shares.size}"

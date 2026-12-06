@@ -6,6 +6,7 @@ import androidx.glance.appwidget.updateAll
 import com.leftovers.app.data.AccountRepository
 import com.leftovers.app.data.AppDatabase
 import com.leftovers.app.data.SeedCategories
+import com.leftovers.app.data.ShoppingRepository
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.SettingsRepository
 import com.leftovers.app.data.SmsRepository
@@ -76,8 +77,10 @@ class AppContainer(private val context: Context) {
     val repository = TransactionRepository(
         database.transactionDao(), database.categoryDao(), database.recurringDao(), database.deletedDao(), syncRemoved,
         settings.settings.map { it.plan }.distinctUntilChanged(),
+        database.debtDao(),
     )
     val planning = PlanningRepository(database)
+    val shopping = ShoppingRepository(database.shoppingDao(), repository)
     val accounts = AccountRepository(
         database.accountDao(), database.transferDao(), database.transactionDao(), database.debtDao(),
         settings.settings.map { it.foreignRates }.distinctUntilChanged(),
@@ -115,18 +118,27 @@ class AppContainer(private val context: Context) {
 
     /** Looks for a newer version on GitHub; one found goes to the bell and Notices. Returns it, or null. */
     private suspend fun lookForUpdate(): com.leftovers.app.util.UpdateCheck.Release? =
-        com.leftovers.app.util.UpdateCheck.latest(com.leftovers.app.util.UpdateCheck.isDevBuild(context)).getOrNull()
+        com.leftovers.app.util.UpdateCheck.latest(context).getOrNull()
             ?.takeIf { com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(context, it) }
             ?.also { settings.setUpdateAvailable(com.leftovers.app.util.UpdateCheck.encode(it)) }
+
+    /**
+     * The automatic look for a newer version, when the app opens, comes back from the background, and every hour
+     * while it stays open: always for Leftovers Dev, for the app when "Tell me about new versions" is on. One small
+     * request off the main thread, never twice in ten minutes. One found lights the bell's dot and shows the banner.
+     */
+    suspend fun autoUpdateCheck() {
+        if ((com.leftovers.app.util.UpdateCheck.isDevBuild(context) || settings.settings.first().updateCheck) &&
+            com.leftovers.app.util.UpdateCheck.autoCheckDue(context)
+        ) lookForUpdate()
+    }
 
     fun start() {
         // A newer version, when the app opens: always for Leftovers Dev (testers get it from GitHub, and a new build
         // comes out most days), and for the app when "Tell me about new versions" is on. Otherwise only when asked.
         scope.launch {
             delay(STARTUP_QUIET_MS)
-            if ((com.leftovers.app.util.UpdateCheck.isDevBuild(context) || settings.settings.first().updateCheck) &&
-                com.leftovers.app.util.UpdateCheck.autoCheckDue(context)
-            ) lookForUpdate()
+            autoUpdateCheck()
         }
         // Housekeeping waits until the first screen is up, so it doesn't compete with drawing it.
         scope.launch {
@@ -136,7 +148,8 @@ class AppContainer(private val context: Context) {
         }
         // Keep the home-screen widget in step with the data.
         scope.launch {
-            combine(repository.allTransactions, settings.settings, planning.recurring) { _, _, _ -> Unit }
+            // Accounts too: Safe to spend is never more than they hold (#87).
+            combine(repository.allTransactions, settings.settings, planning.recurring, accounts.accounts) { _, _, _, _ -> Unit }
                 // Not at launch: nothing has changed yet, and the widgets already show the last values.
                 .drop(1)
                 .collectLatest {
@@ -169,7 +182,7 @@ class AppContainer(private val context: Context) {
             delay(STARTUP_QUIET_MS)
             settings.settings.map { it.updateCheck }
                 .distinctUntilChanged()
-                .collect { com.leftovers.app.util.UpdateCheck.schedule(context, it) }
+                .collect { com.leftovers.app.util.UpdateCheck.schedule(context, it || com.leftovers.app.util.UpdateCheck.isDevBuild(context)) }
         }
         scope.launch {
             delay(STARTUP_QUIET_MS)
@@ -256,5 +269,7 @@ class AppContainer(private val context: Context) {
         planning.postDueRecurring(account)
             .filter { it.type == TxType.EXPENSE }
             .forEach { budgetAlerts.checkAfterExpense(LocalDate.ofEpochDay(it.epochDay), it.categoryId) }
+        // Transfers that repeat, such as savings on payday: they move money, so no budget to check.
+        accounts.postDueTransfers()
     }
 }

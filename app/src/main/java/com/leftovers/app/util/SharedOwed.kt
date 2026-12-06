@@ -190,6 +190,9 @@ object SharedOwed {
         }
     }
 
+    /** The most one entry can be, as on the amount dial: a crafted link with more is left out, never shortened. */
+    private const val MAX_MINOR = 999_999_999_00L
+
     fun idOf(device: String, debt: Debt): String =
         debt.sharedId ?: (device.takeLast(6) + "." + debt.createdAt.toString(36))
 
@@ -209,10 +212,10 @@ object SharedOwed {
             val e = entries.getJSONArray(i)
             Line(
                 e.getString(0).take(40), e.getLong(1), e.getLong(2), e.optString(3).take(60), e.optInt(4) == 1,
-                splitTotalMinor = e.optLong(5).coerceAtLeast(0), splitPeople = e.optInt(6).coerceIn(0, 99),
+                splitTotalMinor = e.optLong(5).coerceIn(0, MAX_MINOR), splitPeople = e.optInt(6).coerceIn(0, 99),
                 name = e.optString(7).replace(Regex("[\\p{Cntrl}]"), "").trim().take(30),
             )
-        }.filter { it.id.isNotBlank() && it.amountMinor != 0L }
+        }.filter { it.id.isNotBlank() && it.amountMinor != 0L && it.amountMinor in -MAX_MINOR..MAX_MINOR }
         val pay = json.optJSONObject("p")?.let { p -> clean(Pay(p.optString("u"), p.optString("n"), p.optString("l"), p.optString("b"), p.optString("f"))) }?.takeIf { !it.isEmpty }
         val group = json.optInt("g") == 1 && lines.all { it.name.isNotBlank() }
         if (lines.isEmpty()) null else Shared(json.optString("c").take(3).uppercase(), lines, pay, group)

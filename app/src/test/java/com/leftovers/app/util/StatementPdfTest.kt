@@ -45,6 +45,28 @@ class StatementPdfTest {
         assertEquals("October 2026", s.title)
     }
 
+    // Spending from an account left out of the budget is spending, but doesn't use the budget up.
+    @Test fun leftCountsOnlyWhatUsesTheBudget() {
+        val outside = tx(TxType.EXPENSE, 1_000_00, LocalDate.of(2026, 10, 9)).copy(outOfBudget = true)
+        val s = StatementPdf.build(oct, 2026, items + outside, BudgetPlan(monthlyMinor = 5_000_00), emptyList(), today)
+        assertEquals(3_800_00L, s.spentMinor)
+        assertEquals(2_200_00L, s.leftMinor)
+    }
+
+    // A year's budget: each month up to now, carrying over counted once (Jan to Oct, 10 x 5,000, nothing spent before Sep).
+    @Test fun aYearsBudgetDoesntCountCarryingOverTwice() {
+        val plan = BudgetPlan(monthlyMinor = 5_000_00, carry = com.leftovers.app.data.CarryMode.ALWAYS, carryFrom = YearMonth.of(2026, 1))
+        val s = StatementPdf.build(null, 2026, items, plan, emptyList(), today)
+        assertEquals(50_000_00L, s.budgetMinor)
+        assertEquals(50_000_00L - 3_800_00L, s.leftMinor)
+    }
+
+    @Test fun noBudgetForAPaydayMonthOrDates() {
+        assertNull(StatementPdf.build(oct, 2026, items, BudgetPlan(monthlyMinor = 5_000_00, startDay = 25), emptyList(), today).budgetMinor)
+        val trip = BudgetPlan(mode = com.leftovers.app.data.BudgetMode.RANGE, rangeMinor = 9_000_00, rangeFrom = LocalDate.now(), rangeTo = LocalDate.now().plusDays(5))
+        assertNull(StatementPdf.build(null, 2026, items, trip, emptyList(), today).budgetMinor)
+    }
+
     @Test fun categoriesAndBiggestExpenses() {
         val s = StatementPdf.build(oct, 2026, items, BudgetPlan(), emptyList(), today)
         assertEquals(listOf("Rent", "Food"), s.categories.map { it.name })

@@ -19,13 +19,14 @@ class TransactionRepository(
      * figure that follows the budget (Safe to spend, the bars, alerts, widgets) leaves them out.
      */
     private val plan: Flow<BudgetPlan> = kotlinx.coroutines.flow.flowOf(BudgetPlan()),
+    /** For entries not paid yet: what's owed for one goes with it. */
+    private val debtDao: DebtDao? = null,
 ) {
     val categories: Flow<List<Category>> = categoryDao.observeAll()
     val allTransactions: Flow<List<TransactionItem>> =
         kotlinx.coroutines.flow.combine(transactionDao.observeAll(), plan) { items, p -> scoped(items, p) }.sharedLive()
 
-    private fun scoped(items: List<TransactionItem>, p: BudgetPlan): List<TransactionItem> =
-        if (!p.envelope) items else items.map { if (it.type == TxType.EXPENSE && !it.outOfBudget && !p.counts(it)) it.copy(outOfBudget = true) else it }
+    private fun scoped(items: List<TransactionItem>, p: BudgetPlan): List<TransactionItem> = envelopeScoped(items, p)
 
     fun transactionsIn(month: YearMonth): Flow<List<TransactionItem>> =
         transactionDao.observeRange(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay())
@@ -52,6 +53,7 @@ class TransactionRepository(
     suspend fun removeTransaction(transaction: Transaction) {
         removed?.add(transaction)
         transactionDao.delete(transaction)
+        debtDao?.deleteUnpaidFor(transaction.id)
     }
 
     /** Deletes an entry, keeping a copy in Deleted entries (with its receipt photo) so it can be restored. */
@@ -59,6 +61,7 @@ class TransactionRepository(
         deletedDao.upsert(DeletedTransaction.from(transaction))
         removed?.add(transaction)
         transactionDao.delete(transaction)
+        debtDao?.deleteUnpaidFor(transaction.id)
     }
 
     val deleted: Flow<List<DeletedItem>> = deletedDao.observeAll()

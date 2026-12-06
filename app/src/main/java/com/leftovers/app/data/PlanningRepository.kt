@@ -58,7 +58,7 @@ class PlanningRepository(private val database: AppDatabase) {
             debtDao.delete(share)
             return { debtDao.upsert(share) }
         }
-        val others = debtDao.getAll().filter { it.splitOf == billId && !it.repayment && it.id != share.id }
+        val others = debtDao.getAll().filter { it.splitOf == billId && !it.repayment && !it.unpaid && it.id != share.id }
         val plan = SplitRemoval.plan(bill.amountMinor, share.amountMinor, others, spread)
         debtDao.delete(share)
         plan.shares.forEach { debtDao.upsert(it) }
@@ -94,14 +94,18 @@ class PlanningRepository(private val database: AppDatabase) {
                 return@withTransaction
             }
             val paid = (amountMinor ?: kotlin.math.abs(net)).coerceIn(1, kotlin.math.abs(net))
+            // Paying a bill logged as not paid yet (or income coming in): marked so, it's settling, not lending.
+            val forUnpaid = open.filter { !it.repayment }.all { it.unpaid }
             debtDao.upsert(
                 Debt(
                     person = open.first().person.trim(),
                     amountMinor = if (net > 0) -paid else paid,
-                    note = "Paid back",
+                    // A bill paid, or income that came in, rather than money handed back.
+                    note = if (forUnpaid) (if (net > 0) "Received" else "Paid") else "Paid back",
                     epochDay = epochDay,
                     accountId = if (chosen) accountId else open.firstNotNullOfOrNull { it.accountId },
                     repayment = true,
+                    unpaid = forUnpaid,
                 ),
             )
             if (paid == kotlin.math.abs(net)) debtDao.settle(person, epochDay)
@@ -136,17 +140,18 @@ class PlanningRepository(private val database: AppDatabase) {
      * note. Then the subscription isn't logged again. Paid on the 1st instead of the 29th still counts.
      */
     internal fun alreadyLogged(item: TransactionItem, r: Recurring, amount: Long, date: LocalDate): Boolean =
-        item.type == r.type && SubscriptionMatch.closeAmount(item.amountMinor, amount) && kotlin.math.abs(item.epochDay - date.toEpochDay()) <= 7 &&
+        item.type == r.type && SubscriptionMatch.closeAmount(item.amountMinor, amount) &&
+            kotlin.math.abs(item.epochDay - date.toEpochDay()) <= (if (r.byDays) minOf(7, (r.everyDays - 1) / 2) else 7) &&
             (item.categoryId == r.categoryId || (r.name.isNotBlank() && item.note.contains(r.name.trim(), ignoreCase = true)))
 
-    /** Marks [r]'s [month] paid with an entry for what was really paid, and when (#64). */
-    suspend fun payRecurring(r: Recurring, month: YearMonth, amountMinor: Long, epochDay: Long, accountId: Long?): Long {
+    /** Marks [r]'s charge on [charge] paid with an entry for what was really paid, and when (#64). */
+    suspend fun payRecurring(r: Recurring, charge: LocalDate, amountMinor: Long, epochDay: Long, accountId: Long?): Long {
         var id = 0L
         database.withTransaction {
             id = transactionDao.upsert(
                 Transaction(amountMinor = amountMinor, type = r.type, categoryId = r.categoryId, epochDay = epochDay, note = r.name, accountId = accountId ?: r.accountId),
             )
-            recurringDao.setLastPosted(r.id, month.toString())
+            recurringDao.setLastPosted(r.id, r.marker(charge))
         }
         return id
     }
@@ -163,8 +168,30 @@ class PlanningRepository(private val database: AppDatabase) {
         return id
     }
 
-    /** Skips [r]'s [month]: nothing logged, and it's no longer due. */
-    suspend fun skipRecurring(r: Recurring, month: YearMonth) = recurringDao.setLastPosted(r.id, month.toString())
+    /**
+     * [r]'s next charge paid before its day (#85), on [epochDay]: logged now, and that charge counts as done, so it isn't
+     * logged again on its day or set aside from the budget. With [moveTo], it's due from the day it was paid from now
+     * on: that day of the month, or every so many days counted from it. Returns the Undo.
+     */
+    suspend fun payRecurringEarly(r: Recurring, amountMinor: Long, epochDay: Long, accountId: Long?, moveTo: Int?): suspend () -> Unit {
+        val charge = r.nextChargeDate()
+        val id = payRecurring(r, charge, amountMinor, epochDay, accountId)
+        val paid = LocalDate.ofEpochDay(epochDay)
+        val moved = when {
+            moveTo == null -> null
+            r.byDays -> if (paid != charge) r.copy(startMonth = YearMonth.from(paid).toString(), dayOfMonth = paid.dayOfMonth, lastPostedMonth = paid.toString()) else null
+            moveTo != r.dayOfMonth -> r.copy(dayOfMonth = moveTo, lastPostedMonth = r.marker(charge))
+            else -> null
+        }
+        moved?.let { saveRecurring(it) }
+        return {
+            unpayRecurring(r, id)
+            if (moved != null) saveRecurring(r)
+        }
+    }
+
+    /** Skips [r]'s charge on [charge]: nothing logged, and it's no longer due. */
+    suspend fun skipRecurring(r: Recurring, charge: LocalDate) = recurringDao.setLastPosted(r.id, r.marker(charge))
 
     /** Undoes [payRecurring] or [skipRecurring]: that month is due again, and its entry (if any) goes. */
     suspend fun unpayRecurring(r: Recurring, entryId: Long?) {
@@ -193,33 +220,25 @@ class PlanningRepository(private val database: AppDatabase) {
         // Interest is worked out on each account's balance as it is when it's logged (#32).
         val balances = database.accountDao().observeWithBalance().first().associate { it.id to it.balanceMinor }.toMutableMap()
         database.withTransaction {
-            val currentMonth = YearMonth.from(today)
             // Entries already there, to see whether a bill was logged some other way first.
             val existing = transactionDao.getAll().toMutableList()
             // Marked paid by hand (#64): they wait on Home as due instead.
             recurringDao.getActive().filterNot { it.manual }.forEach { r ->
-                var month = r.lastPostedMonth?.let { YearMonth.parse(it).plusMonths(1) } ?: YearMonth.parse(r.startMonth)
-                var lastPosted: YearMonth? = null
-                while (month <= currentMonth) {
-                    // Yearly bills are only charged in their billing month.
-                    if (!r.isDueIn(month)) {
-                        month = month.plusMonths(1)
-                        continue
-                    }
-                    val date = r.chargeDate(month)
-                    if (date > today) break
+                var lastPosted: LocalDate? = null
+                // Every charge whose day has come and isn't logged yet: by the month (a yearly bill only in its month),
+                // or every so many days (#89), however many fell while the app wasn't opened.
+                for (date in r.unloggedUntil(today)) {
                     val into = r.accountId ?: accountId
                     val amount = r.interestOn(into?.let { balances[it] } ?: 0L) ?: r.amountMinor
                     if (amount <= 0) {
                         // No balance, no interest this time.
-                        lastPosted = month
-                        month = month.plusMonths(1)
+                        lastPosted = date
                         continue
                     }
-                    // Already logged by hand, or from its SMS or email, around its date: that's this month's.
+                    // Already logged by hand, or from its SMS or email, around its date: that's this one. Every so
+                    // many days, within half the gap, so one entry can't stand for two charges.
                     if (existing.any { alreadyLogged(it, r, amount, date) }) {
-                        lastPosted = month
-                        month = month.plusMonths(1)
+                        lastPosted = date
                         continue
                     }
                     into?.let { balances[it] = (balances[it] ?: 0L) + amount }
@@ -233,12 +252,11 @@ class PlanningRepository(private val database: AppDatabase) {
                     )
                     transactionDao.upsert(tx)
                     posted += tx
-                    lastPosted = month
-                    month = month.plusMonths(1)
+                    lastPosted = date
                 }
                 // A one-off that's been added (or was logged some other way) has done its job.
                 if (r.once && lastPosted != null) recurringDao.delete(r)
-                else lastPosted?.let { recurringDao.setLastPosted(r.id, it.toString()) }
+                else lastPosted?.let { recurringDao.setLastPosted(r.id, r.marker(it)) }
             }
         }
         return posted
@@ -250,12 +268,9 @@ class PlanningRepository(private val database: AppDatabase) {
 fun List<RecurringItem>.pendingExpenses(cycle: BudgetCycle, today: java.time.LocalDate = java.time.LocalDate.now()): Long =
     if (cycle.start.dayOfMonth == 1) pendingExpenses(cycle.month)
     else filter { it.type == TxType.EXPENSE && it.active }.sumOf { r ->
-        // Each month the budget month touches, once: charged on a day from today to the end, and not logged yet.
-        val rec = r.toRecurring()
-        generateSequence(YearMonth.from(today)) { it.plusMonths(1) }.takeWhile { it <= YearMonth.from(cycle.end) }
-            .filter { m -> rec.isPendingIn(m) && rec.chargeDate(m).let { it >= today && it <= cycle.end } }
-            .count() * r.amountMinor
+        // Each charge from today to the end that isn't logged yet: once a month, or every so many days (#89).
+        r.toRecurring().pendingBetween(today, cycle.end).size * r.amountMinor
     }
 
 fun List<RecurringItem>.pendingExpenses(month: YearMonth): Long =
-    filter { it.type == TxType.EXPENSE && it.toRecurring().isPendingIn(month) }.sumOf { it.amountMinor }
+    filter { it.type == TxType.EXPENSE }.sumOf { it.toRecurring().pendingIn(month) * it.amountMinor }

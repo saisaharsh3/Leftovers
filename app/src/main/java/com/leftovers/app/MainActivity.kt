@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.leftovers.app.data.ThemeMode
 import com.leftovers.app.ui.LeftoversNavHost
 import com.leftovers.app.ui.components.AuroraBackground
@@ -41,6 +42,9 @@ import com.leftovers.app.ui.screens.LockScreen
 import com.leftovers.app.ui.screens.WelcomeScreen
 import com.leftovers.app.ui.theme.LeftoversTheme
 import com.leftovers.app.ui.theme.LocalAppColors
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.background
 import com.leftovers.app.util.LocalMoney
 import com.leftovers.app.util.Money
 import dev.chrisbanes.haze.hazeSource
@@ -59,12 +63,25 @@ class MainActivity : FragmentActivity() {
 
     /** Set when the widget or reminder asks to jump straight to "add". */
     private var openAddRequest by mutableStateOf(false)
+    /** A long-press shortcut on the app icon: add income, or the shopping list. */
+    private var shortcutScreen by mutableStateOf<String?>(null)
     /** Money owed sent from a friend's Leftovers, in the link this was opened with; shown once the app is unlocked. */
     private var sharedOwed by mutableStateOf<com.leftovers.app.util.SharedOwed.Shared?>(null)
+    /** Entries a friend shared from their Leftovers, in the link this was opened with. */
+    private var sharedEntries by mutableStateOf<com.leftovers.app.util.SharedEntries.Shared?>(null)
+
+    /** A bank message (or any text) shared into Leftovers from another app (#76). */
+    private var sharedText by mutableStateOf<String?>(null)
 
     private fun readShared(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { sharedText = it.take(2000) }
+            return
+        }
         val data = intent.data?.takeIf { com.leftovers.app.util.SharedOwed.isLink(it.scheme, it.host, it.path) } ?: return
-        com.leftovers.app.util.SharedOwed.parse(data.toString())?.let { sharedOwed = it }
+        val link = data.toString()
+        com.leftovers.app.util.SharedOwed.parse(link)?.let { sharedOwed = it; return }
+        com.leftovers.app.util.SharedEntries.parse(link)?.let { sharedEntries = it }
     }
     private var locked by mutableStateOf(true)
     private var lockChecked by mutableStateOf(false)
@@ -77,12 +94,31 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         preferHighestRefreshRate()
+        com.leftovers.app.ui.components.Sounds.init(this)
         val container = (application as LeftoversApp).container
         openAddRequest = intent.getBooleanExtra(EXTRA_OPEN_ADD, false)
-        if (savedInstanceState == null) readShared(intent)
+        if (savedInstanceState == null) {
+            readShared(intent)
+            shortcutScreen = intent.getStringExtra(com.leftovers.app.util.AppShortcuts.EXTRA_SCREEN)
+            com.leftovers.app.util.AppShortcuts.publish(applicationContext)
+        }
+        // The eye on Home as it was left, before the first frame, so hidden amounts never flash on screen.
+        com.leftovers.app.util.PrivacyMode.load(this)
         lifecycleScope.launch {
-            locked = container.settings.settings.first().appLock
+            val first = container.settings.settings.first()
+            // Privacy mode on at the start, when asked for (#73); not again on rotating or coming back.
+            if (savedInstanceState == null && first.hideAmountsOnOpen) com.leftovers.app.util.PrivacyMode.set(true)
+            locked = first.appLock
             lockChecked = true
+        }
+        // Left open for a long time: look for a newer version every hour, only while the app is on screen.
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(com.leftovers.app.util.UpdateCheck.WHILE_OPEN_MS)
+                    runCatching { container.autoUpdateCheck() }
+                }
+            }
         }
 
         setContent {
@@ -96,16 +132,25 @@ class MainActivity : FragmentActivity() {
                     ThemeMode.DARK -> true
                 }
 
-                // With app lock on, or screenshots blocked, hide balances from the Recents preview and block screenshots.
-                LaunchedEffect(s.appLock, s.blockScreenshots) {
-                    if (s.appLock || s.blockScreenshots) {
+                // Screenshots blocked (on by default with app lock): none, nor screen recording, and a blank Recents
+                // preview. With app lock on but screenshots allowed, Recents still shows a blank preview (Android 13+).
+                LaunchedEffect(s.appLock, s.blockScreenshots, s.blockScreenshotsLocked) {
+                    val block = if (s.appLock) s.blockScreenshotsLocked else s.blockScreenshots
+                    if (block) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
+                    if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!s.appLock)
                 }
 
-                val money = remember(s.currencyCode) { Money(s.currencyCode) }
+                val money = remember(s.currencyCode, s.exactAmounts) { Money(s.currencyCode, s.exactAmounts) }
+                androidx.compose.runtime.SideEffect {
+                    com.leftovers.app.ui.components.Sounds.enabled = s.sounds
+                    com.leftovers.app.ui.components.Sounds.level = s.soundLevel
+                    com.leftovers.app.ui.components.Haptics.enabled = s.haptics
+                    com.leftovers.app.ui.components.Haptics.level = s.hapticLevel
+                }
                 val hazeState = rememberHazeState()
                 val showLock = s.appLock && locked
                 val backdrop = com.leftovers.app.ui.theme.Backdrop.of(s.backdrop)
@@ -140,7 +185,14 @@ class MainActivity : FragmentActivity() {
                     // Cards are liquid glass over a photo where the phone can draw it (Android 13+), with glass on.
                     val bgBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
                     val liquidCards = photo != null && android.os.Build.VERSION.SDK_INT >= 33 && s.liquidGlass
+                    // Small, Medium or Large (Settings → Appearance): the whole app drawn smaller or bigger. On a
+                    // narrow screen it's also fitted to the width, and the phone's font size is capped, so text never
+                    // outgrows the boxes it sits in (#90).
+                    val phoneDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val phoneWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                    val sized = com.leftovers.app.ui.fittedDensity(phoneDensity.density, phoneDensity.fontScale, phoneWidth, s.appSize.scale)
                     CompositionLocalProvider(
+                        androidx.compose.ui.platform.LocalDensity provides sized,
                         com.leftovers.app.ui.components.LocalBackgroundBackdrop provides (if (liquidCards) bgBackdrop else null),
                         com.leftovers.app.ui.screens.LocalEnvelopeTag provides s.plan.envelopeTag,
                         LocalMoney provides money,
@@ -159,12 +211,20 @@ class MainActivity : FragmentActivity() {
                                 !s.onboarded -> WelcomeScreen(defaultCurrency = s.currencyCode) { code ->
                                     scope.launch { container.settings.completeOnboarding(code) }
                                 }
-                                !showLock -> LeftoversNavHost(
+                                // The app keeps running under the lock, so unlocking goes back to the very screen it was
+                                // on (an entry half typed included); while locked it's hidden from screen readers too.
+                                else -> Box(if (showLock) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) { LeftoversNavHost(
                                     openAdd = openAddRequest,
                                     onOpenAddHandled = { openAddRequest = false },
+                                    shortcutScreen = shortcutScreen,
+                                    onShortcutHandled = { shortcutScreen = null },
                                     sharedOwed = sharedOwed,
                                     onSharedHandled = { sharedOwed = null },
-                                )
+                                    sharedEntries = sharedEntries,
+                                    onSharedEntriesHandled = { sharedEntries = null },
+                                    sharedText = sharedText,
+                                    onSharedTextHandled = { sharedText = null },
+                                ) }
                             }
                             // After a crash: offer to report it. Nothing leaves the phone unless the user sends it.
                             var crash by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.leftovers.app.util.CrashReports.pending(this@MainActivity)) }
@@ -191,6 +251,15 @@ class MainActivity : FragmentActivity() {
                                             }
                                             androidx.compose.material3.TextButton(onClick = done) { androidx.compose.material3.Text("Not now") }
                                         }
+                                    },
+                                )
+                            }
+                            // Under the lock screen: a solid cover, there at once (no fade), so nothing of the app shows
+                            // through, and every touch stops at it.
+                            if (showLock) {
+                                Box(
+                                    Modifier.fillMaxSize().background(LocalAppColors.current.background).pointerInput(Unit) {
+                                        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                                     },
                                 )
                             }
@@ -241,6 +310,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_ADD, false)) openAddRequest = true
+        intent.getStringExtra(com.leftovers.app.util.AppShortcuts.EXTRA_SCREEN)?.let { shortcutScreen = it }
         readShared(intent)
     }
 
@@ -257,6 +327,8 @@ class MainActivity : FragmentActivity() {
         // Background email checks can be held back for hours to save battery; opening the app catches up.
         container.emailAccount.connection.value?.let { com.leftovers.app.util.EmailSync.checkSoon(this, it.lastCheckedAt) }
         if (backgroundedAt > 0) {
+            // Back from the background: a newer version out since shows on the bell without pulling down Home.
+            lifecycleScope.launch { runCatching { container.autoUpdateCheck() } }
             val away = SystemClock.elapsedRealtime() - backgroundedAt
             // Picking a photo or sharing a file leaves the app on purpose; that doesn't lock it, unless it's long.
             val ownTrip = openedOwnScreenAt > 0 && away < OWN_SCREEN_GRACE_MS

@@ -232,7 +232,10 @@ fun Modifier.pressable(onClick: () -> Unit, pressedScale: Float = 0.97f, enabled
     graphicsLayer {
         scaleX = scale
         scaleY = scale
-    }.clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+    }.clickable(interactionSource = interaction, indication = null, enabled = enabled) {
+        com.leftovers.app.ui.components.Sounds.tap()
+        onClick()
+    }
 }
 
 /** Fades and lifts an item into place the first time it appears, staggered by [index]. */

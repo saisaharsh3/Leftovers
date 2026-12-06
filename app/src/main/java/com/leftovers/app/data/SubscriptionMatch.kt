@@ -21,8 +21,8 @@ object SubscriptionMatch {
     /** A subscription and the entry it logged, which a payment just seen is really the payment for. */
     data class Match(val subscription: RecurringItem, val entry: TransactionItem)
 
-    /** A subscription waiting for its payment (#64), and which [month]'s charge a payment just seen pays. */
-    data class Waiting(val subscription: RecurringItem, val month: java.time.YearMonth)
+    /** A subscription waiting for its payment (#64), and which charge (by its day) a payment just seen pays. */
+    data class Waiting(val subscription: RecurringItem, val charge: java.time.LocalDate)
 
     /**
      * The subscription that waits for its payment message which [payee]'s payment of [amountMinor] on [epochDay]
@@ -38,13 +38,13 @@ object SubscriptionMatch {
                 (words(r.name).any { it in said } || amountMinor == r.amountMinor)
         }.mapNotNull { r ->
             val rec = r.toRecurring()
-            // The month whose day is nearest to the payment and still unpaid: this one, or the one either side.
-            listOf(-1L, 0L, 1L).map { java.time.YearMonth.from(day).plusMonths(it) }
-                .filter { m -> rec.isPendingIn(m) && abs(rec.chargeDate(m).toEpochDay() - epochDay) <= WINDOW_DAYS }
-                .minByOrNull { m -> abs(rec.chargeDate(m).toEpochDay() - epochDay) }
+            // The unpaid charge whose day is nearest the payment, early or late; every so many days, no further than the gap.
+            val window = if (rec.byDays) minOf(WINDOW_DAYS.toLong(), rec.everyDays.toLong()) else WINDOW_DAYS.toLong()
+            rec.pendingBetween(day.minusDays(window), day.plusDays(window))
+                .minByOrNull { abs(it.toEpochDay() - epochDay) }
                 ?.let { Waiting(r, it) }
         }.sortedWith(compareByDescending<Waiting> { w -> words(w.subscription.name).any { it in said } }
-            .thenBy { w -> abs(w.subscription.toRecurring().chargeDate(w.month).toEpochDay() - epochDay) }).firstOrNull()
+            .thenBy { w -> abs(w.charge.toEpochDay() - epochDay) }).firstOrNull()
     }
 
     private fun words(text: String): Set<String> =

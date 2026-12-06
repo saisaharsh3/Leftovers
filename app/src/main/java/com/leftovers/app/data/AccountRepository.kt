@@ -20,6 +20,26 @@ class AccountRepository(
             }
         }
     val transfers: Flow<List<Transfer>> = transferDao.observeAll()
+    val repeatingTransfers: Flow<List<RepeatingTransfer>> = transferDao.observeRepeating()
+
+    suspend fun saveRepeating(r: RepeatingTransfer): Long = transferDao.upsertRepeating(r)
+    suspend fun deleteRepeating(r: RepeatingTransfer) = transferDao.deleteRepeating(r)
+
+    /**
+     * Logs every repeating transfer whose day has come, catching up on months the app wasn't opened, as ordinary
+     * transfers. Returns how many it logged.
+     */
+    suspend fun postDueTransfers(today: java.time.LocalDate = java.time.LocalDate.now()): Int {
+        var logged = 0
+        transferDao.getRepeating().forEach { r ->
+            r.dueDates(today).forEach { (month, date) ->
+                transferDao.upsert(Transfer(fromAccountId = r.fromAccountId, toAccountId = r.toAccountId, amountMinor = r.amountMinor, epochDay = date.toEpochDay(), note = r.note))
+                transferDao.setRepeatingPosted(r.id, month.toString())
+                logged++
+            }
+        }
+        return logged
+    }
 
     /** A new account goes at the end of the list. */
     suspend fun saveAccount(account: Account): Long = accountDao.upsert(
