@@ -38,6 +38,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.animateFloat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -225,6 +229,20 @@ fun LeftoversNavHost(
     val backdrop = rememberLayerBackdrop(onDraw = onDrawBackdrop)
     val popups = remember { com.leftovers.app.ui.components.PopupLayer() }
 
+    // A newer version found while the app is in use: said once at the top, on whatever screen is open.
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val appSettings by remember { (appContext as com.leftovers.app.LeftoversApp).container.settings.settings }
+        .collectAsStateWithLifecycle(null)
+    var updateBanner by remember { mutableStateOf<com.leftovers.app.util.UpdateCheck.Release?>(null) }
+    LaunchedEffect(appSettings?.updateAvailable, appSettings?.updateSeen) {
+        val found = appSettings?.updateAvailable?.takeIf { it != appSettings?.updateSeen } ?: return@LaunchedEffect
+        val release = com.leftovers.app.util.UpdateCheck.decode(found)
+            ?.takeIf { com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(appContext, it) } ?: return@LaunchedEffect
+        if (!com.leftovers.app.util.UpdateCheck.bannerOnce(appContext, found)) return@LaunchedEffect
+        updateBanner = release
+        delay(8000)
+        updateBanner = null
+    }
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(2400)
@@ -604,6 +622,26 @@ fun LeftoversNavHost(
                     Toast(toast.orEmpty())
                 }
 
+                var lastBanner by remember { mutableStateOf<com.leftovers.app.util.UpdateCheck.Release?>(null) }
+                updateBanner?.let { lastBanner = it }
+                AnimatedVisibility(
+                    visible = updateBanner != null && currentRoute != Routes.NOTICES,
+                    // Drops in from the top edge and settles, a little slower than a toast: it's news, not a reply.
+                    enter = slideInVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow)) { -it * 2 } + fadeIn(tween(240)),
+                    exit = slideOutVertically(tween(240)) { -it * 2 } + fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+                ) {
+                    lastBanner?.let { release ->
+                        UpdateBanner(release) {
+                            updateBanner = null
+                            nav.navigate(Routes.NOTICES) { launchSingleTop = true }
+                        }
+                    }
+                }
+
                 // Money owed sent from a friend's Leftovers, from the link the app was opened with.
                 sharedOwed?.let { com.leftovers.app.ui.screens.SharedOwedSheet(it, onDismiss = onSharedHandled) }
                 sharedEntries?.let { com.leftovers.app.ui.screens.SharedEntriesSheet(it, onDismiss = onSharedEntriesHandled) }
@@ -712,6 +750,32 @@ private fun DockItem(tab: Tab, selected: Boolean, compact: Boolean, onClick: () 
             Row {
                 Spacer(Modifier.width(8.dp))
                 Text(tab.label, style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+/** "Leftovers 1.12 is out": a glass pill with a download arrow that gently bobs, tapped to open Updates. */
+@Composable
+private fun UpdateBanner(release: com.leftovers.app.util.UpdateCheck.Release, onOpen: () -> Unit) {
+    val c = LocalAppColors.current
+    val bob by androidx.compose.animation.core.rememberInfiniteTransition(label = "bob").animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "bobY",
+    )
+    Glass(shape = CircleShape, strong = true, modifier = Modifier.clip(CircleShape).frosted().pressable(onOpen, pressedScale = 0.96f)) {
+        Row(Modifier.padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                Icon(Lucide.Download, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(18.dp).offset(y = (bob * 2.5f).dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    if (release.version.startsWith("Dev")) "A new Dev build is out" else "Leftovers ${release.version} is out",
+                    style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1,
+                )
+                Text("Tap to update", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1)
             }
         }
     }

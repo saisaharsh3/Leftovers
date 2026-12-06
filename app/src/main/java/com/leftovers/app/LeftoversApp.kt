@@ -123,9 +123,9 @@ class AppContainer(private val context: Context) {
             ?.also { settings.setUpdateAvailable(com.leftovers.app.util.UpdateCheck.encode(it)) }
 
     /**
-     * The automatic look for a newer version, when the app opens or comes back from the background: always for
-     * Leftovers Dev, for the app when "Tell me about new versions" is on, at most every three hours. One found
-     * lights the bell's dot at once.
+     * The automatic look for a newer version, when the app opens, comes back from the background, and every hour
+     * while it stays open: always for Leftovers Dev, for the app when "Tell me about new versions" is on. One small
+     * request off the main thread, never twice in ten minutes. One found lights the bell's dot and shows the banner.
      */
     suspend fun autoUpdateCheck() {
         if ((com.leftovers.app.util.UpdateCheck.isDevBuild(context) || settings.settings.first().updateCheck) &&

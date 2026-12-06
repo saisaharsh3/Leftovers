@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.leftovers.app.data.ThemeMode
 import com.leftovers.app.ui.LeftoversNavHost
 import com.leftovers.app.ui.components.AuroraBackground
@@ -109,6 +110,15 @@ class MainActivity : FragmentActivity() {
             if (savedInstanceState == null && first.hideAmountsOnOpen) com.leftovers.app.util.PrivacyMode.set(true)
             locked = first.appLock
             lockChecked = true
+        }
+        // Left open for a long time: look for a newer version every hour, only while the app is on screen.
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(com.leftovers.app.util.UpdateCheck.WHILE_OPEN_MS)
+                    runCatching { container.autoUpdateCheck() }
+                }
+            }
         }
 
         setContent {

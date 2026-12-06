@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Tells the user when a newer version is out, if they turn it on (Settings → Tell me about new versions).
- * Once a week it asks GitHub for the latest release: one request with nothing about the user in it.
+ * It asks GitHub for the latest release when the app opens, every hour while it's open, and once a day in the
+ * background: one small request with nothing about the user in it.
  * Off by default: F-Droid and Obtainium already update the app.
  */
 object UpdateCheck {
@@ -78,21 +79,24 @@ object UpdateCheck {
             wm.cancelUniqueWork(WORK_NAME)
             return
         }
-        // Leftovers Dev twice a day, as a new build comes out most days; the app once a week.
-        val request = (if (isDevBuild(context)) PeriodicWorkRequestBuilder<UpdateCheckWorker>(12, TimeUnit.HOURS) else PeriodicWorkRequestBuilder<UpdateCheckWorker>(7, TimeUnit.DAYS))
+        // With the app closed, even for weeks: Leftovers Dev every six hours, as a new build comes out most days; the
+        // app once a day.
+        val request = (if (isDevBuild(context)) PeriodicWorkRequestBuilder<UpdateCheckWorker>(6, TimeUnit.HOURS) else PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.DAYS))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        // UPDATE, so a phone that had the old weekly check moves to the new one.
+        wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
     /**
-     * Whether an automatic check (on opening the app or Updates) is due: at most every three hours, so it never
-     * runs into GitHub's limit. Asking (pulling down, Check again) always checks.
+     * Whether an automatic check (opening the app, coming back to it, the hourly one while it's open) is due: each
+     * time, but not twice within [AUTO_GAP_MS], so opening and closing the app quickly never runs into GitHub's limit
+     * of 60 an hour. Pulling down on Updates always checks.
      */
     fun autoCheckDue(context: Context): Boolean {
         val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("last_auto", 0L) < 3 * 60 * 60 * 1000L) return false
+        if (now - prefs.getLong("last_auto", 0L) < AUTO_GAP_MS) return false
         prefs.edit().putLong("last_auto", now).apply()
         return true
     }
@@ -162,20 +166,48 @@ object UpdateCheck {
         return false
     }
 
+    /** The shortest time between two automatic checks. */
+    const val AUTO_GAP_MS = 10 * 60 * 1000L
+
+    /** While the app stays open, how often it looks again. */
+    const val WHILE_OPEN_MS = 60 * 60 * 1000L
+
+    /** A new version still not installed this long after its notification is told about once more. */
+    private const val REMIND_AFTER_MS = 3 * 24 * 60 * 60 * 1000L
+
+    /**
+     * Whether the banner that [found] is out should show, in the app while it's in use: once for each version, so it
+     * doesn't come back every time the app opens.
+     */
+    fun bannerOnce(context: Context, found: String): Boolean {
+        val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        if (prefs.getString("banner_shown", null) == found) return false
+        prefs.edit().putString("banner_shown", found).apply()
+        return true
+    }
+
     private const val NOTIFICATION_ID = 61
 
     /**
-     * A notification that [release] is out, once for each version (or Dev build), alongside the bell's dot. Tapping
-     * it opens Updates, where it downloads and installs.
+     * A notification that [release] is out, once for each version (or Dev build), alongside the bell's dot, and once
+     * more if it still isn't installed three days later, for a phone the app hasn't been opened on. Tapping it opens
+     * Updates, where it downloads and installs.
      */
-    suspend fun notifyOnce(context: Context, settings: com.leftovers.app.data.SettingsRepository, release: Release) {
+    suspend fun notifyOnce(context: Context, settings: com.leftovers.app.data.SettingsRepository, release: Release, now: Long = System.currentTimeMillis()) {
         val key = "${release.version}@${release.publishedAt}"
-        if (settings.settings.first().updateNotified == key) return
+        val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        if (settings.settings.first().updateNotified == key) {
+            if (prefs.getString("reminded", null) == key || now - prefs.getLong("notified_at", now) < REMIND_AFTER_MS) return
+            notify(context, release, reminder = true)
+            prefs.edit().putString("reminded", key).apply()
+            return
+        }
         notify(context, release)
+        prefs.edit().putLong("notified_at", now).apply()
         settings.setUpdateNotified(key)
     }
 
-    fun notify(context: Context, release: Release) {
+    fun notify(context: Context, release: Release, reminder: Boolean = false) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -190,7 +222,14 @@ object UpdateCheck {
         val here = SelfUpdate.installer != null && release.apk.isNotEmpty()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_wallet)
-            .setContentTitle(if (release.version.startsWith("Dev")) "A new Leftovers ${release.version} is out" else "Leftovers ${release.version} is out")
+            .setContentTitle(
+                when {
+                    reminder && release.version.startsWith("Dev") -> "A new Dev build is still waiting"
+                    reminder -> "Leftovers ${release.version} is still waiting"
+                    release.version.startsWith("Dev") -> "A new Leftovers ${release.version} is out"
+                    else -> "Leftovers ${release.version} is out"
+                },
+            )
             .setContentText(
                 when {
                     here -> "Tap to download and install it."

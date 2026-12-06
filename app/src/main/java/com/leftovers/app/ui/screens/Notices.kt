@@ -221,10 +221,25 @@ fun NoticesScreen(onBack: () -> Unit, viewModel: NoticesViewModel = androidx.lif
         GlassScreen(
             title = "Updates",
             onBack = onBack,
-            actions = {
-                if (update == null && !checking) RoundButton(Lucide.RotateCcw, "Check again", { viewModel.checkForUpdate(context) })
-            },
         ) { padding ->
+            // Pulling down looks for a newer version, as pulling down Home refreshes it.
+            val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+            @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                isRefreshing = checking,
+                onRefresh = { viewModel.checkForUpdate(context) },
+                state = pull,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                        state = pull,
+                        isRefreshing = checking,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = c.accent,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
+                    )
+                },
+            ) {
             // At least as tall as the screen: what's installed at the top, this version's links at the bottom.
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             Column(
@@ -285,7 +300,8 @@ fun NoticesScreen(onBack: () -> Unit, viewModel: NoticesViewModel = androidx.lif
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Caption("Checks", Modifier.padding(bottom = 2.dp))
                         LeaderRow("Last checked", if (checking) "Now" else lastChecked.takeIf { it > 0 }?.let(::agoText) ?: "Not yet")
-                        LeaderRow("How often", if (dev) "Every few hours" else if (checkOn == true) "Weekly" else "When you tap ↻")
+                        LeaderRow("How often", if (dev || checkOn == true) "Each time you open it" else "When you pull down")
+                        LeaderRow("Check now", "Pull down")
                         LeaderRow("Follows", if (dev) "Dev builds" else if ('-' in version) "Pre-releases" else "Releases")
                         LeaderRow("From", "GitHub")
                     }
@@ -310,6 +326,7 @@ fun NoticesScreen(onBack: () -> Unit, viewModel: NoticesViewModel = androidx.lif
                     else "New versions are on GitHub. F-Droid and Obtainium update Leftovers for you too.",
                     style = MaterialTheme.typography.bodySmall, color = c.textTertiary, modifier = Modifier.padding(horizontal = 4.dp),
                 )
+            }
             }
             }
             }

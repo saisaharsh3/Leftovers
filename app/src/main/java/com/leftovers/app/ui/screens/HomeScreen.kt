@@ -883,7 +883,7 @@ fun HomeScreen(
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
                         // On a festival where the user lives, the greeting says so: "Happy Diwali 🪔 · Sun, 8 Nov".
                         val festival = remember(money) { com.leftovers.app.util.Festivals.on(LocalDate.now(), money.currency.currencyCode) }
-                        Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1)
+                        Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.bodyMedium))
                         // One line, a little smaller on a narrow phone, instead of breaking the month in two ("Novembe / r").
                         val title = MaterialTheme.typography.headlineLarge
                         Text(
