@@ -25,6 +25,8 @@ import androidx.compose.animation.core.tween
 import com.leftovers.app.data.AccountRepository
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.allTags
+import com.leftovers.app.data.allows
+import com.leftovers.app.data.toggled
 import com.leftovers.app.data.hashtags
 import com.leftovers.app.ui.components.PrimaryButton
 import com.leftovers.app.ui.components.SecondaryButton
@@ -175,14 +177,16 @@ data class TransferLine(val transfer: com.leftovers.app.data.Transfer, val from:
 /** Narrows the list to one account, one category and/or one #tag. A tag looks across all months. */
 /** [allTime]: every entry instead of one month's (#29); it isn't a filter, so it doesn't make the list "filtered". */
 data class ActivityFilters(
-    val accountId: Long? = null,
-    val categoryId: Long? = null,
+    /** The accounts shown; none picked shows every account. */
+    val accountIds: Set<Long> = emptySet(),
+    /** The categories shown; none picked shows every category. */
+    val categoryIds: Set<Long> = emptySet(),
     val tag: String? = null,
     val allTime: Boolean = false,
     val sort: ActivitySort = ActivitySort.NEWEST,
 ) {
     /** Some entries are left out; a different order alone leaves everything in. */
-    val narrows get() = accountId != null || categoryId != null || tag != null
+    val narrows get() = accountIds.isNotEmpty() || categoryIds.isNotEmpty() || tag != null
     /** Anything to show as a removable chip. */
     val active get() = narrows || sort != ActivitySort.NEWEST
 }
@@ -193,8 +197,6 @@ enum class ActivitySort(val label: String) { NEWEST("Newest"), HIGHEST("Highest"
 /** How another screen asks Activity to open: which tab, and optionally one account. */
 data class ActivityRequest(val filter: TypeFilter, val accountId: Long? = null, val tag: String? = null)
 
-/** The wheel's "All categories": no category is ever this id. */
-private const val ALL = Long.MIN_VALUE
 
 data class FilterOption(val id: Long, val name: String, val icon: String, val color: Long)
 
@@ -243,7 +245,7 @@ class HistoryViewModel(
         // It can still be cleared here, until Home switches account again.
         viewModelScope.launch {
             settings.settings.map { it.homeAccountId }.distinctUntilChanged().collect { id ->
-                filters.value = filters.value.copy(accountId = id)
+                filters.value = filters.value.copy(accountIds = setOfNotNull(id))
             }
         }
     }
@@ -268,7 +270,7 @@ class HistoryViewModel(
                 monthItems
             }
             val narrowed = scoped.filter {
-                (fl.accountId == null || it.accountId == fl.accountId) && (fl.categoryId == null || it.categoryId == fl.categoryId)
+                fl.accountIds.allows(it.accountId) && fl.categoryIds.allows(it.categoryId)
             }
             val filtered = when (f) {
                 TypeFilter.ALL -> narrowed
@@ -279,14 +281,14 @@ class HistoryViewModel(
             // list by day, never in the totals; filtered to an account, the ones in or out of it.
             val names = accountList.associate { it.id to it.name }
             val words = parsed.words
-            val moved = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryId != null || fl.tag != null) emptyList()
+            val moved = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.tag != null) emptyList()
             else transfers.asSequence()
                 .filter { if (q.isNotBlank() || fl.allTime) true else YearMonth.from(LocalDate.ofEpochDay(it.epochDay)) == m }
-                .filter { fl.accountId == null || it.fromAccountId == fl.accountId || it.toAccountId == fl.accountId }
+                .filter { fl.accountIds.isEmpty() || it.fromAccountId in fl.accountIds || it.toAccountId in fl.accountIds }
                 .map { t ->
                     TransferLine(
                         t, names[t.fromAccountId] ?: "?", names[t.toAccountId] ?: "?",
-                        when (fl.accountId) { null -> 0; t.fromAccountId -> -1; else -> 1 },
+                        com.leftovers.app.data.transferDirection(fl.accountIds, t.fromAccountId, t.toAccountId),
                     )
                 }
                 .filter { line -> words.all { w -> "transfer ${line.from} ${line.to} ${line.transfer.note}".lowercase().contains(w) } }
@@ -387,7 +389,7 @@ fun HistoryScreen(
             mode = ActivityView.LIST
             searchOpen = false
             search("")
-            viewModel.setFilters(ActivityFilters(accountId = it.accountId, tag = it.tag))
+            viewModel.setFilters(ActivityFilters(accountIds = setOfNotNull(it.accountId), tag = it.tag))
             viewModel.setMonth(YearMonth.now())
             viewModel.setFilter(it.filter)
             onRequestHandled()
@@ -633,8 +635,8 @@ fun HistoryScreen(
 private fun ActiveFilters(state: HistoryUiState, onChange: (ActivityFilters) -> Unit, modifier: Modifier = Modifier) {
     val f = state.filters
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.accounts.firstOrNull { it.id == f.accountId }?.let { Chip(it.name, { onChange(f.copy(accountId = null)) }, icon = Lucide.X, selected = true) }
-        state.categories.firstOrNull { it.id == f.categoryId }?.let { Chip(it.name, { onChange(f.copy(categoryId = null)) }, icon = Lucide.X, selected = true) }
+        state.accounts.filter { it.id in f.accountIds }.forEach { a -> Chip(a.name, { onChange(f.copy(accountIds = f.accountIds - a.id)) }, icon = Lucide.X, selected = true) }
+        state.categories.filter { it.id in f.categoryIds }.forEach { cat -> Chip(cat.name, { onChange(f.copy(categoryIds = f.categoryIds - cat.id)) }, icon = Lucide.X, selected = true) }
         f.tag?.let { Chip("#$it", { onChange(f.copy(tag = null)) }, icon = Lucide.X, selected = true) }
         if (f.sort != ActivitySort.NEWEST) Chip(f.sort.label, { onChange(f.copy(sort = ActivitySort.NEWEST)) }, icon = Lucide.X, selected = true)
     }
@@ -663,17 +665,18 @@ private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Un
                 com.leftovers.app.ui.components.AccountCards(
                     listOf(com.leftovers.app.ui.components.AccountChoice(null, "All accounts", Lucide.LayoutGrid, c.textSecondary, null)) +
                         state.accounts.map { com.leftovers.app.ui.components.AccountChoice(it.id, it.name, CategoryIcons[it.icon], Color(it.color), null) },
-                    f.accountId,
-                    { onChange(f.copy(accountId = it)) },
+                    f.accountIds,
+                    { id -> onChange(f.copy(accountIds = if (id == null) emptySet() else f.accountIds.toggled(id))) },
                 )
             }
-            com.leftovers.app.ui.components.CategoryWheel(
-                listOf(com.leftovers.app.ui.components.CategoryChoice(ALL, "All categories", Lucide.LayoutGrid, c.textSecondary)) +
-                    state.categories.map { com.leftovers.app.ui.components.CategoryChoice(it.id, it.name, CategoryIcons[it.icon], Color(it.color)) },
-                f.categoryId ?: ALL,
-                { onChange(f.copy(categoryId = it.takeIf { id -> id != ALL })) },
-                label = "Category",
-            )
+            // Categories as chips, so several can be picked at once; All lets go of them.
+            com.leftovers.app.ui.components.FormLabel(if (f.categoryIds.isEmpty()) "Category" else "Category · ${f.categoryIds.size} picked")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("All", { onChange(f.copy(categoryIds = emptySet())) }, icon = Lucide.LayoutGrid, selected = f.categoryIds.isEmpty())
+                state.categories.forEach { cat ->
+                    Chip(cat.name, { onChange(f.copy(categoryIds = f.categoryIds.toggled(cat.id))) }, icon = CategoryIcons[cat.icon], iconTint = Color(cat.color), selected = cat.id in f.categoryIds)
+                }
+            }
             com.leftovers.app.ui.components.FormLabel("Tag")
             if (state.tags.isEmpty()) {
                 Text(

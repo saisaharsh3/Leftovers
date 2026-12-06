@@ -507,6 +507,51 @@ fun AccountCards(choices: List<AccountChoice>, selected: Long?, onSelect: (Long?
     }
 }
 
+/**
+ * [AccountCards] where several can be chosen, for filtering: the one with a null id (All) is chosen when [selected] is
+ * empty, the rest when they're in it.
+ */
+@Composable
+fun AccountCards(choices: List<AccountChoice>, selected: Set<Long>, onToggle: (Long?) -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    val view = LocalView.current
+    LazyRow(
+        modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(choices, key = { it.id ?: -1L }) { a ->
+            val on = if (a.id == null) selected.isEmpty() else a.id in selected
+            val lift by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lift")
+            val edge by animateColorAsState(if (on) c.accent else Color.Transparent, label = "edge")
+            val shape = RoundedCornerShape(18.dp)
+            Column(
+                Modifier
+                    .width(132.dp)
+                    .graphicsLayer { scaleX = 1f + 0.03f * lift; scaleY = 1f + 0.03f * lift }
+                    .pressable({ Haptics.select(view); onToggle(a.id) }, pressedScale = 0.95f)
+                    .clip(shape)
+                    .background(if (on) c.accent.copy(alpha = 0.14f) else c.glass)
+                    .border(if (on) 1.5.dp else 1.dp, if (on) SolidColor(edge) else glassBorder(c), shape)
+                    .padding(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(a.color.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                        if (a.icon != null) Icon(a.icon, contentDescription = null, tint = a.color, modifier = Modifier.size(15.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (on) Box(Modifier.size(20.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                        Icon(Lucide.Check, contentDescription = "Chosen", tint = c.onAccent, modifier = Modifier.size(12.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(a.name, style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1)
+                if (a.balance != null) Text(a.balance, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1)
+            }
+        }
+    }
+}
+
 /** A section's name over its control, small and quiet, so the controls carry the form. */
 @Composable
 fun FormLabel(text: String, modifier: Modifier = Modifier) {

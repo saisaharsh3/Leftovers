@@ -69,6 +69,8 @@ import com.leftovers.app.data.SettingsRepository
 import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import com.leftovers.app.data.TxType
+import com.leftovers.app.data.allows
+import com.leftovers.app.data.toggled
 import com.leftovers.app.data.categoryTotals
 import com.leftovers.app.data.totalOf
 import com.leftovers.app.ui.AppViewModelProvider
@@ -121,8 +123,8 @@ import kotlin.math.roundToInt
 data class StatsUiState(
     val loaded: Boolean = false,
     val period: InsightsPeriod = InsightsPeriod(),
-    /** The account shown, or null for all of them. */
-    val accountId: Long? = null,
+    /** The accounts shown; empty for all of them. */
+    val accountIds: Set<Long> = emptySet(),
     val accounts: List<com.leftovers.app.data.AccountWithBalance> = emptyList(),
     /** The day of the oldest entry, where "All time" starts. */
     val oldest: LocalDate? = null,
@@ -150,15 +152,25 @@ data class StatsUiState(
     /** The score the period before, to show the change, and what that period is called ("October"). */
     val healthBefore: Int? = null,
     val healthBeforeLabel: String = "",
-    /** The category shown, or null for all of them; the ones with entries, most used first, to pick from. */
-    val categoryId: Long? = null,
+    /** The categories shown, all of one kind; empty for all of them. The ones with entries, most used first, to pick from. */
+    val categoryIds: Set<Long> = emptySet(),
     val categoryOptions: List<CategoryOption> = emptyList(),
 ) {
     val month: YearMonth get() = period.anchor
     val isMonth: Boolean get() = period.kind == PeriodKind.MONTH
     val start: LocalDate get() = period.start(oldest)
-    val accountName: String? get() = accountId?.let { id -> accounts.find { it.id == id }?.name }
-    val categoryName: String? get() = categoryId?.let { id -> categoryOptions.find { it.id == id }?.name }
+    /** The one account shown, when it's just one. */
+    val accountId: Long? get() = accountIds.singleOrNull()
+    /** What's shown, said in a few words ("Cash", "Cash and Bank", "3 accounts"); null for all of them. */
+    val accountName: String? get() = names(accounts.filter { it.id in accountIds }.map { it.name }, "accounts")
+    val categoryName: String? get() = names(categoryOptions.filter { it.id in categoryIds }.map { it.name }, "categories")
+
+    private fun names(list: List<String>, many: String): String? = when (list.size) {
+        0 -> null
+        1 -> list[0]
+        2 -> "${list[0]} and ${list[1]}"
+        else -> "${list.size} $many"
+    }
 }
 
 /** A category that has entries, for the Show sheet. */
@@ -167,9 +179,9 @@ data class CategoryOption(val id: Long, val name: String, val emoji: String, val
 /** What Insights is showing: the period, the account, and spending or income. */
 private data class StatsFilter(
     val period: InsightsPeriod = InsightsPeriod(),
-    val accountId: Long? = null,
+    val accountIds: Set<Long> = emptySet(),
     val type: TxType = TxType.EXPENSE,
-    val categoryId: Long? = null,
+    val categoryIds: Set<Long> = emptySet(),
 )
 
 class StatsViewModel(
@@ -192,16 +204,17 @@ class StatsViewModel(
         combine(repository.allTransactions, settings.settings, filter, money) { everything, s, f, (accountList, transfers, debts, recurring) ->
             val today = LocalDate.now()
             val p = f.period
-            // An account that's gone shows everything again.
-            val accountId = f.accountId?.takeIf { id -> accountList.any { it.id == id } }
+            // Accounts that are gone are let go of; none left shows everything again.
+            val accountIds = f.accountIds.filter { id -> accountList.any { it.id == id } }.toSet()
             val options = everything.groupBy { it.categoryId }.map { (id, list) ->
                 val one = list.first()
                 CategoryOption(id, one.categoryName, one.categoryEmoji, one.categoryColor, one.type, list.size)
             }.sortedByDescending { it.uses }
-            // One category: its own kind (spending or income) is what's shown.
-            val category = f.categoryId?.let { id -> options.find { it.id == id } }
-            val type = category?.type ?: f.type
-            val all = everything.filter { (accountId == null || it.accountId == accountId) && (category == null || it.categoryId == category.id) }
+            // Categories picked: their kind (spending or income) is what's shown, and they're all of it.
+            val picked = options.filter { it.id in f.categoryIds }
+            val type = picked.firstOrNull()?.type ?: f.type
+            val categoryIds = picked.filter { it.type == type }.map { it.id }.toSet()
+            val all = everything.filter { accountIds.allows(it.accountId) && categoryIds.allows(it.categoryId) }
             val oldest = everything.minOfOrNull { it.epochDay }?.let(LocalDate::ofEpochDay)
             val start = p.start(oldest)
             val end = p.end()
@@ -220,25 +233,28 @@ class StatsViewModel(
             val lastMonth = minOf(YearMonth.from(end), YearMonth.from(today))
             // Never from before the first entry, so there are no empty months at the start.
             val firstMonth = maxOf(if (byMonth) YearMonth.from(start) else lastMonth.minusMonths(5), oldest?.let(YearMonth::from) ?: lastMonth)
-            val counted = accountList.filter { accountId != null || !it.outOfTotal }.associate { it.id to it.balanceMinor }
+            // The balance of what's shown: the accounts picked, or those counted in the total.
+            val counted = accountList.filter { if (accountIds.isEmpty()) !it.outOfTotal else it.id in accountIds }.associate { it.id to it.balanceMinor }
+            // The health score's cushion, as it has always been: with accounts picked, every account's balance.
+            val healthBalance = accountList.filter { accountIds.isNotEmpty() || !it.outOfTotal }.sumOf { it.balanceMinor }
             val m = p.anchor
-            val monthBudget = if (p.kind == PeriodKind.MONTH && accountId == null && category == null && s.plan.isSet && s.plan.cycle(m).start == m.atDay(1)) s.plan.budgetFor(m, everything) else 0L
+            val monthBudget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty() && s.plan.isSet && s.plan.cycle(m).start == m.atDay(1)) s.plan.budgetFor(m, everything) else 0L
             // Financial health (#73): for the money as a whole, so not for one category.
             val owe = debts.openBalances().filter { it.netMinor < 0 }.sumOf { -it.netMinor }
             val thisMonth = YearMonth.from(today)
             // The six whole months before this one, so a month half gone doesn't look like a drop.
             val incomes = monthlyInOut(all, thisMonth.minusMonths(6), thisMonth.minusMonths(1)).map { it.inMinor }
-            val health = if (category != null) null else com.leftovers.app.data.FinancialHealth.of(
+            val health = if (categoryIds.isNotEmpty()) null else com.leftovers.app.data.FinancialHealth.of(
                 income = current.totalOf(TxType.INCOME),
                 spent = current.totalOf(TxType.EXPENSE),
                 months = p.daysSoFar(today, oldest) / 30.44,
                 budget = monthBudget.takeIf { it > 0 },
                 owe = owe,
-                balance = counted.values.sum(),
+                balance = healthBalance,
                 monthlyIncomes = incomes,
                 format = Money(s.currencyCode)::formatWhole,
                 // This month, still going: judged by where it's heading, not by the days gone so far.
-                projected = if (p.kind == PeriodKind.MONTH && m == thisMonth && accountId == null) com.leftovers.app.data.projectedMonthSpend(current, recurring, today) else null,
+                projected = if (p.kind == PeriodKind.MONTH && m == thisMonth && accountIds.isEmpty()) com.leftovers.app.data.projectedMonthSpend(current, recurring, today) else null,
             )
             // The period before, for the change: its own in and out, and the balance as it was at its end.
             val prev = p.previous()
@@ -247,14 +263,14 @@ class StatsViewModel(
                 if (inPrev.isEmpty()) null else {
                     val since = all.filter { it.date > prev.end() && it.date <= today }
                     val prevMonth = prev.anchor
-                    val prevBudget = if (prev.kind == PeriodKind.MONTH && accountId == null && s.plan.isSet && s.plan.cycle(prevMonth).start == prevMonth.atDay(1)) s.plan.budgetFor(prevMonth, everything) else 0L
+                    val prevBudget = if (prev.kind == PeriodKind.MONTH && accountIds.isEmpty() && s.plan.isSet && s.plan.cycle(prevMonth).start == prevMonth.atDay(1)) s.plan.budgetFor(prevMonth, everything) else 0L
                     com.leftovers.app.data.FinancialHealth.of(
                         income = inPrev.totalOf(TxType.INCOME),
                         spent = inPrev.totalOf(TxType.EXPENSE),
                         months = prev.daysSoFar(today, oldest) / 30.44,
                         budget = prevBudget.takeIf { it > 0 },
                         owe = owe,
-                        balance = counted.values.sum() - since.totalOf(TxType.INCOME) + since.totalOf(TxType.EXPENSE),
+                        balance = healthBalance - since.totalOf(TxType.INCOME) + since.totalOf(TxType.EXPENSE),
                         monthlyIncomes = incomes,
                         format = Money(s.currencyCode)::formatWhole,
                     )?.score
@@ -263,13 +279,13 @@ class StatsViewModel(
             StatsUiState(
                 loaded = true,
                 period = p,
-                accountId = accountId,
+                accountIds = accountIds,
                 accounts = accountList,
                 oldest = oldest,
                 type = type,
                 total = current.totalOf(type),
                 previousTotal = before,
-                budget = if (p.kind == PeriodKind.MONTH && accountId == null && category == null && s.plan.isSet && s.plan.cycle(m).start == m.atDay(1)) s.plan.budgetFor(m, everything) else 0L,
+                budget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty() && s.plan.isSet && s.plan.cycle(m).start == m.atDay(1)) s.plan.budgetFor(m, everything) else 0L,
                 categories = current.categoryTotals(type),
                 daily = if (p.kind == PeriodKind.MONTH) bars else emptyList(),
                 bars = bars,
@@ -278,10 +294,10 @@ class StatsViewModel(
                 days = p.daysSoFar(today, oldest),
                 max = ofType.maxByOrNull { it.amountMinor },
                 items = ofType,
-                trends = if (p.kind == PeriodKind.MONTH && category == null) spendingTrends(all, m, type, Money(s.currencyCode)::formatWhole) else emptyList(),
-                balance = balanceHistory(counted, everything, transfers, debts, maxOf(start, oldest ?: start), end, accountId, today),
+                trends = if (p.kind == PeriodKind.MONTH && categoryIds.isEmpty()) spendingTrends(all, m, type, Money(s.currencyCode)::formatWhole) else emptyList(),
+                balance = balanceHistory(counted, everything, transfers, debts, maxOf(start, oldest ?: start), end, today = today),
                 inOut = monthlyInOut(all, firstMonth, lastMonth),
-                categoryId = category?.id,
+                categoryIds = categoryIds,
                 categoryOptions = options,
                 health = health,
                 healthBefore = healthBefore,
@@ -290,10 +306,17 @@ class StatsViewModel(
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatsUiState())
 
     fun setPeriod(value: InsightsPeriod) = filter.update { it.copy(period = value) }
-    fun setAccount(id: Long?) = filter.update { it.copy(accountId = id) }
-    // Switching between spending and income lets go of a category of the other kind.
-    fun setType(value: TxType) = filter.update { it.copy(type = value, categoryId = if (value == it.type) it.categoryId else null) }
-    fun setCategory(id: Long?) = filter.update { it.copy(categoryId = id) }
+    /** Picks or lets go of an account; null shows them all. */
+    fun setAccount(id: Long?) = filter.update { it.copy(accountIds = if (id == null) emptySet() else it.accountIds.toggled(id)) }
+    // Switching between spending and income lets go of categories of the other kind.
+    fun setType(value: TxType) = filter.update { it.copy(type = value, categoryIds = if (value == it.type) it.categoryIds else emptySet()) }
+    /** Picks or lets go of a category; null shows them all. One of the other kind starts again with just it. */
+    fun setCategory(id: Long?) = filter.update { f ->
+        if (id == null) return@update f.copy(categoryIds = emptySet())
+        val kind = state.value.categoryOptions.firstOrNull { it.id == id }?.type
+        val others = state.value.categoryOptions.filter { it.id in f.categoryIds }.map { it.type }
+        f.copy(categoryIds = if (kind != null && others.any { it != kind }) setOf(id) else f.categoryIds.toggled(id))
+    }
 
 
     /** Makes the PDF statement for the month shown, or its whole year, and hands back the file to share. */
@@ -372,7 +395,7 @@ fun StatsScreen(
             item { FilterBar(state, viewModel::setPeriod, viewModel::setAccount, viewModel::setCategory) }
             // Balance, and in and out: they don't depend on Spending or Income, so they come before that choice.
             // They're about accounts, so they step aside while one category is shown.
-            if (state.categoryId == null) item { MoneyCard(state) }
+            if (state.categoryIds.isEmpty()) item { MoneyCard(state) }
             state.health?.let { h -> item { HealthCard(h, state.healthBefore, state.healthBeforeLabel) } }
             item {
                 SegmentedToggle(
@@ -393,7 +416,8 @@ fun StatsScreen(
                     )
                 }
             } else {
-                if (state.categoryId == null) item { CategoryCard(state, peek) } else item { EntriesCard(state, peek) }
+                // One category: its entries. Several: how they share it, as for all of them.
+                if (state.categoryIds.size != 1) item { CategoryCard(state, peek) } else item { EntriesCard(state, peek) }
                 if (state.isMonth) item { CalendarCard(state, peek) }
             }
 
@@ -428,7 +452,8 @@ fun StatsScreen(
 @Composable
 private fun CardTitle(title: String, modifier: Modifier = Modifier, trailing: @Composable (() -> Unit)? = null) {
     val c = LocalAppColors.current
-    Row(modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+    // At least 32dp, and taller when the phone's text is large, so the switch beside the title isn't cut off.
+    Row(modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.weight(1f), maxLines = 1)
         trailing?.invoke()
     }
@@ -551,7 +576,7 @@ private fun TotalCard(state: StatsUiState) {
                         if (isExpense) "Biggest spend" else "Biggest income",
                         money.format(state.max?.amountMinor ?: 0),
                         Modifier.weight(1f),
-                        footnote = state.max?.let { if (state.categoryId != null) it.date.shortLabel() else "${it.categoryName} · ${it.date.shortLabel()}" },
+                        footnote = state.max?.let { if (state.categoryIds.size == 1) it.date.shortLabel() else "${it.categoryName} · ${it.date.shortLabel()}" },
                     )
                 }
             }
@@ -584,7 +609,7 @@ private fun IconTabs(options: List<Pair<androidx.compose.ui.graphics.vector.Imag
 @Composable
 private fun EntriesCard(state: StatsUiState, peek: TransactionPeek) {
     val c = LocalAppColors.current
-    var all by rememberSaveable(state.categoryId, state.period) { mutableStateOf(false) }
+    var all by rememberSaveable(state.categoryIds.toList(), state.period) { mutableStateOf(false) }
     val shown = if (all) state.items else state.items.take(8)
     Glass(Modifier.fillMaxWidth().appear(2)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
@@ -638,7 +663,7 @@ private fun CategoryCard(state: StatsUiState, peek: TransactionPeek) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            var openCategory by rememberSaveable(state.period, state.type, state.accountId) { mutableStateOf<Long?>(null) }
+            var openCategory by rememberSaveable(state.period, state.type, state.accountIds.toList()) { mutableStateOf<Long?>(null) }
             state.categories.forEach { cat ->
                 val open = openCategory == cat.categoryId
                 CategoryShare(cat, state.total, open) { openCategory = if (open) null else cat.categoryId }
@@ -713,38 +738,39 @@ private fun FilterBar(
         }
         val categories = state.categoryOptions.filter { it.type == state.type }
         val showAccounts = state.accounts.size > 1
-        val showCategories = categories.size > 1 || state.categoryId != null
+        val showCategories = categories.size > 1 || state.categoryIds.isNotEmpty()
         if (showAccounts || showCategories) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (showAccounts) {
-                    val picked = state.accounts.find { it.id == state.accountId }
+                    val picked = state.accounts.filter { it.id in state.accountIds }
                     MenuChip(
-                        icon = picked?.let { com.leftovers.app.ui.icons.CategoryIcons[it.icon] } ?: Lucide.Wallet,
-                        text = picked?.name ?: "All accounts",
-                        active = picked != null,
+                        icon = picked.singleOrNull()?.let { com.leftovers.app.ui.icons.CategoryIcons[it.icon] } ?: Lucide.Wallet,
+                        text = state.accountName ?: "All accounts",
+                        active = picked.isNotEmpty(),
                         modifier = Modifier.weight(1f, fill = false),
                     ) { close ->
-                        MenuItem("All accounts", state.accountId == null, Lucide.Wallet, c.textSecondary) { onAccount(null); close() }
+                        // Tap as many as wanted; the menu stays open until All or a tap outside.
+                        MenuItem("All accounts", state.accountIds.isEmpty(), Lucide.Wallet, c.textSecondary) { onAccount(null); close() }
                         state.accounts.forEach { a ->
-                            MenuItem(a.name, state.accountId == a.id, com.leftovers.app.ui.icons.CategoryIcons[a.icon], Color(a.color)) { onAccount(a.id); close() }
+                            MenuItem(a.name, a.id in state.accountIds, com.leftovers.app.ui.icons.CategoryIcons[a.icon], Color(a.color)) { onAccount(a.id) }
                         }
                     }
                 }
                 if (showCategories) {
-                    val picked = state.categoryOptions.find { it.id == state.categoryId }
+                    val picked = state.categoryOptions.filter { it.id in state.categoryIds }
                     MenuChip(
-                        icon = picked?.let { com.leftovers.app.ui.icons.CategoryIcons[it.emoji] } ?: Lucide.Tag,
-                        text = picked?.name ?: "All categories",
-                        active = picked != null,
+                        icon = picked.singleOrNull()?.let { com.leftovers.app.ui.icons.CategoryIcons[it.emoji] } ?: Lucide.Tag,
+                        text = state.categoryName ?: "All categories",
+                        active = picked.isNotEmpty(),
                         modifier = Modifier.weight(1f, fill = false),
                     ) { close ->
                         // Many categories: a search box first. Most used come first either way, with how many entries each has.
                         var query by remember { mutableStateOf("") }
                         if (categories.size > SEARCH_FROM) MenuSearch(query) { query = it }
                         val found = if (query.isBlank()) categories else categories.filter { it.name.contains(query.trim(), ignoreCase = true) }
-                        if (query.isBlank()) MenuItem("All categories", state.categoryId == null, Lucide.Tag, c.textSecondary) { onCategory(null); close() }
+                        if (query.isBlank()) MenuItem("All categories", state.categoryIds.isEmpty(), Lucide.Tag, c.textSecondary) { onCategory(null); close() }
                         found.forEach { cat ->
-                            MenuItem(cat.name, state.categoryId == cat.id, com.leftovers.app.ui.icons.CategoryIcons[cat.emoji], Color(cat.color), detail = "${cat.uses}") { onCategory(cat.id); close() }
+                            MenuItem(cat.name, cat.id in state.categoryIds, com.leftovers.app.ui.icons.CategoryIcons[cat.emoji], Color(cat.color), detail = "${cat.uses}") { onCategory(cat.id) }
                         }
                         if (found.isEmpty()) {
                             Text(
@@ -756,7 +782,7 @@ private fun FilterBar(
                         }
                     }
                 }
-                if (state.accountId != null || state.categoryId != null) {
+                if (state.accountIds.isNotEmpty() || state.categoryIds.isNotEmpty()) {
                     Text(
                         "Clear",
                         style = MaterialTheme.typography.labelLarge,
@@ -969,7 +995,7 @@ private fun NoticedCard(state: StatsUiState, aiConnected: Boolean, onAskAi: (Str
                         "How did my spending go in $label? Compare it with $previous and my budget, say what changed most, and suggest one or two things I could do differently."
                     }
                     isExpense -> "How did my spending go over $label (${state.start} to ${minOf(state.period.end(), LocalDate.now())})" +
-                        (state.accountName?.let { " in my $it account" } ?: "") + "? What changed most, and what could I do differently?"
+                        (state.accountName?.let { " in my $it " + if (state.accountIds.size == 1) "account" else "accounts" } ?: "") + "? What changed most, and what could I do differently?"
                     else -> "How did my income go over $label (${state.start} to ${minOf(state.period.end(), LocalDate.now())})? Anything worth noticing?"
                 }
                 com.leftovers.app.ui.components.ListRow(
@@ -1022,7 +1048,7 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "calendarChevron")
     val heaviest = state.daily.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }
     // No-spend days: only for spending as a whole, since a day without one category's spending isn't one.
-    val noSpendFrom = if (state.type == TxType.EXPENSE && state.categoryId == null) state.oldest else null
+    val noSpendFrom = if (state.type == TxType.EXPENSE && state.categoryIds.isEmpty()) state.oldest else null
     val noSpend = if (noSpendFrom == null) 0 else state.daily.indices.count { i -> com.leftovers.app.ui.components.noSpendDay(state.month.atDay(i + 1), state.daily[i], noSpendFrom) }
     Glass(Modifier.fillMaxWidth().appear(3)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {

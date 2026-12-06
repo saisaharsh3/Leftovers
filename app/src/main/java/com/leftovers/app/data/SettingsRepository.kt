@@ -34,7 +34,7 @@ data class AppSettings(
     /** Frosted, see-through bars, cards and dialogs; off gives solid surfaces. */
     val glassEffects: Boolean,
     /** How big everything in the app is drawn: text, buttons and spacing together. */
-    val appSize: AppSize = AppSize.MEDIUM,
+    val appSize: AppSize = AppSize.SMALL,
     /** Black background for OLED screens, when the dark theme is in use. */
     val pureBlack: Boolean = false,
     /** Over a photo: liquid glass that bends the picture, or frosted glass, lighter on slower phones. */
@@ -159,7 +159,7 @@ class SettingsRepository(context: Context) {
             themeMode = ThemeMode.entries.firstOrNull { it.name == p[THEME] } ?: ThemeMode.DARK,
             dynamicColor = p[DYNAMIC_COLOR] ?: false,
             glassEffects = p[GLASS_EFFECTS] ?: true,
-            appSize = AppSize.entries.firstOrNull { it.name == p[APP_SIZE] } ?: AppSize.MEDIUM,
+            appSize = AppSize.entries.firstOrNull { it.name == p[APP_SIZE] } ?: AppSize.SMALL,
             pureBlack = p[PURE_BLACK] ?: false,
             liquidGlass = p[LIQUID_GLASS] ?: true,
             backdrop = p[BACKDROP] ?: "AURORA",
