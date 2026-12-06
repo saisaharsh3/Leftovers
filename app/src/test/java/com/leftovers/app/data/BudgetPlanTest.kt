@@ -159,6 +159,36 @@ class BudgetPlanTest {
         assertEquals(10_000, ask.copy(carryChoices = mapOf(aug to true)).breakdownFor(sep, items).carried)
     }
 
+    // A year's budget counts each month's plan once: what one month carries on is already in the next one's plan.
+    @Test fun aRunOfMonthsCountsCarryingOverOnce() {
+        val items = listOf(tx(TxType.EXPENSE, 0, aug))
+        // Spending nothing: Aug 10,000, Sep 20,000, Oct 20,000 each on its own, but only 30,000 was ever planned.
+        assertEquals(30_000, plan.budgetOver(listOf(aug, sep, oct), items))
+        // Starting later takes in what came into the first month.
+        assertEquals(30_000, plan.budgetOver(listOf(sep, oct), items)) // 10,000 carried into Sep + 2 plans
+        assertEquals(plan.budgetFor(oct, items), plan.budgetOver(listOf(oct), items)) // one month: its own budget
+        assertEquals(0, plan.budgetOver(emptyList(), items))
+    }
+
+    @Test fun extraIncomeCountsOnceInARunOfMonths() {
+        val items = listOf(tx(TxType.INCOME, 2_000, sep, addsToBudget = true), tx(TxType.EXPENSE, 12_000, sep))
+        assertEquals(32_000, plan.copy(extraIncome = true).budgetOver(listOf(aug, sep, oct), items))
+    }
+
+    // Only a monthly or yearly budget that starts on the 1st is a calendar month's budget.
+    @Test fun whichBudgetsAreForCalendarMonths() {
+        val items = emptyList<TransactionItem>()
+        assertEquals(20_000, plan.calendarMonthBudget(oct, items)) // its 10,000 and 10,000 carried in
+        assertEquals(0, plan.copy(startDay = 25).calendarMonthBudget(oct, items)) // payday to payday
+        assertEquals(0, plan.copy(monthlyMinor = 0).calendarMonthBudget(oct, items)) // none set
+        val period = BudgetPlan(mode = BudgetMode.PERIOD, periodMinor = 5_000, periodDays = 14, periodFrom = LocalDate.of(2026, 1, 5))
+        assertEquals(0, period.calendarMonthBudget(oct, items))
+        assertEquals(0, period.budgetOver(listOf(aug, sep), items)) // not 2 x 5,000
+        val trip = BudgetPlan(mode = BudgetMode.RANGE, rangeMinor = 20_000, rangeFrom = LocalDate.now(), rangeTo = LocalDate.now().plusDays(10))
+        assertEquals(0, trip.calendarMonthBudget(YearMonth.now(), items))
+        assertEquals(10_000, BudgetPlan(mode = BudgetMode.YEARLY, yearlyMinor = 120_000).calendarMonthBudget(oct, items))
+    }
+
     // Left as Plan and Budget show it: never more than the money in the accounts.
     @Test fun leftShownIsNeverMoreThanTheMoneyThereIs() {
         assertEquals(94_525, leftToShow(140_000, 45_475, available = 202_659)) // plenty there: as it is

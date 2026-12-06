@@ -102,7 +102,7 @@ fun InsightsScreen(view: View) {
         Insights(
             total = current.totalOf(type),
             previous = all.filter { YearMonth.from(it.date) == month.minusMonths(1) }.totalOf(type),
-            budget = if (plan.isSet && plan.cycle(month).start == month.atDay(1)) plan.budgetFor(month, all) else 0L,
+            budget = plan.calendarMonthBudget(month, all),
             categories = current.categoryTotals(type),
             daily = daily.toList(),
             items = ofType,

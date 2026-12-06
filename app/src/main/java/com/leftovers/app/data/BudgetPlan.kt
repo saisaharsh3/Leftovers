@@ -176,6 +176,29 @@ data class BudgetPlan(
         return MonthBudget(baseFor(month, items), income(month), carried)
     }
 
+    /**
+     * Whether [month]'s budget is one for that calendar month, to set a calendar month's figures against (Insights, a
+     * statement, the health score): a monthly or yearly budget whose month starts on the 1st. Not a budget for dates or
+     * a pay period, nor a month that starts on payday.
+     */
+    fun coversCalendarMonth(month: YearMonth): Boolean =
+        isSet && (mode == BudgetMode.MONTHLY || mode == BudgetMode.YEARLY) && cycle(month).start == month.atDay(1)
+
+    /** [month]'s budget for a calendar month's figures, or 0 when it isn't one ([coversCalendarMonth]). */
+    fun calendarMonthBudget(month: YearMonth, items: List<TransactionItem>): Long =
+        if (coversCalendarMonth(month)) budgetFor(month, items) else 0
+
+    /**
+     * The budget across [months] in a row, for a year's figures: each month's plan and extra income, and what was
+     * carried into the first. What one month carries into the next is already in the months' plans, so it isn't
+     * counted twice. 0 when they aren't calendar months' budgets ([coversCalendarMonth]).
+     */
+    fun budgetOver(months: List<YearMonth>, items: List<TransactionItem>): Long {
+        if (months.isEmpty() || months.any { !coversCalendarMonth(it) }) return 0
+        val each = months.sorted().map { breakdownFor(it, items) }
+        return each.sumOf { it.planned + it.income } + each.first().carried
+    }
+
     /** What was left unspent in [month] (never negative). */
     fun leftoverOf(month: YearMonth, items: List<TransactionItem>): Long {
         val spent = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && budgetMonth(it) == month && (mode != BudgetMode.RANGE || range?.let { r -> it.date in r } != false) }.sumOf { it.amountMinor }

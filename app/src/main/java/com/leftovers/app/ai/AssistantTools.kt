@@ -10,6 +10,8 @@ import com.leftovers.app.data.Transfer
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.AccountWithBalance
 import com.leftovers.app.data.openBalances
+import com.leftovers.app.data.availableFor
+import com.leftovers.app.data.billsToPay
 import com.leftovers.app.util.Money
 import com.leftovers.app.util.friendlyLabel
 import kotlinx.coroutines.flow.first
@@ -409,8 +411,15 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                     .put("spent_this_month", major(spent))
                     .put("income_this_month", major(items.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor }))
                 if (s.plan.isSet) {
-                    val b = s.plan.breakdownFor(month, all)
-                    o.put("budget_this_month", JSONObject().put("planned", major(b.planned)).put("extra_income", major(b.income)).put("carried_over", major(b.carried)).put("total", major(b.total)).put("left", major(b.total - spent)))
+                    // As Plan shows it: the budget month (which can start on payday), the spending that uses it up, and
+                    // left never more than the money in the accounts.
+                    val cycle = s.plan.cycleOf(LocalDate.now())
+                    val b = s.plan.breakdownFor(cycle.month, all)
+                    val used = all.filter { it.date in cycle && it.type == TxType.EXPENSE && !it.outOfBudget }.sumOf { it.amountMinor }
+                    val available = accounts.availableFor(s.plan, container.planning.debts.first().billsToPay())
+                    o.put("budget_this_month", JSONObject().put("from", cycle.start.toString()).put("to", cycle.end.toString())
+                        .put("planned", major(b.planned)).put("extra_income", major(b.income)).put("carried_over", major(b.carried)).put("total", major(b.total))
+                        .put("spent", major(used)).put("left", major(com.leftovers.app.data.leftToShow(b.total, used, available))))
                 } else {
                     o.put("budget_this_month", JSONObject.NULL)
                 }
@@ -500,7 +509,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                     val end = m.atEndOfMonth()
                     val since = all.filter { it.date > end && it.date <= today }
                     val days = java.time.temporal.ChronoUnit.DAYS.between(m.atDay(1), minOf(end, today)) + 1
-                    val budget = if (s.plan.isSet && s.plan.cycle(m).start == m.atDay(1)) s.plan.budgetFor(m, all) else 0L
+                    val budget = s.plan.calendarMonthBudget(m, all)
                     return com.leftovers.app.data.FinancialHealth.of(
                         income = inMonth.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor },
                         spent = inMonth.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor },

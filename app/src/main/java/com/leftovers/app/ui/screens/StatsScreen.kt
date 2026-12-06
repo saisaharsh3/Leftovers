@@ -238,7 +238,7 @@ class StatsViewModel(
             // The health score's cushion, as it has always been: with accounts picked, every account's balance.
             val healthBalance = accountList.filter { accountIds.isNotEmpty() || !it.outOfTotal }.sumOf { it.balanceMinor }
             val m = p.anchor
-            val monthBudget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty() && s.plan.isSet && s.plan.cycle(m).start == m.atDay(1)) s.plan.budgetFor(m, everything) else 0L
+            val monthBudget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty()) s.plan.calendarMonthBudget(m, everything) else 0L
             // Financial health (#73): for the money as a whole, so not for one category.
             val owe = debts.openBalances().filter { it.netMinor < 0 }.sumOf { -it.netMinor }
             val thisMonth = YearMonth.from(today)
@@ -263,7 +263,7 @@ class StatsViewModel(
                 if (inPrev.isEmpty()) null else {
                     val since = all.filter { it.date > prev.end() && it.date <= today }
                     val prevMonth = prev.anchor
-                    val prevBudget = if (prev.kind == PeriodKind.MONTH && accountIds.isEmpty() && s.plan.isSet && s.plan.cycle(prevMonth).start == prevMonth.atDay(1)) s.plan.budgetFor(prevMonth, everything) else 0L
+                    val prevBudget = if (prev.kind == PeriodKind.MONTH && accountIds.isEmpty()) s.plan.calendarMonthBudget(prevMonth, everything) else 0L
                     com.leftovers.app.data.FinancialHealth.of(
                         income = inPrev.totalOf(TxType.INCOME),
                         spent = inPrev.totalOf(TxType.EXPENSE),
@@ -285,7 +285,7 @@ class StatsViewModel(
                 type = type,
                 total = current.totalOf(type),
                 previousTotal = before,
-                budget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty() && s.plan.isSet && s.plan.cycle(m).start == m.atDay(1)) s.plan.budgetFor(m, everything) else 0L,
+                budget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty()) s.plan.calendarMonthBudget(m, everything) else 0L,
                 categories = current.categoryTotals(type),
                 daily = if (p.kind == PeriodKind.MONTH) bars else emptyList(),
                 bars = bars,
