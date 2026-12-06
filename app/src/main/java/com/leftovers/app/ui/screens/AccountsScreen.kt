@@ -10,6 +10,7 @@ import com.leftovers.app.data.TxType
 import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -279,6 +280,50 @@ private fun GripHandle(color: androidx.compose.ui.graphics.Color) {
             drawCircle(color, r, androidx.compose.ui.geometry.Offset(x, y))
         }
     }
+}
+
+/** A kind of account as a tile: its icon over a short name, tinted with the account's colour when chosen. */
+@Composable
+private fun KindTile(kind: String, selected: Boolean, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalAppColors.current
+    val bg by animateColorAsState(if (selected) accent.copy(alpha = 0.20f) else c.glass, androidx.compose.animation.core.tween(160), label = "kindBg")
+    val edge by animateColorAsState(if (selected) accent else c.borderBottom, androidx.compose.animation.core.tween(160), label = "kindEdge")
+    val tint by animateColorAsState(if (selected) accent else c.textSecondary, androidx.compose.animation.core.tween(160), label = "kindTint")
+    Column(
+        modifier
+            .pressable(onClick, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(18.dp))
+            .background(bg)
+            .border(if (selected) 1.5.dp else 1.dp, edge, RoundedCornerShape(18.dp))
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(CategoryIcons[kindIcons[kind] ?: "wallet"], contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(
+            kindShort(kind),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) c.textPrimary else c.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun kindShort(kind: String) = when (kind) {
+    com.leftovers.app.data.AccountKind.INVEST -> "Invest"
+    com.leftovers.app.data.AccountKind.THING -> "Things"
+    com.leftovers.app.data.AccountKind.CARD -> "Card"
+    com.leftovers.app.data.AccountKind.LOAN -> "Loan"
+    else -> "Money"
+}
+
+private fun kindHint(kind: String) = when (kind) {
+    com.leftovers.app.data.AccountKind.INVEST -> "Demat, mutual funds, PPF. Money moved in is a transfer, not spending."
+    com.leftovers.app.data.AccountKind.THING -> "A bike, gold, a laptop, at what it's worth. Change its value any time."
+    com.leftovers.app.data.AccountKind.CARD -> "Spending on it adds to what you owe; paying the bill is a transfer."
+    com.leftovers.app.data.AccountKind.LOAN -> "What's left to pay. Each payment from your bank is a transfer to it."
+    else -> "Cash, a bank account or a wallet: money you spend from."
 }
 
 /** The icon a new account gets for what it is, until one's picked. */
@@ -774,9 +819,10 @@ private fun AccountEditor(
                 label = "Name",
             )
             com.leftovers.app.ui.components.FormLabel("What it is")
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Five tiles in one row, an icon over a short name, with what the chosen one means under them.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 com.leftovers.app.data.AccountKind.all.forEach { k ->
-                    Chip(com.leftovers.app.data.AccountKind.label(k), onClick = {
+                    KindTile(k, selected = k == kind, accent = Color(color), modifier = Modifier.weight(1f), onClick = {
                         if (k != kind && initial.id == 0L) {
                             // A new account starts in or out of Home's balance and the budget by what it is, and
                             // with an icon to match; both can still be changed.
@@ -790,9 +836,15 @@ private fun AccountEditor(
                         val shown = com.leftovers.app.data.typedOpening(k, kept)
                         opening = if (shown != 0L) AmountInput.fromMinor(shown) else ""
                         kind = k
-                    }, selected = k == kind)
+                    })
                 }
             }
+            Text(
+                kindHint(kind),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textSecondary,
+                modifier = Modifier.padding(start = 6.dp).animateContentSize(),
+            )
             ListRow(
                 "Currency",
                 subtitle = currency?.let { code -> com.leftovers.app.util.currencyOptions.firstOrNull { it.code == code }?.let { "${it.name} (${it.code})" } ?: code }
