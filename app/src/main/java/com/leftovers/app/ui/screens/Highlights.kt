@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -131,6 +132,13 @@ fun HighlightsScreen(onClose: () -> Unit) {
                 item { Statement(list, 10, h[9].title, h[9].text, dark = false) { Hidden(list, 10) } }
                 item { Statement(list, 11, h[10].title, h[10].text, dark = true) { Chat(list, 11) } }
                 item { PhotoStatement(list, 12, R.drawable.hl_photo_paper, h[11].title, h[11].text) { SizePills() } }
+                item { Statement(list, 13, h[12].title, h[12].text, dark = true) { OwnOwe(list, 13) } }
+                item {
+                    // Only a build that installs its own updates can say there's no need to leave the app.
+                    val u = if (com.leftovers.app.util.SelfUpdate.installer != null) WhatsNew.updatesHeadline else h[13]
+                    Statement(list, 14, u.title, u.text, dark = true) { UpdateDrop(list, 14) }
+                }
+                item { Statement(list, 15, h[14].title, h[14].text, dark = true) { GuideSheet(list, 15) } }
                 item { TheRest(onClose) }
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(12.dp).align(Alignment.TopEnd)) {
@@ -256,7 +264,7 @@ private fun Shot(@DrawableRes shot: Int, modifier: Modifier = Modifier) {
 @Composable
 private fun Statement(list: LazyListState, index: Int, headline: String, line: String, @Suppress("UNUSED_PARAMETER") dark: Boolean, show: @Composable () -> Unit) {
     val p = arrival(list, index)
-    val color = glows[(index - 1).coerceIn(0, glows.lastIndex)]
+    val color = glows[(index - 1).coerceAtLeast(0) % glows.size]
     Column(
         Modifier.fillMaxWidth().background(night).padding(horizontal = 28.dp, vertical = 88.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -483,25 +491,25 @@ private fun ChargeTimeline(list: LazyListState, index: Int) {
     val charges = listOf(3 to "Dec 4", 31 to "Jan 1", 59 to "Jan 29", 87 to "Feb 26")
     val color = Color(0xFF3DD6C6)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1C1C1E)).padding(horizontal = 18.dp, vertical = 20.dp)) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(96.dp)) {
-            val w = maxWidth
-            // The months under the line, with a mark where each begins.
-            listOf(0 to "Dec", 31 to "Jan", 62 to "Feb").forEach { (d, name) ->
-                Box(Modifier.padding(start = w * (d.toFloat() / days)).padding(top = 62.dp)) {
-                    Column {
-                        Box(Modifier.width(1.dp).height(10.dp).background(Color.White.copy(alpha = 0.25f)))
-                        Text(name, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = greyLight)
-                    }
-                }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(76.dp)) {
+            // Every date is placed on a line inset by half a marker each side, so the first and last markers sit on
+            // their dates instead of being pushed in from the card's edges; marks, names and markers share one centre.
+            val half = 26.dp
+            fun at(d: Int) = half + (maxWidth - half * 2) * (d.toFloat() / (days - 1))
+            // The line, with a mark straight under each charge: the dates above say when, so no month names to
+            // line up against.
+            Box(Modifier.padding(top = 61.dp, start = half, end = half).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)))
+            charges.forEachIndexed { i, (d, _) ->
+                val k = ease((p - 0.62f - i * 0.07f) / 0.16f)
+                Box(Modifier.padding(start = at(d) - 0.5.dp, top = 56.dp).width(1.dp).height(12.dp).graphicsLayer { alpha = k }.background(color.copy(alpha = 0.7f)))
             }
-            Box(Modifier.padding(top = 61.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)))
             charges.forEachIndexed { i, (d, label) ->
                 val k = ease((p - 0.62f - i * 0.07f) / 0.16f)
                 // Falls from above and squashes a little as it lands.
                 val land = if (k in 0.01f..0.99f) kotlin.math.sin(k * Math.PI).toFloat() * 0.25f else 0f
                 // The marker sits at the same height whatever the text size; a larger date grows upwards, on one line.
                 Box(
-                    Modifier.padding(start = (w * (d.toFloat() / days) - 26.dp).coerceAtLeast(0.dp)).width(52.dp).height(51.dp).graphicsLayer {
+                    Modifier.padding(start = at(d) - half).width(half * 2).height(51.dp).graphicsLayer {
                         alpha = k
                         translationY = (1f - k) * -90f
                         scaleX = 1f + land
@@ -612,6 +620,148 @@ private fun Ripples() {
                 ) { Text(name, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = if (on) onLime else Color.White) }
             }
         }
+    }
+}
+
+/**
+ * Own & owe: what you own rises in bars from a line, what you owe hangs down from it, one after another, and net
+ * worth counts to what's left between them.
+ */
+@Composable
+private fun OwnOwe(list: LazyListState, index: Int) {
+    val p = arrival(list, index)
+    val go = remember { Animatable(0f) }
+    LaunchedEffect(p > 0.7f) { if (p > 0.7f) go.animateTo(1f, tween(1600, easing = LinearEasing)) }
+    val t = go.value
+    val m = usd
+    val own = listOf(Triple("Bank", 18_400L, Color(0xFF5AB8FF)), Triple("Invest", 9_600L, Color(0xFF3DD6C6)), Triple("Car", 7_000L, Color(0xFFCDF46F)))
+    val owe = listOf(Triple("Card", 1_900L, Color(0xFFFF7A6B)), Triple("Loan", 6_300L, Color(0xFFFF9447)))
+    val top = own.maxOf { it.second }.toFloat()
+    val net = own.sumOf { it.second } - owe.sumOf { it.second }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Net worth", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = greyLight)
+        Text(m.formatWhole((net * ease((t - 0.55f) / 0.45f)).toLong() * 100), style = TextStyle(fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.Bold), color = inkLight)
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth().height(174.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            (own + owe).forEachIndexed { i, (name, amount, color) ->
+                val owed = i >= own.size
+                // Each bar after the one before, overshooting a touch before it settles.
+                val k = ((t - i * 0.1f) / 0.35f).coerceIn(0f, 1f)
+                val grow = if (k >= 1f) 1f else ease(k) + kotlin.math.sin(k * Math.PI).toFloat() * 0.08f
+                val h = 110.dp * (amount / top) * grow
+                Column(Modifier.width(48.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.height(120.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                        if (!owed) Box(Modifier.width(34.dp).height(h).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(color))
+                    }
+                    Box(Modifier.width(48.dp).height(2.dp).background(Color.White.copy(alpha = 0.25f)))
+                    Box(Modifier.height(52.dp).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        if (owed) Box(Modifier.width(34.dp).height(h).clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).background(color.copy(alpha = 0.85f)))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            (own + owe).forEach { (name, _, color) ->
+                Text(name, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), color = color, modifier = Modifier.width(48.dp))
+            }
+        }
+    }
+}
+
+/**
+ * New versions: a phone's screen, and a banner dropping in from its top edge on a spring, its download arrow bobbing;
+ * then it lifts away and comes again, as one does once for each new version.
+ */
+@Composable
+private fun UpdateDrop(list: LazyListState, index: Int) {
+    val p = arrival(list, index)
+    val t = rememberDrift(4200)
+    val shown = p > 0.6f
+    // In for most of the loop, out at the end: a spring-like drop with a small overshoot.
+    val k = if (!shown) 0f else when {
+        t < 0.18f -> { val x = t / 0.18f; ease(x) + kotlin.math.sin(x * Math.PI).toFloat() * 0.12f }
+        t < 0.82f -> 1f
+        else -> 1f - ease((t - 0.82f) / 0.18f)
+    }
+    val bob = kotlin.math.sin(t * Math.PI * 8).toFloat()
+    Box(
+        Modifier.width(250.dp).height(300.dp).clip(RoundedCornerShape(34.dp)).background(Color(0xFF101018))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(34.dp)),
+    ) {
+        // The screen under it: Home's first lines, quiet.
+        Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(90.dp).height(10.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)))
+            Box(Modifier.width(150.dp).height(26.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
+            Box(Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.07f)))
+            Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.05f)))
+        }
+        Row(
+            Modifier.align(Alignment.TopCenter).padding(top = 18.dp, start = 12.dp, end = 12.dp)
+                .graphicsLayer { translationY = (k - 1f) * 120.dp.toPx(); alpha = k.coerceIn(0f, 1f) }
+                .clip(CircleShape).background(Color(0xFF26263A)).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(lime), contentAlignment = Alignment.Center) {
+                Icon(Lucide.Download, contentDescription = null, tint = onLime, modifier = Modifier.size(16.dp).graphicsLayer { translationY = bob * 2.dp.toPx() })
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("Leftovers 1.11 is out", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = inkLight)
+                Text(if (com.leftovers.app.util.SelfUpdate.installer != null) "Tap to install" else "Tap to see what's new", style = TextStyle(fontSize = 12.sp), color = greyLight)
+            }
+        }
+    }
+}
+
+/**
+ * New here: a page's guide rising as a sheet, its icon springing in, then what you can do ticked off line by line.
+ */
+@Composable
+private fun GuideSheet(list: LazyListState, index: Int) {
+    val p = arrival(list, index)
+    val go = remember { Animatable(0f) }
+    LaunchedEffect(p > 0.65f) { if (p > 0.65f) go.animateTo(1f, tween(1800, easing = LinearEasing)) }
+    val t = go.value
+    val rise = ease(t / 0.3f)
+    val pop = ((t - 0.2f) / 0.2f).coerceIn(0f, 1f).let { if (it >= 1f) 1f else ease(it) + kotlin.math.sin(it * Math.PI).toFloat() * 0.25f }
+    val c = Color(0xFF3DD6C6)
+    Column(
+        Modifier.fillMaxWidth().graphicsLayer { translationY = (1f - rise) * 140.dp.toPx(); alpha = rise }
+            .clip(RoundedCornerShape(28.dp)).background(Color(0xFF16161F)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
+            .padding(20.dp),
+    ) {
+        Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(46.dp).graphicsLayer { scaleX = pop; scaleY = pop; rotationZ = (1f - pop) * -24f }.clip(RoundedCornerShape(14.dp)).background(c.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Lucide.Target, contentDescription = null, tint = c, modifier = Modifier.size(22.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("New here", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = lime)
+                Text("Plan", style = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold), color = inkLight)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        listOf("Set a monthly budget", "Keep bills logged for you", "Save for something").forEachIndexed { i, line ->
+            val k = ((t - 0.42f - i * 0.16f) / 0.18f).coerceIn(0f, 1f)
+            Row(Modifier.padding(vertical = 5.dp).graphicsLayer { alpha = 0.25f + 0.75f * k }, verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape).background(if (k > 0.5f) c else Color.White.copy(alpha = 0.1f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Lucide.Check, contentDescription = null, tint = onLime, modifier = Modifier.size(13.dp).graphicsLayer { scaleX = k; scaleY = k }) }
+                Spacer(Modifier.width(12.dp))
+                Text(line, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium), color = inkLight)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier.fillMaxWidth().height(46.dp).graphicsLayer { alpha = ease((t - 0.85f) / 0.15f) }.clip(CircleShape).background(lime),
+            contentAlignment = Alignment.Center,
+        ) { Text("Got it", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = onLime) }
     }
 }
 
