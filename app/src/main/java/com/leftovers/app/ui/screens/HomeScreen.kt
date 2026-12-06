@@ -236,7 +236,7 @@ class HomeViewModel(
             balance = selected?.balanceMinor ?: accountList.filterNot { it.outOfTotal }.sumOf { it.balanceMinor },
             accountCount = accountList.size,
             // Bills and salary aren't tied to an account, so the forecast is only for all money together.
-            forecast = if (selected == null) forecastMonthEnd(accountList.filterNot { it.outOfTotal }.sumOf { it.balanceMinor }, all, recurring, todayDate) else null,
+            forecast = if (selected == null) forecastMonthEnd(accountList.filterNot { it.outOfTotal }.sumOf { it.balanceMinor } - debts.billsToPay(), all, recurring, todayDate) else null,
             accounts = accountList,
             selectedAccount = selected,
             newDailyLimit = s.showNewDailyLimit,

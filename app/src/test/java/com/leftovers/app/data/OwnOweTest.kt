@@ -260,4 +260,86 @@ class OwnOweTest {
         assertEquals(420_000L, s.oweMinor)
         assertEquals(420_000L, s.netWorthMinor)
     }
+
+    private suspend fun spend(amount: Long, account: Long?, type: TxType = TxType.EXPENSE) =
+        db.transactionDao().upsert(Transaction(amountMinor = amount, type = type, categoryId = if (type == TxType.EXPENSE) 1 else 2, epochDay = day, accountId = account))
+
+    /** Every total the app shows has to agree: each breakdown ends at its balance, and net worth only moves by income less spending. */
+    private suspend fun inStep(startWorth: Long) {
+        (1L..4L).forEach { addsUp(it) }
+        val people = db.debtDao().getAll().openBalances()
+        assertEquals(list().sumOf { it.balanceMinor } + people.sumOf { it.netMinor }, sheet().netWorthMinor)
+        val entries = db.transactionDao().getAll()
+        val earned = entries.filter { it.type == TxType.INCOME }.sumOf { it.amountMinor } - entries.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor }
+        assertEquals(startWorth + earned, sheet().netWorthMinor)
+    }
+
+    @Test fun aMonthOfMixedEntriesKeepsEveryTotalInStep() = runBlocking {
+        val start = sheet().netWorthMinor // ₹85,000
+        spend(120_000, 1) // ₹1,200 from the bank
+        inStep(start)
+        spend(250_000, 3) // ₹2,500 on the card
+        inStep(start)
+        notPaidYet(TxType.EXPENSE, 300_000, "Bike dealership") // ₹3,000 to pay later
+        inStep(start)
+        notPaidYet(TxType.INCOME, 5_000_000, "Client") // ₹50,000 fees to come
+        inStep(start)
+        // A ₹1,800 dinner from the bank, split with Nick: your ₹1,200 is spending, his ₹600 is owed.
+        val dinner = spend(120_000, 1)
+        db.debtDao().upsert(Debt(person = "Nick", amountMinor = 60_000, accountId = 1, splitOf = dinner, epochDay = day))
+        inStep(start)
+        db.debtDao().upsert(Debt(person = "Asha", amountMinor = -100_000, accountId = 2, epochDay = day)) // borrowed ₹1,000 in cash
+        inStep(start)
+        db.transferDao().upsert(Transfer(fromAccountId = 1, toAccountId = 3, amountMinor = 1_000_000, epochDay = day)) // ₹10,000 off the card
+        inStep(start)
+        planning.settleUp("Bike dealership", 100_000, accountId = 2, chosen = true, epochDay = day) // ₹1,000 of the bill, in cash
+        inStep(start)
+        planning.settleUp("Client", 2_000_000, accountId = 1, chosen = true, epochDay = day) // ₹20,000 of the fees in
+        inStep(start)
+        planning.settleUp("Nick", 60_000, accountId = 2, chosen = true, epochDay = day) // Nick pays his share in cash
+        inStep(start)
+
+        assertEquals(10_700_000L, balance(1)) // 1,00,000 − 1,200 − 1,200 − 600 − 10,000 + 20,000
+        assertEquals(560_000L, balance(2)) // 5,000 + 1,000 − 1,000 + 600
+        assertEquals(-1_250_000L, balance(3)) // −20,000 − 2,500 + 10,000
+        val s = sheet()
+        assertEquals(14_260_000L, s.ownMinor) // accounts + Client's ₹30,000 still to come
+        assertEquals(1_550_000L, s.oweMinor) // card ₹12,500 + bike ₹2,000 + Asha ₹1,000
+        assertEquals(12_710_000L, s.netWorthMinor) // 85,000 − 7,900 spent + 50,000 earned
+        // Only the bill still to pay comes off Safe to spend; Asha's loan is already in the cash.
+        assertEquals(200_000L, db.debtDao().getAll().billsToPay())
+        assertEquals(10_010_000L - 200_000, list().availableFor(BudgetPlan(), db.debtDao().getAll().billsToPay()))
+    }
+
+    @Test fun payingABillToSomeoneYouLentToSettlesBothWays() = runBlocking {
+        val start = sheet().netWorthMinor
+        db.debtDao().upsert(Debt(person = "Ravi", amountMinor = 50_000, accountId = 1, epochDay = day)) // lent ₹500 from the bank
+        notPaidYet(TxType.EXPENSE, 300_000, "Ravi") // his ₹3,000 repair, not paid yet
+        inStep(start)
+        planning.settleUp("Ravi", 250_000, accountId = 2, chosen = true, epochDay = day) // pay him the ₹2,500 difference
+        inStep(start)
+        assertEquals(250_000L, balance(2))
+        assertEquals(0L, db.debtDao().getAll().billsToPay())
+        assertTrue(db.debtDao().getAll().openBalances().none { it.person == "Ravi" })
+    }
+
+    @Test fun settlingMoreThanIsOwedOnlySettlesWhatsOwed() = runBlocking {
+        notPaidYet(TxType.EXPENSE, 300_000, "Bike dealership")
+        planning.settleUp("Bike dealership", 900_000, accountId = 2, chosen = true, epochDay = day)
+        assertEquals(200_000L, balance(2)) // ₹5,000 − ₹3,000, not − ₹9,000
+        assertEquals(0L, db.debtDao().getAll().billsToPay())
+    }
+
+    @Test fun payingABillNowOrLaterGivesTheSameMonthEnd() = runBlocking {
+        val today = java.time.LocalDate.ofEpochDay(day)
+        fun items() = runBlocking { db.transactionDao().getAll() }
+        fun total() = runBlocking { list().filterNot { it.outOfTotal }.sumOf { it.balanceMinor } }
+        val bill = notPaidYet(TxType.EXPENSE, 300_000, "Bike dealership")
+        val later = forecastMonthEnd(total() - db.debtDao().getAll().billsToPay(), items(), emptyList(), today)
+        // The same bill paid from the bank on the day.
+        db.debtDao().deleteUnpaidFor(bill)
+        db.transactionDao().upsert(db.transactionDao().getById(bill)!!.copy(accountId = 1))
+        val now = forecastMonthEnd(total() - db.debtDao().getAll().billsToPay(), items(), emptyList(), today)
+        assertEquals(now, later)
+    }
 }

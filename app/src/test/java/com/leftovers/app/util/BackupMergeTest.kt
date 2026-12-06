@@ -82,4 +82,21 @@ class BackupMergeTest {
         val twice = BackupMerge.plan(after, backup)
         assertEquals(0, twice.add.transactions.size + twice.add.categories.size + twice.add.goals.size + twice.add.deposits.size + twice.add.debts.size + twice.add.recurring.size)
     }
+
+    @Test fun anEntryNotPaidYetKeepsWhatsOwedForIt() {
+        val restored = BackupMerge.plan(
+            here,
+            BackupMerge.Data(
+                categories = listOf(food),
+                transactions = listOf(Transaction(7, 300_000, TxType.EXPENSE, 1, 20_005, "Bike service")),
+                debts = listOf(
+                    Debt(3, "Bike dealership", -300_000, "Bike service", 20_005, splitOf = 7, unpaid = true),
+                    Debt(4, "Nick", 30_000, "Lunch", 20_005, accountId = 1, splitOf = 99), // a share of a bill not restored
+                ),
+            ),
+        ).add
+        val entry = restored.transactions.single()
+        assertEquals(entry.id, restored.debts.single { it.unpaid }.splitOf)
+        assertEquals(null, restored.debts.single { !it.unpaid }.splitOf)
+    }
 }

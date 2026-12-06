@@ -55,13 +55,15 @@ object BackupMerge {
 
         val haveEntries = existing.transactions.map { listOf(it.epochDay, it.amountMinor, it.type, key(it.note)) }.toMutableSet()
         val transactionIds = nextIds(existing.transactions.map { it.id } + reservedEntryIds)
+        // Entries added here, by their id in the backup, so an entry not paid yet keeps what's owed for it.
+        val entryMap = HashMap<Long, Long>()
         val newTransactions = backup.transactions.mapNotNull { t ->
             val category = categoryMap[t.categoryId] ?: return@mapNotNull null
             if (!haveEntries.add(listOf(t.epochDay, t.amountMinor, t.type, key(t.note)))) {
                 skipped++
                 return@mapNotNull null
             }
-            t.copy(id = transactionIds.next(), categoryId = category, accountId = account(t.accountId), splitOf = null)
+            t.copy(id = transactionIds.next(), categoryId = category, accountId = account(t.accountId), splitOf = null).also { entryMap[t.id] = it.id }
         }
 
         val haveTransfers = existing.transfers.map { listOf(it.epochDay, it.amountMinor, it.fromAccountId, it.toAccountId) }.toMutableSet()
@@ -100,7 +102,7 @@ object BackupMerge {
         val debtIds = nextIds(existing.debts.map { it.id })
         val newDebts = backup.debts.mapNotNull { d ->
             if (!haveDebts.add(listOf(key(d.person), d.epochDay, d.amountMinor, key(d.note)))) return@mapNotNull null
-            d.copy(id = debtIds.next(), accountId = account(d.accountId), splitOf = null)
+            d.copy(id = debtIds.next(), accountId = account(d.accountId), splitOf = if (d.unpaid) d.splitOf?.let { entryMap[it] } else null)
         }
 
         return Plan(Data(newCategories, newAccounts, newTransactions, newTransfers, newRecurring, newGoals, newDeposits, newDebts), skipped)

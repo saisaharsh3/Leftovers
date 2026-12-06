@@ -414,7 +414,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                 } else {
                     o.put("budget_this_month", JSONObject.NULL)
                 }
-                o.put("accounts", JSONArray(accounts.map { JSONObject().put("name", scrub(it.name)).put("balance", major(it.balanceMinor)).put("default", it.id == s.defaultAccountId) }))
+                o.put("accounts", JSONArray(accounts.map { JSONObject().put("name", scrub(it.name)).put("kind", com.leftovers.app.data.AccountKind.label(it.kind)).put("balance", major(it.balanceMinor)).put("default", it.id == s.defaultAccountId) }))
                 o.put("expense_categories", JSONArray(categories.filter { it.type == TxType.EXPENSE }.map { c ->
                     JSONObject().put("name", c.name).also { j -> c.budgetMinor?.let { j.put("monthly_limit", major(it)) } }
                 }))
@@ -570,6 +570,8 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                                 val what = when {
                                     d.repayment && d.amountMinor < 0 -> "$who paid the user back"
                                     d.repayment -> "the user paid $who back"
+                                    d.unpaid && d.amountMinor < 0 -> "a bill the user hasn't paid $who yet, so the user owes $who"
+                                    d.unpaid -> "income $who hasn't paid the user yet, so $who owes the user"
                                     d.splitOf != null && d.amountMinor > 0 -> "$who's share of a bill the user paid, so $who owes the user"
                                     d.amountMinor > 0 -> "the user lent $who money, so $who owes the user"
                                     else -> "the user borrowed from $who, so the user owes $who"
@@ -894,11 +896,14 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             val name = a.getString("person").trim()
             val b = container.planning.debts.first().openBalances().firstOrNull { it.person.equals(name, ignoreCase = true) }
                 ?: throw IllegalArgumentException("Nothing open with \"$name\". Use list_money_owed for the names.")
+            // A bill not paid yet (or income not received) has no account: the money has to go out of (or into) one.
+            val into = if (b.entries.none { it.unpaid }) null else accounts.find { it.id == defaultAccount } ?: accounts.firstOrNull()
+            val where = into?.let { (if (b.netMinor >= 0) " into " else " from ") + it.name }.orEmpty()
             ProposedChange(
                 ChangeKind.OWED,
-                "Settle up with ${b.person}: " + if (b.netMinor >= 0) "they paid back ${money.format(b.netMinor)}" else "you paid back ${money.format(-b.netMinor)}",
+                "Settle up with ${b.person}: " + (if (b.netMinor >= 0) "they paid back ${money.format(b.netMinor)}" else "you paid back ${money.format(-b.netMinor)}") + where,
             ) {
-                container.planning.settle(b.person)
+                if (into != null) container.planning.settleUp(b.person, accountId = into.id, chosen = true) else container.planning.settle(b.person)
                 "Settled"
             }
         }

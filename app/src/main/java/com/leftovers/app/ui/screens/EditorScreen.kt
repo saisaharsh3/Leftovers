@@ -1488,7 +1488,8 @@ fun EditorScreen(
             if (viewModel.isEditing || viewModel.editingTransfer != null) {
                 RoundButton(Lucide.Trash2, "Delete", { confirmDelete = true }, tint = c.negative)
             } else {
-                if (kinds.size <= 2) Spacer(Modifier.size(44.dp))
+                // Balances the button on the left, so a title or two-way toggle sits in the middle.
+                if (kinds.size <= 2 || viewModel.owed) Spacer(Modifier.size(44.dp))
             }
         }
 
