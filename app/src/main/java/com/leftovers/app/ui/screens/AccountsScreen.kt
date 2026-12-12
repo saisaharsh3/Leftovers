@@ -332,7 +332,7 @@ private fun kindShort(kind: String) = when (kind) {
 }
 
 private fun kindHint(kind: String) = when (kind) {
-    com.leftovers.app.data.AccountKind.INVEST -> "Demat, mutual funds, PPF. Money moved in is a transfer, not spending."
+    com.leftovers.app.data.AccountKind.INVEST -> "Demat, mutual funds, PPF, FD, RD. Money moved in is a transfer, not spending."
     com.leftovers.app.data.AccountKind.THING -> "A bike, gold, a laptop, at what it's worth. Change its value any time."
     com.leftovers.app.data.AccountKind.CARD -> "Spending on it adds to what you owe; paying the bill is a transfer."
     com.leftovers.app.data.AccountKind.LOAN -> "What's left to pay. Each payment from your bank is a transfer to it."
@@ -371,9 +371,9 @@ fun AccountsScreen(
     stopping?.let { r ->
         GlassAlertDialog(
             onDismissRequest = { stopping = null },
-            title = { Text("Stop this transfer?") },
-            text = { Text("It won't happen again. The transfers it already made stay as they are.", color = LocalAppColors.current.textSecondary) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { viewModel.stopRepeating(r); stopping = null }) { Text("Stop", color = LocalAppColors.current.negative) } },
+            title = { Text(if (r.once) "Cancel this transfer?" else "Stop this transfer?") },
+            text = { Text(if (r.once) "It won't happen." else "It won't happen again. The transfers it already made stay as they are.", color = LocalAppColors.current.textSecondary) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { viewModel.stopRepeating(r); stopping = null }) { Text(if (r.once) "Cancel it" else "Stop", color = LocalAppColors.current.negative) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { stopping = null }) { Text("Keep", color = LocalAppColors.current.textSecondary) } },
         )
     }
@@ -553,9 +553,10 @@ fun AccountsScreen(
                     )
                 }
             }
-            // Transfers that happen every month (savings on payday), with when each goes next; tap one to stop it.
+            // Transfers that happen every month (savings on payday) or once on a later day (an FD maturing, #97), with
+            // when each goes next and when it last moved money; tap one to stop it.
             if (repeating.isNotEmpty()) {
-                item { SectionHeader("Repeating transfers", Modifier.appear(2)) }
+                item { SectionHeader(if (repeating.all { it.once }) "Scheduled transfers" else "Repeating and scheduled transfers", Modifier.appear(2)) }
                 item {
                     Glass(Modifier.fillMaxWidth().appear(2)) {
                         Column(Modifier.padding(vertical = 6.dp)) {
@@ -565,9 +566,13 @@ fun AccountsScreen(
                                 val to = accounts.find { it.id == r.toAccountId }?.name ?: "?"
                                 ListRow(
                                     title = "$from → $to",
-                                    subtitle = listOf("Every month · next ${r.nextDate().friendlyLabel()}", r.note).filter { it.isNotBlank() }.joinToString(" · "),
+                                    subtitle = listOfNotNull(
+                                        if (r.once) "Once, ${r.nextDate().friendlyLabel()}" else "Every month · next ${r.nextDate().friendlyLabel()}",
+                                        r.lastDate()?.let { "last moved ${it.friendlyLabel()}" },
+                                        r.note,
+                                    ).filter { it.isNotBlank() }.joinToString(" · "),
                                     onClick = { stopping = r },
-                                    trailing = { Text(money.format(r.amountMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary) },
+                                    trailing = { Text(if (r.whole) "All of it" else money.format(r.amountMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary) },
                                 )
                             }
                         }

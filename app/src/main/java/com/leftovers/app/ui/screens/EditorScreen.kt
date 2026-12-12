@@ -931,6 +931,12 @@ class EditorViewModel(
         return java.math.BigDecimal.valueOf(appMinor).divide(r, 0, java.math.RoundingMode.HALF_UP).toLong()
     }
 
+    /** Whether the amount is All of it: everything in account [from], in the app's currency. */
+    fun allOfIt(from: Long?): Boolean {
+        val a = accounts.value.firstOrNull { it.id == from } ?: return false
+        return a.currency == null && foreignCurrency == null && a.balanceMinor > 0 && totalMinor == a.balanceMinor
+    }
+
     /** A transfer needs two different accounts and an amount. */
     val transferReady: Boolean get() = accountId != null && transferTo != null && accountId != transferTo && totalMinor > 0
 
@@ -955,26 +961,30 @@ class EditorViewModel(
         val editing = editingTransfer
         // An entry made into a transfer is one that happened: it doesn't start repeating.
         val repeat = repeatTransfer && editing == null && !isEditing
-        // A one-off transfer moves both balances on the day it's saved, so not one that hasn't happened yet; one
-        // that repeats can start on a later day.
-        if (!repeat && day > LocalDate.now()) {
-            messageHint = "A transfer can't be in the future. Pick today or earlier, or turn on Repeat to start it then."
+        // A new one on a later day (an FD maturing) is set to go once, on that day (#97). A saved transfer
+        // already happened, so it can't move to a later day.
+        val later = !repeat && editing == null && !isEditing && day > LocalDate.now()
+        if (!repeat && !later && day > LocalDate.now()) {
+            messageHint = "A saved transfer can't move to a later day. Pick today or earlier."
             return false
         }
+        // All of it, for one that waits: everything the From account holds on the day, interest and all.
+        val whole = (repeat || later) && allOfIt(from)
         val text = note.trim()
         viewModelScope.launch {
             val names = accounts.value.associate { it.id to it.name }
             val moved = "${describe(amount)} from ${names[from].orEmpty()} to ${names[to].orEmpty()}"
-            if (repeat) {
-                // Every month on its day from this one: this month's goes now if its day has come.
+            if (repeat || later) {
+                // Every month on its day from this one (this month's goes now if its day has come), or once on it.
                 accountRepository.saveRepeating(
                     com.leftovers.app.data.RepeatingTransfer(
                         fromAccountId = from, toAccountId = to, amountMinor = amount, dayOfMonth = day.dayOfMonth,
-                        startMonth = java.time.YearMonth.from(day).toString(), note = text,
+                        startMonth = java.time.YearMonth.from(day).toString(), note = text, once = later, whole = whole,
                     ),
                 )
                 accountRepository.postDueTransfers()
-                onDone("$moved every month on the ${day.dayOfMonth.ordinalText()}")
+                val what = if (whole) "All of ${names[from].orEmpty()} to ${names[to].orEmpty()}" else moved
+                onDone(if (later) "$what on ${day.friendlyLabel()}" else "$what every month on the ${day.dayOfMonth.ordinalText()}")
             } else if (editing != null) {
                 accountRepository.saveTransfer(
                     editing.copy(
@@ -1830,9 +1840,14 @@ fun EditorScreen(
                     }
                     noteChips.take(if (payOff != null || all != null) 1 else 2).forEach { n -> Chip(n, onClick = { viewModel.note = n }) }
                 }
-                if (viewModel.repeatTransfer) {
+                // When it goes, for one that waits; with All of it, what's in the account then, not now.
+                val waits = viewModel.editingTransfer == null && !viewModel.isEditing && viewModel.date > LocalDate.now()
+                if (viewModel.repeatTransfer || waits) {
+                    val whole = if (viewModel.allOfIt(viewModel.accountId)) " · all that's in ${from?.name.orEmpty()} then" else ""
                     Text(
-                        "Every month on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}",
+                        if (viewModel.repeatTransfer) {
+                            "Every month on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}$whole"
+                        } else "Once, on ${viewModel.date.friendlyLabel()}$whole",
                         style = MaterialTheme.typography.labelMedium,
                         color = c.textSecondary,
                         textAlign = TextAlign.Center,

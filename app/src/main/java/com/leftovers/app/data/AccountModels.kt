@@ -195,12 +195,20 @@ data class RepeatingTransfer(
     val everyMonths: Int = 1,
     val note: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** Just once, on its day (an FD maturing): it goes away once it's moved the money (#97). */
+    @ColumnInfo(defaultValue = "0") val once: Boolean = false,
+    /** Moves all that's in the From account on the day, not [amountMinor] (which is what it held when set up). */
+    @ColumnInfo(defaultValue = "0") val whole: Boolean = false,
 ) {
     fun chargeDate(month: java.time.YearMonth): java.time.LocalDate = month.atDay(dayOfMonth.coerceIn(1, month.lengthOfMonth()))
+
+    /** When it last moved money, for a list to show; null before the first time. */
+    fun lastDate(): java.time.LocalDate? = lastPostedMonth?.let { chargeDate(java.time.YearMonth.parse(it)) }
 
     fun isDueIn(month: java.time.YearMonth): Boolean {
         val start = java.time.YearMonth.parse(startMonth)
         if (month < start) return false
+        if (once) return month == start && lastPostedMonth == null
         val months = (month.year - start.year) * 12 + (month.monthValue - start.monthValue)
         return months % everyMonths.coerceAtLeast(1) == 0
     }

@@ -136,6 +136,7 @@ class BackupManager(
                     JSONObject().put("id", r.id).put("from", r.fromAccountId).put("to", r.toAccountId).put("amount", r.amountMinor)
                         .put("day", r.dayOfMonth).put("start", r.startMonth).put("lastPosted", r.lastPostedMonth ?: JSONObject.NULL)
                         .put("every", r.everyMonths).put("note", r.note).put("createdAt", r.createdAt)
+                        .put("once", r.once).put("whole", r.whole)
                 }))
                 put("recurring", JSONArray(dao.recurring().map { r ->
                     JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amountMinor).put("type", r.type.name)
@@ -270,6 +271,7 @@ class BackupManager(
                 RepeatingTransfer(
                     it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getInt("day"), it.getString("start"),
                     it.stringOrNull("lastPosted"), it.optInt("every", 1), it.optString("note"), it.optLong("createdAt", System.currentTimeMillis()),
+                    once = it.optBoolean("once"), whole = it.optBoolean("whole"),
                 )
             }
             val recurring = json.optJSONArray("recurring")?.objects().orEmpty().map {

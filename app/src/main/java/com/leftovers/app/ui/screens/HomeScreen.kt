@@ -124,6 +124,8 @@ data class HomeUiState(
     val monthSpent: Long = 0,
     val monthIncome: Long = 0,
     val upcoming: List<RecurringItem> = emptyList(),
+    /** Transfers set to happen soon, every month or once (#97). */
+    val upcomingTransfers: List<com.leftovers.app.data.RepeatingTransfer> = emptyList(),
     val goals: List<GoalWithSaved> = emptyList(),
     /** Everyone with money still owed either way, largest first. */
     val owed: List<com.leftovers.app.data.PersonBalance> = emptyList(),
@@ -185,10 +187,10 @@ class HomeViewModel(
     val state: StateFlow<HomeUiState> = combine(
         combine(repository.allTransactions, accounts.accounts, ::Pair),
         settings.settings,
-        combine(planning.recurring, planning.debts, ::Pair),
+        combine(planning.recurring, planning.debts, accounts.repeatingTransfers, ::Triple),
         planning.goals,
         sms.suggestions,
-    ) { (all, accountList), s, (recurring, debts), goals, suggestions ->
+    ) { (all, accountList), s, (recurring, debts, repeating), goals, suggestions ->
         val month = YearMonth.now()
         val todayDate = LocalDate.now()
         val items = all.filter { YearMonth.from(it.date) == month }
@@ -223,6 +225,8 @@ class HomeViewModel(
                 .sortedBy { it.toRecurring().nextChargeDate() }
                 .filter { it.toRecurring().nextChargeDate() <= todayDate.plusDays(30) }
                 .take(6),
+            // Transfers set to happen in the next 30 days (#97), every month or once, soonest first.
+            upcomingTransfers = repeating.filter { it.nextDate(todayDate) <= todayDate.plusDays(30) }.sortedBy { it.nextDate(todayDate) },
             goals = goals.filter { !it.reached }.take(5),
             owed = debts.openBalances().filter { it.open },
             // Six entries, a split bill counting as one, with its parts under it as in Activity (#36).
@@ -1148,11 +1152,21 @@ fun HomeScreen(
                 }
             }
 
-            if (state.upcoming.isNotEmpty()) {
+            if (state.upcoming.isNotEmpty() || state.upcomingTransfers.isNotEmpty()) {
                 item { SectionHeader("Upcoming", Modifier.appear(3), action = "Manage", onAction = { onOpenSubscriptions(false) }) }
                 item {
-                    CardStrip(state.upcoming, key = { it.id }, modifier = Modifier.appear(3)) { r, size ->
-                        UpcomingCard(r, size ?: Modifier.width(156.dp), hidden = hiddenSubscription == r.id, onBounds = { upcomingBounds[r.id] = it }) { subscriptionFrom = upcomingBounds[r.id]; viewingSubscription = r.id }
+                    // Subscriptions and transfers together, soonest first.
+                    val today = LocalDate.now()
+                    val cards: List<Any> = remember(state.upcoming, state.upcomingTransfers) {
+                        (state.upcoming.map { it to it.toRecurring().nextChargeDate() } + state.upcomingTransfers.map { it to it.nextDate(today) })
+                            .sortedBy { it.second }.map { it.first }.take(6)
+                    }
+                    CardStrip(cards, key = { if (it is RecurringItem) "s${it.id}" else "t${(it as com.leftovers.app.data.RepeatingTransfer).id}" }, modifier = Modifier.appear(3)) { item, size ->
+                        if (item is RecurringItem) {
+                            UpcomingCard(item, size ?: Modifier.width(156.dp), hidden = hiddenSubscription == item.id, onBounds = { upcomingBounds[item.id] = it }) { subscriptionFrom = upcomingBounds[item.id]; viewingSubscription = item.id }
+                        } else {
+                            UpcomingTransferCard(item as com.leftovers.app.data.RepeatingTransfer, state.accounts, size ?: Modifier.width(156.dp), onClick = onOpenAccounts)
+                        }
                     }
                 }
             }
@@ -1422,6 +1436,46 @@ private fun UpcomingCard(
                 Text(r.toRecurring().nextChargeDate().friendlyLabel(), style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1)
                 Spacer(Modifier.height(8.dp))
                 Text(amount, style = MaterialTheme.typography.titleMedium, color = tint)
+            }
+        }
+    }
+}
+
+/** A transfer set to happen soon, among Upcoming: its accounts, its day, and how much (or All of it). Opens Accounts. */
+@Composable
+private fun UpcomingTransferCard(
+    r: com.leftovers.app.data.RepeatingTransfer,
+    accounts: List<com.leftovers.app.data.AccountWithBalance>,
+    size: Modifier,
+    onClick: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    val from = accounts.firstOrNull { it.id == r.fromAccountId }?.name ?: "?"
+    val to = accounts.firstOrNull { it.id == r.toAccountId }?.name ?: "?"
+    val title = r.note.ifBlank { "$from → $to" }
+    val sub = r.nextDate().friendlyLabel() + if (r.note.isBlank()) "" else " · $from → $to"
+    val amount = if (r.whole) "All of it" else money.format(r.amountMinor)
+    Glass(size, shape = RoundedCornerShape(24.dp), onClick = onClick) {
+        if (size === WideCard) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Lucide.ArrowRightLeft, c.textPrimary, size = 44.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(amount, style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+            }
+        } else {
+            Column(Modifier.padding(16.dp)) {
+                IconTile(Lucide.ArrowRightLeft, c.textPrimary, size = 36.dp)
+                Spacer(Modifier.height(12.dp))
+                Text(title, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                Text(amount, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
             }
         }
     }
