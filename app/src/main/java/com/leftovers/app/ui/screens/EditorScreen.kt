@@ -650,6 +650,8 @@ class EditorViewModel(
                     if (foreignCurrency == null) useForeign(code, lastRate(code))
                 }
             }
+            // A payment detected in another currency ("USD 12.99 spent") opens in it, at the rate last used for it.
+            if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
             // From an account's Transfer button: the Transfer page, with that account filled in.
             savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
             // A saved transfer, to change or delete.

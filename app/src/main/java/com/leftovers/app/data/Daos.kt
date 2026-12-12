@@ -225,6 +225,9 @@ interface TransferDao {
     @Upsert
     suspend fun upsert(transfer: Transfer)
 
+    @androidx.room.Insert
+    suspend fun insert(transfer: Transfer): Long
+
     @Delete
     suspend fun delete(transfer: Transfer)
 
@@ -263,6 +266,9 @@ interface SmsDao {
 
     @Query("SELECT accountId FROM sms_suggestions WHERE id = :id")
     suspend fun accountIdFor(id: Long): Long?
+
+    @Query("SELECT currency FROM sms_suggestions WHERE id = :id")
+    suspend fun currencyFor(id: Long): String?
 
     @Query("SELECT COUNT(*) FROM sms_suggestions WHERE body = :body")
     suspend fun countWithBody(body: String): Int
