@@ -340,11 +340,17 @@ fun GoalDetailScreen(
                 Glass(Modifier.sharedContainer("goal-${g.id}").fillMaxWidth(), strong = true, shape = RoundedCornerShape(32.dp)) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         ProgressRing(g.fraction, Color(g.color), size = 190.dp, thickness = 12.dp) {
-                            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                            // Kept inside the ring: a long amount (₹1,50,000.00) is drawn smaller instead of over it.
+                            val inside = 140.dp
+                            Column(Modifier.align(Alignment.Center).width(inside), horizontalAlignment = Alignment.CenterHorizontally) {
                                 BareIcon(g.emoji, g.color, 26.dp)
                                 Spacer(Modifier.height(6.dp))
-                                RollingText(money.format(g.savedMinor), MaterialTheme.typography.headlineMedium, c.textPrimary)
-                                Text("of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                                val saved = money.format(g.savedMinor)
+                                RollingText(saved, fitWidth(saved, MaterialTheme.typography.headlineMedium, inside), c.textPrimary)
+                                Text(
+                                    "of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                                    maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.bodySmall),
+                                )
                             }
                         }
                         Spacer(Modifier.height(18.dp))
@@ -688,4 +694,14 @@ private fun ProductCard(
             PrimaryButton(if (checking) "Checking…" else if (links.size > 1) "Check prices" else "Check price", onCheck, Modifier.fillMaxWidth(), enabled = !checking, icon = Lucide.RotateCcw)
         }
     }
+}
+
+/** [style], made smaller if [text] would be wider than [width] in it. */
+@Composable
+private fun fitWidth(text: String, style: androidx.compose.ui.text.TextStyle, width: Dp): androidx.compose.ui.text.TextStyle {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val max = with(density) { width.toPx() }
+    val wide = remember(text, style) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toFloat() }
+    return if (wide <= max) style else style.copy(fontSize = style.fontSize * (max / wide * 0.98f))
 }

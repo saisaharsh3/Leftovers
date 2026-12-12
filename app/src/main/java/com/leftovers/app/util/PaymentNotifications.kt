@@ -163,8 +163,9 @@ object NotificationParser {
         val body = listOf(title, text).filter { it.isNotBlank() }.joinToString(". ")
         if (body.isBlank() || notAPayment.containsMatchIn(body)) return null
         val amount = MoneyText.find(body) ?: return null
-        sentYou.find(title)?.let { return SmsParser.Parsed(amount, it.groupValues[1].trim(), isIncome = true) }
-        sentYou.find(text)?.let { return SmsParser.Parsed(amount, it.groupValues[1].trim(), isIncome = true) }
+        val currency = MoneyText.paidAmount(body)?.currency
+        sentYou.find(title)?.let { return SmsParser.Parsed(amount, it.groupValues[1].trim(), isIncome = true, currency = currency) }
+        sentYou.find(text)?.let { return SmsParser.Parsed(amount, it.groupValues[1].trim(), isIncome = true, currency = currency) }
         return SmsParser.parse(body)
     }
 }
@@ -207,12 +208,13 @@ class PaymentNotificationListener : NotificationListenerService() {
                     receivedAt = at,
                     source = SmsSuggestion.SOURCE_APP,
                     isIncome = parsed.isIncome,
+                    currency = parsed.currency?.takeIf { it != s.currencyCode },
                     // The account picked for this app, else the one the message names (last digits or name).
                     accountId = apps.accountFor(pkg)?.takeIf { id -> container.accounts.accounts.first().any { it.id == id } }
                         ?: container.accounts.accounts.first().matchFor("$title $text")?.id,
                 ),
             )
-            val amount = (if (parsed.isIncome) "income " else "") + Money(s.currencyCode).format(parsed.amountMinor)
+            val amount = (if (parsed.isIncome) "income " else "") + Money(parsed.currency ?: s.currencyCode).format(parsed.amountMinor)
             DetectionLog.add(applicationContext, "App", app, if (added) "Suggested $amount" else "$amount was already logged or suggested")
         }
     }
