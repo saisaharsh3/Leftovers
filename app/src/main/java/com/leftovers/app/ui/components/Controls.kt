@@ -550,9 +550,9 @@ fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modi
 }
 
 @Composable
-fun MonthSwitcher(month: YearMonth, onChange: (YearMonth) -> Unit, modifier: Modifier = Modifier) {
+fun MonthSwitcher(month: YearMonth, onChange: (YearMonth) -> Unit, modifier: Modifier = Modifier, startDay: Int = 1) {
     val c = LocalAppColors.current
-    val isCurrent = month >= YearMonth.now()
+    val isCurrent = month >= com.leftovers.app.data.BudgetMonths.of(java.time.LocalDate.now(), startDay)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(Lucide.ChevronLeft, "Previous month", { onChange(month.minusMonths(1)) }, size = 40.dp)
         AnimatedContent(
@@ -565,7 +565,9 @@ fun MonthSwitcher(month: YearMonth, onChange: (YearMonth) -> Unit, modifier: Mod
             modifier = Modifier.weight(1f),
             label = "month",
         ) { m ->
-            Text(m.label(), style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            // A month from the budget's start day is named by its dates (#96): "10 Dec – 9 Jan".
+            val name = if (startDay <= 1) m.label() else com.leftovers.app.data.InsightsPeriod(com.leftovers.app.data.PeriodKind.MONTH, m, startDay = startDay).label()
+            Text(name, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         RoundButton(Lucide.ChevronRight, "Next month", { onChange(month.plusMonths(1)) }, size = 40.dp, enabled = !isCurrent)
     }

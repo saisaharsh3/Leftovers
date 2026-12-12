@@ -134,8 +134,17 @@ interface GoalDao {
 
 @Dao
 interface CategoryDao {
-    @Query("SELECT * FROM categories ORDER BY id")
+    @Query("SELECT * FROM categories ORDER BY position, id")
     fun observeAll(): Flow<List<Category>>
+
+    @androidx.room.Insert
+    suspend fun insert(category: Category): Long
+
+    @Query("UPDATE categories SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: Long, position: Int)
+
+    @Query("SELECT COALESCE(MAX(position), 0) FROM categories")
+    suspend fun maxPosition(): Int
 
     @Query("SELECT * FROM categories WHERE id = :id")
     suspend fun getById(id: Long): Category?

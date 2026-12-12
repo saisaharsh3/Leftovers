@@ -26,19 +26,37 @@ data class InsightsPeriod(
     val anchor: YearMonth = YearMonth.now(),
     val from: LocalDate? = null,
     val to: LocalDate? = null,
+    /** The day months start on, the budget's (#96); 1 for calendar months. Years stay calendar years. */
+    val startDay: Int = 1,
 ) {
+    private fun monthStart(m: YearMonth) = BudgetMonths.start(m, startDay)
+    private fun monthEnd(m: YearMonth) = BudgetMonths.end(m, startDay)
+
+    /** The day its bars' months start on: the budget's for months, the 1st for a year, all time or picked dates. */
+    val barStartDay: Int get() = if (kind == PeriodKind.MONTH || kind == PeriodKind.THREE_MONTHS || kind == PeriodKind.SIX_MONTHS) startDay else 1
+
+    /** The same period with months starting on [day], moved back if needed so it has started by [today]. */
+    fun startingOn(day: Int, today: LocalDate = LocalDate.now()): InsightsPeriod {
+        var p = copy(startDay = BudgetMonths.day(day))
+        if (p.kind == PeriodKind.MONTH || p.kind == PeriodKind.THREE_MONTHS || p.kind == PeriodKind.SIX_MONTHS) {
+            // "This month" was named by the calendar: before the start day, it's still last month's budget month.
+            if (p.anchor > BudgetMonths.of(today, p.startDay)) p = p.copy(anchor = BudgetMonths.of(today, p.startDay))
+        }
+        return p
+    }
+
     /** The first day; for [PeriodKind.ALL], the day of the oldest entry ([oldest]). */
     fun start(oldest: LocalDate? = null): LocalDate = when (kind) {
-        PeriodKind.MONTH -> anchor.atDay(1)
-        PeriodKind.THREE_MONTHS -> anchor.minusMonths(2).atDay(1)
-        PeriodKind.SIX_MONTHS -> anchor.minusMonths(5).atDay(1)
+        PeriodKind.MONTH -> monthStart(anchor)
+        PeriodKind.THREE_MONTHS -> monthStart(anchor.minusMonths(2))
+        PeriodKind.SIX_MONTHS -> monthStart(anchor.minusMonths(5))
         PeriodKind.YEAR -> LocalDate.of(anchor.year, 1, 1)
         PeriodKind.ALL -> oldest ?: LocalDate.now().withDayOfMonth(1)
         PeriodKind.DATES -> from ?: LocalDate.now()
     }
 
     fun end(): LocalDate = when (kind) {
-        PeriodKind.MONTH, PeriodKind.THREE_MONTHS, PeriodKind.SIX_MONTHS -> anchor.atEndOfMonth()
+        PeriodKind.MONTH, PeriodKind.THREE_MONTHS, PeriodKind.SIX_MONTHS -> monthEnd(anchor)
         PeriodKind.YEAR -> LocalDate.of(anchor.year, 12, 31)
         PeriodKind.ALL -> LocalDate.now()
         PeriodKind.DATES -> to ?: LocalDate.now()
@@ -77,6 +95,14 @@ data class InsightsPeriod(
     /** What the period is called: "November 2026", "Sep – Nov 2026", "2026", "All time", "3 – 17 Nov". */
     fun label(): String {
         fun month(m: YearMonth, style: TextStyle) = m.month.getDisplayName(style, Locale.getDefault())
+        // Months from a start day of their own are named by their dates: "10 Dec – 9 Jan".
+        // Into a new year, the year once at the end: "10 Dec – 9 Jan 2027".
+        if (startDay > 1 && kind in listOf(PeriodKind.MONTH, PeriodKind.THREE_MONTHS, PeriodKind.SIX_MONTHS)) {
+            val a = start()
+            val b = end()
+            val day = DateTimeFormatter.ofPattern("d MMM")
+            return if (a.year == b.year) "${a.format(day)} – ${b.format(day)}" else "${a.format(day)} – ${b.format(DateTimeFormatter.ofPattern("d MMM yyyy"))}"
+        }
         return when (kind) {
             PeriodKind.MONTH -> "${month(anchor, TextStyle.FULL)} ${anchor.year}"
             PeriodKind.THREE_MONTHS, PeriodKind.SIX_MONTHS -> {
@@ -86,17 +112,17 @@ data class InsightsPeriod(
             }
             PeriodKind.YEAR -> "${anchor.year}"
             PeriodKind.ALL -> "All time"
-            PeriodKind.DATES -> {
-                val a = start()
-                val b = end()
-                val day = DateTimeFormatter.ofPattern("d MMM")
-                when {
-                    a == b -> a.format(DateTimeFormatter.ofPattern("d MMM yyyy"))
-                    a.year != b.year -> a.format(DateTimeFormatter.ofPattern("d MMM yyyy")) + " – " + b.format(DateTimeFormatter.ofPattern("d MMM yyyy"))
-                    a.month == b.month -> "${a.dayOfMonth} – ${b.format(day)}"
-                    else -> "${a.format(day)} – ${b.format(day)}"
-                }
-            }
+            PeriodKind.DATES -> dates(start(), end())
+        }
+    }
+
+    private fun dates(a: LocalDate, b: LocalDate): String {
+        val day = DateTimeFormatter.ofPattern("d MMM")
+        return when {
+            a == b -> a.format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+            a.year != b.year -> a.format(DateTimeFormatter.ofPattern("d MMM yyyy")) + " – " + b.format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+            a.month == b.month -> "${a.dayOfMonth} – ${b.format(day)}"
+            else -> "${a.format(day)} – ${b.format(day)}"
         }
     }
 
@@ -165,9 +191,9 @@ data class MonthInOut(val month: YearMonth, val inMinor: Long, val outMinor: Lon
 }
 
 /** Income and spending for each month from [first] to [last], months with nothing included. */
-fun monthlyInOut(entries: List<TransactionItem>, first: YearMonth, last: YearMonth): List<MonthInOut> {
+fun monthlyInOut(entries: List<TransactionItem>, first: YearMonth, last: YearMonth, startDay: Int = 1): List<MonthInOut> {
     if (first > last) return emptyList()
-    val byMonth = entries.groupBy { YearMonth.from(it.date) }
+    val byMonth = entries.groupBy { BudgetMonths.of(it.date, startDay) }
     val out = ArrayList<MonthInOut>()
     var m = first
     while (m <= last) {

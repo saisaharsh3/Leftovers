@@ -106,6 +106,7 @@ class BackupManager(
                         .put("addsToBudget", c.addsToBudget)
                         .put("bucket", c.bucket ?: JSONObject.NULL)
                         .put("hidden", c.hidden)
+                        .put("position", c.position).put("favourite", c.favourite)
                 }))
                 // Icons made from the user's own pictures: small, so always included.
                 CustomIcons.export(context, dao.categories().map { it.emoji } + dao.accounts().map { it.icon } + dao.goals().map { it.emoji })
@@ -239,7 +240,9 @@ class BackupManager(
                 val name = it.getString("name")
                 // Older backups predate the flag: use the same default as the database migration.
                 val adds = it.optBoolean("addsToBudget", type == TxType.INCOME && name != "Salary")
-                Category(it.getLong("id"), name, it.getString("icon"), it.getLong("color"), type, it.longOrNull("budget"), adds, it.stringOrNull("bucket"), it.optBoolean("hidden", false))
+                Category(it.getLong("id"), name, it.getString("icon"), it.getLong("color"), type, it.longOrNull("budget"), adds, it.stringOrNull("bucket"), it.optBoolean("hidden", false),
+                    // Older backups have no order of their own: the order they were made in, as after the migration.
+                    it.optInt("position", it.getLong("id").toInt()), it.optBoolean("favourite", false))
             }
             val accounts = json.optJSONArray("accounts")?.objects().orEmpty().map {
                 Account(
