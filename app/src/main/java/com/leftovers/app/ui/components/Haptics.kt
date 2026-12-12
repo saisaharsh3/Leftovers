@@ -9,30 +9,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalView
 
 /**
- * Short haptics for the moments that matter, played on the motor at the strength chosen in Settings (the phone's
- * own effect where its strength can't be set), and following the phone's touch-feedback setting. Fired on the same frame as
+ * Short haptics for the moments that matter, each the phone's own effect for that kind of moment, so it
+ * matches the rest of the system and follows the user's touch-feedback setting. Fired on the same frame as
  * the change it belongs to, and kept to real outcomes (saved, deleted, switched, chosen) so it stays meaningful.
  */
 object Haptics {
     /** Set from Settings: off, the app vibrates for nothing. */
     @Volatile var enabled: Boolean = true
 
-    /** Low (0), medium (1) or high (2), from Settings. */
+    /** Low (0), medium (1) or high (2), from Settings. Medium is the phone's own effects. */
     @Volatile var level: Int = 1
-
-    /**
-     * The motor's strength at [level]. All three play on the motor, so they step up evenly: the phone's own
-     * effects can be stronger than a full-strength click on some phones, which made Medium feel like High.
-     */
-    fun strength(level: Int): Float = when (level) { 0 -> 0.45f; 2 -> 1f; else -> 0.72f }
 
     /** How a moment feels, for Low and High, which play it on the motor at their own strength. */
     enum class Feel { TICK, CLICK, DOUBLE, HEAVY }
 
-    /** [kind] on the motor at the chosen strength, or the phone's own effect [type] where the motor can't be set. */
+    /** The phone's own effect [type] at Medium, or [kind] played lighter or stronger; nothing if haptics are off. */
     fun feel(view: View, type: Int, kind: Feel = feelOf(type)) {
         if (!enabled) return
-        if (!motor(view, kind, strength(level))) view.performHapticFeedback(type)
+        if (level == 1 || !motor(view, kind, if (level == 0) 0.3f else 1f)) view.performHapticFeedback(type)
     }
 
     private fun feelOf(type: Int): Feel = when (type) {
@@ -72,7 +66,7 @@ object Haptics {
         return VibrationEffect.startComposition().apply {
             when (kind) {
                 Feel.TICK -> addPrimitive(tick, scale)
-                Feel.CLICK -> addPrimitive(click, scale)
+                Feel.CLICK -> addPrimitive(click, scale * 0.8f)
                 Feel.DOUBLE -> { addPrimitive(click, scale * 0.7f); addPrimitive(click, scale, 70) }
                 Feel.HEAVY -> addPrimitive(heavy, scale)
             }
@@ -84,10 +78,9 @@ object Haptics {
         if (!vibrator.hasAmplitudeControl()) return null
         val amplitude = (255 * scale).toInt().coerceIn(1, 255)
         return when (kind) {
-            // Long enough to be felt at Low: a motor barely starts in under 10 ms at a weak amplitude.
-            Feel.TICK -> VibrationEffect.createOneShot(10, amplitude)
-            Feel.CLICK -> VibrationEffect.createOneShot(16, amplitude)
-            Feel.HEAVY -> VibrationEffect.createOneShot(30, amplitude)
+            Feel.TICK -> VibrationEffect.createOneShot(8, amplitude)
+            Feel.CLICK -> VibrationEffect.createOneShot(14, amplitude)
+            Feel.HEAVY -> VibrationEffect.createOneShot(26, amplitude)
             Feel.DOUBLE -> VibrationEffect.createWaveform(longArrayOf(0, 12, 60, 16), intArrayOf(0, (amplitude * 0.7f).toInt().coerceAtLeast(1), 0, amplitude), -1)
         }
     }
@@ -133,7 +126,8 @@ object Haptics {
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastDetent < 25) return
         lastDetent = now
-        if (!motor(view, Feel.TICK, strength(level), plain = true)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val scale = when (level) { 0 -> 0.35f; 2 -> 1f; else -> 0.65f }
+        if (!motor(view, Feel.TICK, scale, plain = true)) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     /** A small step, like Undo. */

@@ -103,15 +103,7 @@ class TransactionRepository(
         transactionDao.expenseTotalForCategory(categoryId, month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay())
 
     suspend fun getCategory(id: Long): Category? = categoryDao.getById(id)
-    /** A new category goes to the end of the user's order. */
-    suspend fun saveCategory(category: Category) =
-        categoryDao.upsert(if (category.id != 0L) category else category.copy(position = categoryDao.maxPosition() + 1))
-
-    /** Adds [category] at the end of the user's order and returns its id. */
-    suspend fun addCategory(category: Category): Long = categoryDao.insert(category.copy(id = 0, position = categoryDao.maxPosition() + 1))
-
-    /** The user's own order (#93), first to last. */
-    suspend fun reorderCategories(ids: List<Long>) = ids.forEachIndexed { i, id -> categoryDao.setPosition(id, i) }
+    suspend fun saveCategory(category: Category) = categoryDao.upsert(category)
     suspend fun setCategoryBudget(id: Long, budgetMinor: Long?) = categoryDao.setBudget(id, budgetMinor)
 
     /** Deletes the category, or returns how many entries still use it (and deletes nothing). */

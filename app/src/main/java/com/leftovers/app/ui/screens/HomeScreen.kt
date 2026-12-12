@@ -167,9 +167,6 @@ data class HomeUiState(
     /** Every subscription, and every entry: to tell a detected payment that's a subscription's, paid late. */
     val recurring: List<RecurringItem> = emptyList(),
     val entries: List<TransactionItem> = emptyList(),
-    /** For detected payments: the account they go to when none is named, and the rates last used for other currencies. */
-    val defaultAccountId: Long? = null,
-    val foreignRates: Map<String, String> = emptyMap(),
 )
 
 /** A subscription paid by hand whose day has come: which [month]'s, and its [date]. */
@@ -180,7 +177,7 @@ class HomeViewModel(
     private val settings: SettingsRepository,
     private val planning: PlanningRepository,
     private val sms: SmsRepository,
-    private val accounts: AccountRepository,
+    accounts: AccountRepository,
 ) : ViewModel() {
     val state: StateFlow<HomeUiState> = combine(
         combine(repository.allTransactions, accounts.accounts, ::Pair),
@@ -248,8 +245,6 @@ class HomeViewModel(
             forecast = if (selected == null) forecastMonthEnd(accountList.filterNot { it.outOfTotal }.sumOf { it.balanceMinor } - debts.billsToPay(), all, recurring, todayDate) else null,
             accounts = accountList,
             selectedAccount = selected,
-            defaultAccountId = s.defaultAccountId,
-            foreignRates = s.foreignRates,
             newDailyLimit = s.showNewDailyLimit,
             due = recurring.filter { it.active && it.manual }.mapNotNull { r ->
                 r.toRecurring().dueDate(todayDate)?.let { DueBill(r, it) }
@@ -362,8 +357,6 @@ class HomeViewModel(
 
     /** Review (swiped right): added as it reads, on its own day and account, with its usual category. [onDone] gets the Undo. */
     fun reviewAdd(s: SmsSuggestion, onDone: (suspend () -> Unit) -> Unit) {
-        // Money between your own accounts goes in as a transfer.
-        state.value.let { st -> com.leftovers.app.util.DetectedMoves.between(s, st.accounts, st.defaultAccountId) }?.let { return addMove(s, it, onDone) }
         viewModelScope.launch {
             val t = addDetected(s) ?: return@launch
             onDone {
@@ -389,42 +382,12 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * Money between your own accounts, as a transfer from one to the other, on its own day: neither spending nor
-     * income. [onDone] gets the Undo.
-     */
-    fun addMove(s: SmsSuggestion, between: com.leftovers.app.util.DetectedMoves.Between, onDone: (suspend () -> Unit) -> Unit) {
-        viewModelScope.launch {
-            val t = com.leftovers.app.data.Transfer(
-                fromAccountId = between.from.id,
-                toAccountId = between.to.id,
-                amountMinor = s.amountMinor,
-                epochDay = s.epochDay,
-                note = s.merchant,
-            )
-            val id = accounts.addTransfer(t)
-            sms.dismiss(s.id)
-            onDone {
-                accounts.deleteTransfer(t.copy(id = id))
-                sms.putBack(s)
-            }
-        }
-    }
-
-    /**
-     * A detected payment as an entry, on its own day and account, with the category it had before. One in another
-     * currency is added at the rate last used for it, keeping what was paid in that currency; with no rate yet, it
-     * isn't added (it opens to be checked instead).
-     */
+    /** A detected payment as an entry, on its own day and account, with the category it had before. */
     private suspend fun addDetected(s: SmsSuggestion): com.leftovers.app.data.Transaction? {
-        val st = settings.settings.first()
-        val amount = com.leftovers.app.util.DetectedMoves.inAppCurrency(s, st.foreignRates) ?: return null
         val category = guessCategory(s) ?: return null
-        val account = s.accountId ?: st.defaultAccountId
+        val account = s.accountId ?: settings.settings.first().defaultAccountId
         val t = com.leftovers.app.data.Transaction(
-            amountMinor = amount,
-            foreignMinor = s.currency?.let { s.amountMinor },
-            foreignCurrency = s.currency,
+            amountMinor = s.amountMinor,
             type = if (s.isIncome) TxType.INCOME else TxType.EXPENSE,
             categoryId = category.id,
             epochDay = s.epochDay,
@@ -1598,11 +1561,6 @@ fun DetectedRows(
     // What ✓ does: settled as a payback or a subscription's payment when it looks
     // like one, so it isn't counted as income or spending twice; otherwise added as it reads.
     fun confirm(s: SmsSuggestion) {
-        // Money between your own accounts: a transfer. In another currency with no rate yet: opened to add one.
-        com.leftovers.app.util.DetectedMoves.between(s, state.accounts, state.defaultAccountId)?.let { b ->
-            return viewModel.addMove(s, b) { restore -> undo.show("Moved to ${b.to.name}", restore) }
-        }
-        if (com.leftovers.app.util.DetectedMoves.inAppCurrency(s, state.foreignRates) == null) return onReviewSms(s)
         val back = com.leftovers.app.util.Payback.find(s.merchant, s.amountMinor, s.isIncome, state.owed)
         val waits = if (back != null) null else com.leftovers.app.data.SubscriptionMatch.waiting(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring)
         val late = if (back != null || waits != null) null else com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries)
@@ -1628,15 +1586,9 @@ fun DetectedRows(
             else com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries)
         }
         val where = s.sender.ifBlank { if (s.source == SmsSuggestion.SOURCE_EMAIL) "email" else if (s.source == SmsSuggestion.SOURCE_APP) "payment app" else "bank SMS" }
-        val move = remember(s, state.accounts, state.defaultAccountId) { com.leftovers.app.util.DetectedMoves.between(s, state.accounts, state.defaultAccountId) }
-        val converted = remember(s, state.foreignRates) { com.leftovers.app.util.DetectedMoves.inAppCurrency(s, state.foreignRates) }
         ListRow(
             title = s.merchant.ifBlank { if (s.isIncome) "Money in" else "Bank payment" },
-            subtitle = if (move != null) {
-                "${move.from.name} → ${move.to.name} · " + where
-            } else if (s.currency != null) {
-                (if (converted != null) "About ${money.format(converted)}" else "In ${s.currency}: tap to add the rate") + " · " + where
-            } else if (back != null) {
+            subtitle = if (back != null) {
                 (if (s.isIncome) "${back.person} paying you back?" else "Paying ${back.person} back?") + " · " + where
             } else if (waits != null) {
                 "Your ${waits.subscription.name}? · " + where
@@ -1661,10 +1613,8 @@ fun DetectedRows(
             },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // In the currency it was paid in, when that isn't the app's.
-                    val shown = s.currency?.let { com.leftovers.app.util.Money(it, money.exact).format(s.amountMinor) } ?: money.format(s.amountMinor)
                     Text(
-                        if (s.isIncome) "+$shown" else shown,
+                        if (s.isIncome) "+" + money.format(s.amountMinor) else money.format(s.amountMinor),
                         style = MaterialTheme.typography.titleSmall,
                         color = if (s.isIncome) c.positive else c.textPrimary,
                     )
@@ -1672,8 +1622,6 @@ fun DetectedRows(
                     RoundButton(
                         Lucide.Check,
                         when {
-                            move != null -> "Add as a transfer to ${move.to.name}"
-                            converted == null -> "Add the rate for ${s.currency}"
                             back != null -> if (s.isIncome) "${back.person} paid you back" else "You paid ${back.person} back"
                             waits != null -> "That's ${waits.subscription.name}"
                             late != null -> "Move ${late.subscription.name} to this day"
@@ -1694,7 +1642,6 @@ fun DetectedRows(
 
 /** A detected payment that's just spending or income: not a payback or a subscription's payment, which need a look. */
 fun plainDetected(s: SmsSuggestion, state: HomeUiState): Boolean =
-    s.move == null && s.currency == null &&
     com.leftovers.app.util.Payback.find(s.merchant, s.amountMinor, s.isIncome, state.owed) == null &&
         com.leftovers.app.data.SubscriptionMatch.waiting(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring) == null &&
         com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries) == null

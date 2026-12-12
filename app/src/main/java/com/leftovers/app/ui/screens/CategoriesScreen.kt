@@ -84,12 +84,6 @@ class CategoriesViewModel(private val repository: TransactionRepository, setting
         viewModelScope.launch { repository.saveCategory(category) }
     }
 
-    /** [ordered] is one tab's shown categories in their new order; the rest keep their places after them. */
-    fun reorder(ordered: List<Category>) {
-        val moved = ordered.map { it.id }.toSet()
-        viewModelScope.launch { repository.reorderCategories(ordered.map { it.id } + categories.value.filter { it.id !in moved }.map { it.id }) }
-    }
-
     /** Calls [onBlocked] with the usage count if the category is still in use. */
     fun delete(category: Category, onBlocked: (Int) -> Unit) {
         viewModelScope.launch {
@@ -110,7 +104,6 @@ fun CategoriesScreen(
     var tab by rememberSaveable { mutableStateOf(TxType.EXPENSE) }
     var editing by remember { mutableStateOf<Category?>(null) }
     var confirmDelete by remember { mutableStateOf<Category?>(null) }
-    var arranging by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -135,7 +128,7 @@ fun CategoriesScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                SegmentedToggle(TxType.entries, tab, { if (it == TxType.EXPENSE) "Spending" else "Income" }, { tab = it; arranging = false }, Modifier.fillMaxWidth())
+                SegmentedToggle(TxType.entries, tab, { if (it == TxType.EXPENSE) "Spending" else "Income" }, { tab = it }, Modifier.fillMaxWidth())
             }
             val ofTab = categories.filter { it.type == tab }
             listOf(false, true).forEach { hiddenGroup ->
@@ -150,43 +143,18 @@ fun CategoriesScreen(
                             modifier = Modifier.padding(start = 6.dp, top = 8.dp),
                         )
                     }
-                } else {
-                    // Starred ones come first when adding, in this order; the rest follow, the most used first (#93).
-                    item {
-                        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (arranging) "Hold and drag to move" else "Starred come first when adding",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = c.textSecondary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (list.size > 1) {
-                                Text(
-                                    if (arranging) "Done" else "Reorder",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = c.accent,
-                                    modifier = Modifier.clip(CircleShape).pressable({ arranging = !arranging }).padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
                 }
                 item {
                     Glass(Modifier.fillMaxWidth()) {
-                        com.leftovers.app.ui.components.DragReorderColumn(
-                            list, key = { it.id }, enabled = arranging && !hiddenGroup,
-                            onOrder = { viewModel.reorder(it) },
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        ) { cat, i, lifted ->
-                            Column(Modifier.background(if (lifted) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
-                                if (i > 0 && !lifted) RowDivider()
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            list.forEachIndexed { i, cat ->
+                                if (i > 0) RowDivider()
                                 ListRow(
                                     title = cat.name,
                                     subtitle = if (cat.type == TxType.INCOME && cat.addsToBudget) "Adds to the month's budget" else null,
                                     leading = { CategoryIcon(cat.emoji, cat.color, size = 42.dp) },
                                     trailing = {
-                                        if (arranging && !hiddenGroup) GripHandle(c.textTertiary)
-                                        else Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             // 50/30/20 (#39): tap to move it between needs, wants and savings.
                                             if (cat.type == TxType.EXPENSE && bucketsOn && !cat.hidden) {
                                                 val b = com.leftovers.app.data.Bucket.of(cat)
@@ -196,25 +164,10 @@ fun CategoriesScreen(
                                                 })
                                                 Spacer(Modifier.width(8.dp))
                                             }
-                                            if (!cat.hidden) {
-                                                val view = androidx.compose.ui.platform.LocalView.current
-                                                RoundButton(
-                                                    Lucide.Star,
-                                                    if (cat.favourite) "Unstar ${cat.name}" else "Star ${cat.name}",
-                                                    {
-                                                        com.leftovers.app.ui.components.Haptics.select(view)
-                                                        viewModel.save(cat.copy(favourite = !cat.favourite))
-                                                    },
-                                                    size = 36.dp,
-                                                    tint = if (cat.favourite) c.warning else c.textTertiary,
-                                                    container = if (cat.favourite) c.warning.copy(alpha = 0.3f) else null,
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                            }
                                             RoundButton(Lucide.Trash2, "Delete ${cat.name}", { confirmDelete = cat }, size = 36.dp, tint = c.textTertiary)
                                         }
                                     },
-                                    onClick = if (arranging) null else ({ editing = cat }),
+                                    onClick = { editing = cat },
                                 )
                             }
                         }

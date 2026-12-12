@@ -79,8 +79,6 @@ class AccountRepository(
     }
 
     suspend fun saveTransfer(transfer: Transfer) = transferDao.upsert(transfer)
-    /** A new transfer, with its id. */
-    suspend fun addTransfer(transfer: Transfer): Long = transferDao.insert(transfer)
     suspend fun deleteTransfer(transfer: Transfer) = transferDao.delete(transfer)
 }
 
@@ -145,9 +143,6 @@ class SmsRepository(
 
     /** The account a detected payment matched, if any. */
     suspend fun accountIdFor(id: Long): Long? = dao.accountIdFor(id)
-
-    /** The currency a detected payment's amount is in, when it isn't the app's. */
-    suspend fun currencyFor(id: Long): String? = dao.currencyFor(id)
 
     /** Whether a detected payment is money coming in. */
     suspend fun isIncome(id: Long): Boolean = dao.isIncome(id) == true

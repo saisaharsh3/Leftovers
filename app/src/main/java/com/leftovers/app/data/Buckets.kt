@@ -9,29 +9,12 @@ enum class Bucket(val label: String, val share: Int) {
         private val needs = setOf("rent", "groceries", "bills & utilities", "bills", "utilities", "transport", "health", "education", "insurance", "emi", "loan")
         private val saves = setOf("savings", "investments", "investment")
 
-        /**
-         * The category that is just this bucket, "Needs" or "Wants" (#92), so an entry can be a need or a want
-         * without a narrower category. Found by its name; null until the first time it's chosen.
-         */
-        fun general(bucket: Bucket, categories: List<Category>): Category? =
-            categories.firstOrNull { it.type == TxType.EXPENSE && it.name.trim().equals(bucket.label, ignoreCase = true) }
-
-        /** A new [general] category for [bucket], made the first time it's chosen. */
-        fun newGeneral(bucket: Bucket): Category = Category(
-            name = bucket.label,
-            emoji = when (bucket) { NEED -> "house"; WANT -> "shopping-bag"; SAVE -> "piggy-bank" },
-            // Palette's sky, rose and mint (the desktop app shares this file, but not the palette).
-            color = when (bucket) { NEED -> 0xFF7DB7F5L; WANT -> 0xFFF291B4L; SAVE -> 0xFF7FD9A8L },
-            type = TxType.EXPENSE,
-            bucket = bucket.name,
-        )
-
         fun of(category: Category): Bucket = category.bucket?.let { b -> entries.firstOrNull { it.name == b } } ?: guess(category.name)
 
         fun guess(name: String): Bucket = name.trim().lowercase().let { n ->
             when {
                 n in saves -> SAVE
-                n in needs || n == "needs" -> NEED
+                n in needs -> NEED
                 else -> WANT
             }
         }

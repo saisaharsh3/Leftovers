@@ -9,7 +9,7 @@ import java.math.BigDecimal
 object EmailParser {
     /** Words that mean money actually left the account, or an order was paid for. */
     private val paidWords = Regex(
-        """\b(debited|spent|paid|withdrawn|withdrawal|payment of|payment successful|purchase|charged|txn|transaction|order (?:total|placed|confirmed)|grand total|amount paid|total paid|receipt|invoice)\b""",
+        """\b(debited|spent|paid|payment of|payment successful|purchase|charged|txn|transaction|order (?:total|placed|confirmed)|grand total|amount paid|total paid|receipt|invoice)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val creditOnly = Regex("""\b(credited|received|refund(?:ed)?|cashback)\b""", RegexOption.IGNORE_CASE)
@@ -34,45 +34,22 @@ object EmailParser {
     private val amountLabel = Regex("""\bamount\b\s*[:\-]?""", RegexOption.IGNORE_CASE)
 
     /** What was paid: a paid-like label first, then a receipt's last plain Total, then "Amount", then the first amount. */
-    internal fun paidAmount(text: String, home: String? = null): MoneyText.Amount? =
-        MoneyText.amountAfter(paidLabel, text)
-            ?: bareTotal.findAll(text).toList().asReversed().firstNotNullOfOrNull { MoneyText.paidAmount(text.substring(it.range.last + 1).take(40)) }
-            ?: MoneyText.amountAfter(amountLabel, text)
-            ?: MoneyText.paidAmount(text, home)
+    internal fun paidAmount(text: String): Long? =
+        MoneyText.after(paidLabel, text)
+            ?: bareTotal.findAll(text).toList().asReversed().firstNotNullOfOrNull { MoneyText.find(text.substring(it.range.last + 1).take(40)) }
+            ?: MoneyText.after(amountLabel, text)
+            ?: MoneyText.paid(text)
     private val merchantWords = Regex(
         """\b(?:at|to|towards|vpa|merchant:?)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref\w*|upi|txn|avl|avail|from|using|for)\b|\s*[(\[]|[.,;]|$)""",
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * [merchant] is who was paid, or for [isIncome] who the money came from; [currency] the amount's ISO code when
-     * the email says. A [move] is money between your own accounts (see [SmsParser.Move]).
-     */
-    data class Parsed(
-        val amountMinor: Long,
-        val merchant: String,
-        val isIncome: Boolean = false,
-        val currency: String? = null,
-        val move: SmsParser.Move? = null,
-        val fromDigits: String? = null,
-        val toDigits: String? = null,
-    )
+    /** [merchant] is who was paid, or for [isIncome] who the money came from. */
+    data class Parsed(val amountMinor: Long, val merchant: String, val isIncome: Boolean = false)
 
-    private val reversal = Regex("""\b(reversed|reversal|refunded)\b""", RegexOption.IGNORE_CASE)
-    private val notYet = Regex("""\bwill be (reversed|refunded|credited)\b|\bis your (otp|one time password)\b|\b(otp|one time password) (is|for)\b""", RegexOption.IGNORE_CASE)
-
-    /**
-     * [senderName] is the display name of the From address, e.g. "Swiggy" or "HDFC Bank Alerts". [home] is the
-     * app's currency, to pick the amount in it when an email names two.
-     */
-    fun parse(subject: String, senderName: String, body: String, extraWords: Collection<String> = emptyList(), home: String? = null): Parsed? {
+    /** [senderName] is the display name of the From address, e.g. "Swiggy" or "HDFC Bank Alerts". */
+    fun parse(subject: String, senderName: String, body: String, extraWords: Collection<String> = emptyList()): Parsed? {
         val text = (subject + "\n" + body).take(20_000)
-        // A failed payment's money coming back is money in, "failed" or not; not when it's only promised.
-        if (reversal.containsMatchIn(text) && !notYet.containsMatchIn(text)) {
-            val amount = paidAmount(text, home) ?: return null
-            val who = SmsParser.payer(text).ifEmpty { SmsParser.payee(text, merchantWords) }.ifEmpty { "Refund" }
-            return Parsed(amount.minor, who, isIncome = true, currency = amount.currency)
-        }
         if (skip.containsMatchIn(text)) return null
         // "credited" or "received" without "debited" is money coming in, suggested as income.
         val income = creditOnly.containsMatchIn(text) && !Regex("""\bdebited\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
@@ -80,14 +57,11 @@ object EmailParser {
         if (promo.containsMatchIn(text) && !income && !confirmed.containsMatchIn(text)) return null
 
         // Any currency (see MoneyText); a total-like label wins over the first amount mentioned.
-        val amount = paidAmount(text, home) ?: return null
-        val minor = amount.minor
+        val minor = paidAmount(text) ?: return null
 
-        // Money between your own accounts: a card bill, cash taken out, money sent to an account.
-        SmsParser.moveIn(text, income)?.let { return Parsed(minor, it.merchant, currency = amount.currency, move = it.move, fromDigits = it.fromDigits, toDigits = it.toDigits) }
-        if (income) return Parsed(minor, SmsParser.payer(text), isIncome = true, currency = amount.currency)
+        if (income) return Parsed(minor, SmsParser.payer(text), isIncome = true)
         val who = SmsParser.payee(text, merchantWords).ifEmpty { cleanSender(senderName).replaceFirstChar { it.uppercase() } }
-        return Parsed(minor, who, currency = amount.currency)
+        return Parsed(minor, who)
     }
 
     /**

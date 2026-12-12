@@ -12,7 +12,7 @@ data class Trend(val text: String, val good: Boolean?, val down: Boolean = false
 
 /**
  * Up to three observations about [month]'s entries of [type] compared with the month before.
- * [format] turns minor units into display money. Months start on [startDay], the budget's (#96).
+ * [format] turns minor units into display money.
  */
 fun spendingTrends(
     all: List<TransactionItem>,
@@ -20,16 +20,10 @@ fun spendingTrends(
     type: TxType,
     format: (Long) -> String,
     today: LocalDate = LocalDate.now(),
-    startDay: Int = 1,
 ): List<Trend> {
-    val current = all.filter { it.type == type && BudgetMonths.of(it.date, startDay) == month }
+    val current = all.filter { it.type == type && YearMonth.from(it.date) == month }
     if (current.isEmpty()) return emptyList()
-    val previous = all.filter { it.type == type && BudgetMonths.of(it.date, startDay) == month.minusMonths(1) }
-    val first = BudgetMonths.start(month, startDay)
-    val length = (BudgetMonths.end(month, startDay).toEpochDay() - first.toEpochDay() + 1).toInt()
-    val running = BudgetMonths.of(today, startDay) == month
-    // Days of the month so far: today is day [dayNo].
-    val dayNo = (today.toEpochDay() - first.toEpochDay() + 1).toInt()
+    val previous = all.filter { it.type == type && YearMonth.from(it.date) == month.minusMonths(1) }
     val isExpense = type == TxType.EXPENSE
     val trends = mutableListOf<Trend>()
 
@@ -50,8 +44,8 @@ fun spendingTrends(
 
     // Weekend vs weekday spending per day, once there is enough to compare.
     if (isExpense && current.size >= 5) {
-        val lastDay = if (running) dayNo else length
-        val days = (0 until lastDay).map { first.plusDays(it.toLong()) }
+        val lastDay = if (month == YearMonth.from(today)) today.dayOfMonth else month.lengthOfMonth()
+        val days = (1..lastDay).map { month.atDay(it) }
         val weekend = days.filter { it.dayOfWeek == DayOfWeek.SATURDAY || it.dayOfWeek == DayOfWeek.SUNDAY }.toSet()
         val weekdays = days.size - weekend.size
         if (weekend.isNotEmpty() && weekdays > 0) {
@@ -66,8 +60,8 @@ fun spendingTrends(
     }
 
     // Where the month is heading, while it's still running.
-    if (isExpense && running && dayNo in 5 until length) {
-        val projected = current.sumOf { it.amountMinor } * length / dayNo
+    if (isExpense && month == YearMonth.from(today) && today.dayOfMonth in 5 until month.lengthOfMonth()) {
+        val projected = current.sumOf { it.amountMinor } * month.lengthOfMonth() / today.dayOfMonth
         val last = previous.sumOf { it.amountMinor }
         val vs = if (last > 0) ", ${if (projected > last) "more" else "less"} than last month's ${format(last)}" else ""
         trends += Trend("At this pace you'll spend about ${format(projected)} this month$vs", if (last > 0) projected <= last else null)

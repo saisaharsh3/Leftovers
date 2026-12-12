@@ -25,10 +25,6 @@ data class Category(
     val bucket: String? = null,
     /** Kept with its entries but left out when adding new ones, such as an old job's salary (#56). */
     @ColumnInfo(defaultValue = "0") val hidden: Boolean = false,
-    /** Where it sits in the user's own order (#93); lower first. */
-    @ColumnInfo(defaultValue = "0") val position: Int = 0,
-    /** Offered first when adding, before the most used (#93). */
-    @ColumnInfo(defaultValue = "0") val favourite: Boolean = false,
 )
 
 /** Amounts are stored in minor units (amount × 100) so money math never uses floating point. */

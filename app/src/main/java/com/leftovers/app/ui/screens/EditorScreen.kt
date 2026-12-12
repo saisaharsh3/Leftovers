@@ -650,8 +650,6 @@ class EditorViewModel(
                     if (foreignCurrency == null) useForeign(code, lastRate(code))
                 }
             }
-            // A payment detected in another currency ("USD 12.99 spent") opens in it, at the rate last used for it.
-            if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
             // From an account's Transfer button: the Transfer page, with that account filled in.
             savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
             // A saved transfer, to change or delete.
@@ -1113,13 +1111,6 @@ class EditorViewModel(
         needCategory = false
     }
 
-    /** Just a need, a want or savings, with no narrower category (#92): its own category, made the first time. */
-    fun selectBucket(bucket: com.leftovers.app.data.Bucket) {
-        val found = com.leftovers.app.data.Bucket.general(bucket, categories.value)
-        if (found != null) { selectCategory(found.id); return }
-        viewModelScope.launch { selectCategory(repository.addCategory(com.leftovers.app.data.Bucket.newGeneral(bucket))) }
-    }
-
     fun attachReceipt(uri: Uri, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             val path = ReceiptStore.import(app, uri)
@@ -1138,9 +1129,13 @@ class EditorViewModel(
         receiptMessage = null
     }
 
-    /** Categories of the current type: favourites first in the user's order (#93), then the most used. */
-    fun sortedCategories(all: List<Category>, items: List<TransactionItem>): List<Category> =
-        com.leftovers.app.data.CategoryOrder.forAdding(all, items, type, categoryId, LocalDate.now())
+    /** Categories of the current type, most used first. */
+    fun sortedCategories(all: List<Category>, items: List<TransactionItem>): List<Category> {
+        val since = LocalDate.now().minusDays(120).toEpochDay()
+        val usage = items.filter { it.epochDay >= since }.groupingBy { it.categoryId }.eachCount()
+        // Hidden categories aren't offered, unless this entry is already in one.
+        return all.filter { it.type == type && (!it.hidden || it.id == categoryId) }.sortedByDescending { usage[it.id] ?: 0 }
+    }
 
     /**
      * Saves and reports a short confirmation message. Returns false (and flags the category row)
@@ -2097,9 +2092,7 @@ fun EditorScreen(
         LaunchedEffect(grouped, viewModel.categoryId) {
             if (grouped && group == null) sorted.find { it.id == viewModel.categoryId }?.let { group = com.leftovers.app.data.Bucket.of(it).name }
         }
-        // In a group, the group's own category ("Needs") is its chip at the start, so it isn't listed again.
-        val general = if (grouped && group != null) com.leftovers.app.data.Bucket.general(com.leftovers.app.data.Bucket.valueOf(group!!), categories) else null
-        val shown = if (grouped && group != null) sorted.filter { com.leftovers.app.data.Bucket.of(it).name == group && it.id != general?.id } else sorted
+        val shown = if (grouped && group != null) sorted.filter { com.leftovers.app.data.Bucket.of(it).name == group } else sorted
         var showAll by rememberSaveable { mutableStateOf(false) }
         if (showAll) {
             AllCategoriesSheet(sorted, viewModel.categoryId, onDismiss = { showAll = false }) {
@@ -2114,10 +2107,9 @@ fun EditorScreen(
         ) {
             if (grouped && group == null) {
                 items(com.leftovers.app.data.Bucket.entries, key = { "bucket-${it.name}" }) { b ->
-                    // Choosing the group is enough to save: Needs, Wants or Savings on its own. A narrower category is optional.
                     Chip(
                         text = b.label,
-                        onClick = { group = b.name; viewModel.selectBucket(b) },
+                        onClick = { group = b.name },
                         icon = when (b) {
                             com.leftovers.app.data.Bucket.NEED -> Lucide.House
                             com.leftovers.app.data.Bucket.WANT -> Lucide.ShoppingBag
@@ -2128,14 +2120,13 @@ fun EditorScreen(
                 }
             } else {
                 if (grouped) {
-                    // The group itself, chosen while no narrower category is; tapped, back to the three groups.
+                    // Back to the three groups.
                     item(key = "bucket-back") {
                         Chip(
                             com.leftovers.app.data.Bucket.entries.first { it.name == group }.label,
                             onClick = { group = null },
                             icon = Lucide.ChevronLeft,
                             iconTint = c.textSecondary,
-                            selected = general != null && viewModel.categoryId == general.id,
                         )
                     }
                 }

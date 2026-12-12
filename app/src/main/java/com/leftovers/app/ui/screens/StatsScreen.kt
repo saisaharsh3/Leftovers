@@ -203,11 +203,7 @@ class StatsViewModel(
     val state: StateFlow<StatsUiState> =
         combine(repository.allTransactions, settings.settings, filter, money) { everything, s, f, (accountList, transfers, debts, recurring) ->
             val today = LocalDate.now()
-            // Months start on the budget's start day (#96), so Insights and Plan count the same days.
-            val sd = com.leftovers.app.data.BudgetMonths.startDayOf(s.plan)
-            val p = f.period.startingOn(sd, today)
-            // Bars and in-and-out by month: budget months for months, calendar months for a year, all time or dates.
-            val msd = p.barStartDay
+            val p = f.period
             // Accounts that are gone are let go of; none left shows everything again.
             val accountIds = f.accountIds.filter { id -> accountList.any { it.id == id } }.toSet()
             val options = everything.groupBy { it.categoryId }.map { (id, list) ->
@@ -226,30 +222,28 @@ class StatsViewModel(
             val ofType = current.filter { it.type == type }
             val byMonth = p.byMonth(oldest)
             val bars = if (byMonth) {
-                fun monthOf(d: LocalDate) = com.leftovers.app.data.BudgetMonths.of(d, msd)
-                val first = monthOf(start)
-                val months = (ChronoUnit.MONTHS.between(first, monthOf(end)) + 1).toInt().coerceAtLeast(1)
-                LongArray(months).also { a -> ofType.forEach { a[ChronoUnit.MONTHS.between(first, monthOf(it.date)).toInt().coerceIn(0, months - 1)] += it.amountMinor } }
+                val first = YearMonth.from(start)
+                val months = (ChronoUnit.MONTHS.between(first, YearMonth.from(end)) + 1).toInt().coerceAtLeast(1)
+                LongArray(months).also { a -> ofType.forEach { a[ChronoUnit.MONTHS.between(first, YearMonth.from(it.date)).toInt()] += it.amountMinor } }
             } else {
                 LongArray((ChronoUnit.DAYS.between(start, end) + 1).toInt()).also { a -> ofType.forEach { a[ChronoUnit.DAYS.between(start, it.date).toInt()] += it.amountMinor } }
             }.toList()
             val before = p.previous()?.let { prev -> all.filter { prev.contains(it.date) }.takeIf { it.isNotEmpty() }?.totalOf(type) }
             // In and out by month: the period's months, or the six up to it when it's shorter.
-            fun monthOf(d: LocalDate) = com.leftovers.app.data.BudgetMonths.of(d, msd)
-            val lastMonth = minOf(monthOf(end), monthOf(today))
+            val lastMonth = minOf(YearMonth.from(end), YearMonth.from(today))
             // Never from before the first entry, so there are no empty months at the start.
-            val firstMonth = maxOf(if (byMonth) monthOf(start) else lastMonth.minusMonths(5), oldest?.let(::monthOf) ?: lastMonth)
+            val firstMonth = maxOf(if (byMonth) YearMonth.from(start) else lastMonth.minusMonths(5), oldest?.let(YearMonth::from) ?: lastMonth)
             // The balance of what's shown: the accounts picked, or those counted in the total.
             val counted = accountList.filter { if (accountIds.isEmpty()) !it.outOfTotal else it.id in accountIds }.associate { it.id to it.balanceMinor }
             // The health score's cushion, as it has always been: with accounts picked, every account's balance.
             val healthBalance = accountList.filter { accountIds.isNotEmpty() || !it.outOfTotal }.sumOf { it.balanceMinor }
             val m = p.anchor
-            val monthBudget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty()) s.plan.budgetForMonthFrom(m, sd, everything) else 0L
+            val monthBudget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty()) s.plan.calendarMonthBudget(m, everything) else 0L
             // Financial health (#73): for the money as a whole, so not for one category.
             val owe = debts.openBalances().filter { it.netMinor < 0 }.sumOf { -it.netMinor }
-            val thisMonth = com.leftovers.app.data.BudgetMonths.of(today, sd)
+            val thisMonth = YearMonth.from(today)
             // The six whole months before this one, so a month half gone doesn't look like a drop.
-            val incomes = monthlyInOut(all, thisMonth.minusMonths(6), thisMonth.minusMonths(1), sd).map { it.inMinor }
+            val incomes = monthlyInOut(all, thisMonth.minusMonths(6), thisMonth.minusMonths(1)).map { it.inMinor }
             val health = if (categoryIds.isNotEmpty()) null else com.leftovers.app.data.FinancialHealth.of(
                 income = current.totalOf(TxType.INCOME),
                 spent = current.totalOf(TxType.EXPENSE),
@@ -260,8 +254,7 @@ class StatsViewModel(
                 monthlyIncomes = incomes,
                 format = Money(s.currencyCode)::formatWhole,
                 // This month, still going: judged by where it's heading, not by the days gone so far.
-                // Its forecast is for calendar months, so only for those.
-                projected = if (p.kind == PeriodKind.MONTH && m == thisMonth && sd == 1 && accountIds.isEmpty()) com.leftovers.app.data.projectedMonthSpend(current, recurring, today) else null,
+                projected = if (p.kind == PeriodKind.MONTH && m == thisMonth && accountIds.isEmpty()) com.leftovers.app.data.projectedMonthSpend(current, recurring, today) else null,
             )
             // The period before, for the change: its own in and out, and the balance as it was at its end.
             val prev = p.previous()
@@ -270,7 +263,7 @@ class StatsViewModel(
                 if (inPrev.isEmpty()) null else {
                     val since = all.filter { it.date > prev.end() && it.date <= today }
                     val prevMonth = prev.anchor
-                    val prevBudget = if (prev.kind == PeriodKind.MONTH && accountIds.isEmpty()) s.plan.budgetForMonthFrom(prevMonth, sd, everything) else 0L
+                    val prevBudget = if (prev.kind == PeriodKind.MONTH && accountIds.isEmpty()) s.plan.calendarMonthBudget(prevMonth, everything) else 0L
                     com.leftovers.app.data.FinancialHealth.of(
                         income = inPrev.totalOf(TxType.INCOME),
                         spent = inPrev.totalOf(TxType.EXPENSE),
@@ -292,7 +285,7 @@ class StatsViewModel(
                 type = type,
                 total = current.totalOf(type),
                 previousTotal = before,
-                budget = monthBudget,
+                budget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty()) s.plan.calendarMonthBudget(m, everything) else 0L,
                 categories = current.categoryTotals(type),
                 daily = if (p.kind == PeriodKind.MONTH) bars else emptyList(),
                 bars = bars,
@@ -301,9 +294,9 @@ class StatsViewModel(
                 days = p.daysSoFar(today, oldest),
                 max = ofType.maxByOrNull { it.amountMinor },
                 items = ofType,
-                trends = if (p.kind == PeriodKind.MONTH && categoryIds.isEmpty()) spendingTrends(all, m, type, Money(s.currencyCode)::formatWhole, today, sd) else emptyList(),
+                trends = if (p.kind == PeriodKind.MONTH && categoryIds.isEmpty()) spendingTrends(all, m, type, Money(s.currencyCode)::formatWhole) else emptyList(),
                 balance = balanceHistory(counted, everything, transfers, debts, maxOf(start, oldest ?: start), end, today = today),
-                inOut = monthlyInOut(all, firstMonth, lastMonth, msd),
+                inOut = monthlyInOut(all, firstMonth, lastMonth),
                 categoryIds = categoryIds,
                 categoryOptions = options,
                 health = health,
@@ -498,9 +491,6 @@ private fun TotalCard(state: StatsUiState) {
                     (if (isExpense) "Spent" else "Earned") + when {
                         state.categoryName != null -> " on ${state.categoryName}"
                         state.period.kind == PeriodKind.ALL -> " in all"
-                        // A month from the budget's start day isn't December itself: its dates are just above.
-                        state.isMonth && state.period.startDay > 1 ->
-                            if (LocalDate.now() <= state.period.end()) " since ${state.start.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))}" else " ${state.period.label()}"
                         state.isMonth -> " in $monthName"
                         else -> ""
                     },
@@ -529,7 +519,7 @@ private fun TotalCard(state: StatsUiState) {
             val monthFmt = remember { java.time.format.DateTimeFormatter.ofPattern("MMM") }
             val dayFmt = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM") }
             val todayIndex = when {
-                state.barsByMonth -> ChronoUnit.MONTHS.between(YearMonth.from(start), com.leftovers.app.data.BudgetMonths.of(today, state.period.barStartDay)).toInt()
+                state.barsByMonth -> ChronoUnit.MONTHS.between(YearMonth.from(start), YearMonth.from(today)).toInt()
                 else -> ChronoUnit.DAYS.between(start, today).toInt()
             }.takeIf { it in state.bars.indices }
             val axis: (Int) -> String? = when {
@@ -538,7 +528,7 @@ private fun TotalCard(state: StatsUiState) {
                     val every = ((state.bars.size + 5) / 6).coerceAtLeast(1)
                     if (i % every == 0) (if (m.monthValue == 1 || i == 0) "${m.format(monthFmt)} ${m.year % 100}" else m.format(monthFmt)) else null
                 }
-                state.isMonth && state.period.startDay <= 1 -> { i -> val d = i + 1; if (d == 1 || d % 5 == 0 && d <= 25) d.toString() else null }
+                state.isMonth -> { i -> val d = i + 1; if (d == 1 || d % 5 == 0 && d <= 25) d.toString() else null }
                 else -> { i ->
                     val d = start.plusDays(i.toLong())
                     if (i == 0 || d.dayOfMonth == 1) d.format(dayFmt) else if (d.dayOfMonth % 5 == 0 && d.dayOfMonth < 30) d.dayOfMonth.toString() else null
@@ -1059,7 +1049,7 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
     val heaviest = state.daily.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }
     // No-spend days: only for spending as a whole, since a day without one category's spending isn't one.
     val noSpendFrom = if (state.type == TxType.EXPENSE && state.categoryIds.isEmpty()) state.oldest else null
-    val noSpend = if (noSpendFrom == null) 0 else state.daily.indices.count { i -> com.leftovers.app.ui.components.noSpendDay(state.start.plusDays(i.toLong()), state.daily[i], noSpendFrom) }
+    val noSpend = if (noSpendFrom == null) 0 else state.daily.indices.count { i -> com.leftovers.app.ui.components.noSpendDay(state.month.atDay(i + 1), state.daily[i], noSpendFrom) }
     Glass(Modifier.fillMaxWidth().appear(3)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             Row(
@@ -1070,7 +1060,7 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
                     Text("Calendar", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                     heaviest?.let {
                         Text(
-                            (if (state.type == TxType.EXPENSE) "Heaviest day " else "Best day ") + "${state.start.plusDays(it.index.toLong()).shortLabel()}, ${money.formatWhole(it.value)}" +
+                            (if (state.type == TxType.EXPENSE) "Heaviest day " else "Best day ") + "${state.month.atDay(it.index + 1).shortLabel()}, ${money.formatWhole(it.value)}" +
                                 if (noSpend > 0) " · $noSpend no-spend ${if (noSpend == 1) "day" else "days"}" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textSecondary,
@@ -1083,7 +1073,7 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
                 Column(Modifier.padding(top = 14.dp)) {
                     var selectedDay by rememberSaveable(state.month) { mutableStateOf<Int?>(null) }
                     SpendingCalendar(
-                        state.start,
+                        state.month,
                         state.daily,
                         selected = selectedDay,
                         onSelect = { selectedDay = if (selectedDay == it) null else it },
@@ -1113,7 +1103,7 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
                                 textAlign = TextAlign.Center,
                             )
                         } else {
-                            val date = state.start.plusDays(day - 1L)
+                            val date = state.month.atDay(day)
                             val entries = state.items.filter { it.date == date }
                             Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
                                 RowDivider(inset = 0.dp)

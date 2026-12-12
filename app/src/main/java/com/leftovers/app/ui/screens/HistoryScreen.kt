@@ -202,8 +202,6 @@ data class FilterOption(val id: Long, val name: String, val icon: String, val co
 
 data class HistoryUiState(
     val month: YearMonth = YearMonth.now(),
-    /** The day months start on: the budget's (#96), or the 1st. */
-    val startDay: Int = 1,
     val filter: TypeFilter = TypeFilter.ALL,
     val query: String = "",
     /** The filters read from the search ("over ₹500 · last month"), to show what was understood; null without any. */
@@ -256,12 +254,10 @@ class HistoryViewModel(
 
     val state: StateFlow<HistoryUiState> =
         combine(
-            combine(repository.allTransactions, accountRepository.accounts, settings.settings.map { it.splitsAsOneBill to com.leftovers.app.data.BudgetMonths.startDayOf(it.plan) }.distinctUntilChanged(), planning.debts, accountRepository.transfers) { a, b, c, d, e -> Books(a, b, c.first, d, e, c.second) },
+            combine(repository.allTransactions, accountRepository.accounts, settings.settings.map { it.splitsAsOneBill }.distinctUntilChanged(), planning.debts, accountRepository.transfers) { a, b, c, d, e -> Books(a, b, c, d, e) },
             month, filter, query, filters,
-        ) { (all, accountList, oneBill, debts, transfers, sd), asked, f, q, fl ->
-            // Months run from the budget's start day (#96); before it, "this month" is still last month's.
-            val m = minOf(asked, com.leftovers.app.data.BudgetMonths.of(LocalDate.now(), sd))
-            val monthItems = all.filter { com.leftovers.app.data.BudgetMonths.of(it.date, sd) == m }
+        ) { (all, accountList, oneBill, debts, transfers), m, f, q, fl ->
+            val monthItems = all.filter { YearMonth.from(it.date) == m }
             // "food >500 last month": amounts and dates are filters, the words are searched for as before.
             val parsed = com.leftovers.app.util.SearchQuery.parse(q)
             val text = parsed.words.joinToString(" ")
@@ -289,7 +285,7 @@ class HistoryViewModel(
             val words = parsed.words
             val moved = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.tag != null) emptyList()
             else transfers.asSequence()
-                .filter { if (q.isNotBlank() || fl.allTime) true else com.leftovers.app.data.BudgetMonths.of(LocalDate.ofEpochDay(it.epochDay), sd) == m }
+                .filter { if (q.isNotBlank() || fl.allTime) true else YearMonth.from(LocalDate.ofEpochDay(it.epochDay)) == m }
                 .filter { fl.accountIds.isEmpty() || it.fromAccountId in fl.accountIds || it.toAccountId in fl.accountIds }
                 .map { t ->
                     TransferLine(
@@ -303,7 +299,6 @@ class HistoryViewModel(
                 .toList()
             HistoryUiState(
                 month = m,
-                startDay = sd,
                 filter = f,
                 query = q,
                 search = parsed.takeIf { it.hasFilters },
@@ -398,7 +393,7 @@ fun HistoryScreen(
             searchOpen = false
             search("")
             viewModel.setFilters(ActivityFilters(accountIds = setOfNotNull(it.accountId), tag = it.tag))
-            viewModel.setMonth(com.leftovers.app.data.BudgetMonths.of(LocalDate.now(), state.startDay))
+            viewModel.setMonth(YearMonth.now())
             viewModel.setFilter(it.filter)
             onRequestHandled()
         }
@@ -468,9 +463,8 @@ fun HistoryScreen(
                     if (!state.filters.allTime || mode == ActivityView.CALENDAR) {
                         MonthSwitcher(state.month, {
                             viewModel.setMonth(it)
-                            val today = LocalDate.now()
-                            selectedDay = (if (it == com.leftovers.app.data.BudgetMonths.of(today, state.startDay)) today else com.leftovers.app.data.BudgetMonths.start(it, state.startDay)).toEpochDay()
-                        }, startDay = state.startDay)
+                            selectedDay = (if (it == YearMonth.now()) LocalDate.now() else it.atDay(1)).toEpochDay()
+                        })
                     }
                 }
                 if (state.filters.active && mode == ActivityView.LIST) {
@@ -483,8 +477,7 @@ fun HistoryScreen(
             if (mode == ActivityView.CALENDAR) {
                 item {
                     MonthCalendar(
-                        start = com.leftovers.app.data.BudgetMonths.start(state.month, state.startDay),
-                        end = com.leftovers.app.data.BudgetMonths.end(state.month, state.startDay),
+                        month = state.month,
                         items = state.monthItems,
                         selected = LocalDate.ofEpochDay(selectedDay),
                         onSelect = { selectedDay = it.toEpochDay() },
@@ -742,11 +735,10 @@ private fun CardSlice(first: Boolean, last: Boolean, modifier: Modifier = Modifi
     )
 }
 
-/** Month grid showing how much was spent each day, from [start] to [end] (#96). Future days are disabled. */
+/** Month grid showing how much was spent each day. Future days are disabled. */
 @Composable
 private fun MonthCalendar(
-    start: LocalDate,
-    end: LocalDate,
+    month: YearMonth,
     items: List<TransactionItem>,
     selected: LocalDate,
     onSelect: (LocalDate) -> Unit,
@@ -754,10 +746,10 @@ private fun MonthCalendar(
 ) {
     val c = LocalAppColors.current
     val today = LocalDate.now()
-    val spentByDay = items.filter { it.type == TxType.EXPENSE }.groupBy { it.epochDay }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
-    val incomeDays = items.filter { it.type == TxType.INCOME }.map { it.epochDay }.toSet()
-    val leading = start.dayOfWeek.value - 1
-    val cells: List<Long?> = List(leading) { null } + (start.toEpochDay()..end.toEpochDay()).toList()
+    val spentByDay = items.filter { it.type == TxType.EXPENSE }.groupBy { it.date.dayOfMonth }.mapValues { (_, l) -> l.sumOf { it.amountMinor } }
+    val incomeDays = items.filter { it.type == TxType.INCOME }.map { it.date.dayOfMonth }.toSet()
+    val leading = month.atDay(1).dayOfWeek.value - 1
+    val cells: List<Int?> = List(leading) { null } + (1..month.lengthOfMonth()).toList()
     val shape = RoundedCornerShape(14.dp)
 
     Glass(modifier.fillMaxWidth(), shape = RoundedCornerShape(30.dp)) {
@@ -773,7 +765,7 @@ private fun MonthCalendar(
                         val day = week.getOrNull(i)
                         Box(Modifier.weight(1f).aspectRatio(0.82f)) {
                             if (day == null) return@Box
-                            val date = LocalDate.ofEpochDay(day)
+                            val date = month.atDay(day)
                             val future = date > today
                             val isSelected = date == selected
                             val spent = spentByDay[day] ?: 0L
@@ -800,7 +792,7 @@ private fun MonthCalendar(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                                Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge, color = fg)
+                                Text(day.toString(), style = MaterialTheme.typography.labelLarge, color = fg)
                                 if (spent > 0) {
                                     Text(
                                         compact(spent),
@@ -892,7 +884,6 @@ private data class Books(
     val oneBill: Boolean,
     val debts: List<com.leftovers.app.data.Debt>,
     val transfers: List<com.leftovers.app.data.Transfer>,
-    val startDay: Int,
 )
 
 /** A transfer in Activity: neutral, neither spending nor income; signed only when one account is shown. */

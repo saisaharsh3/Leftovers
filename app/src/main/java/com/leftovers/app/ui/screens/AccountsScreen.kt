@@ -286,7 +286,7 @@ private fun PeopleRows(list: List<com.leftovers.app.data.PersonBalance>, first: 
 
 /** Six dots to hold a row by while reordering. */
 @Composable
-internal fun GripHandle(color: androidx.compose.ui.graphics.Color) {
+private fun GripHandle(color: androidx.compose.ui.graphics.Color) {
     androidx.compose.foundation.Canvas(Modifier.size(width = 22.dp, height = 22.dp)) {
         val r = 1.6.dp.toPx()
         for (x in listOf(size.width * 0.35f, size.width * 0.65f)) for (y in listOf(size.height * 0.25f, size.height * 0.5f, size.height * 0.75f)) {

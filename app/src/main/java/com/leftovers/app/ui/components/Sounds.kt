@@ -74,16 +74,9 @@ object Sounds {
         } else {
             lastOther = now
         }
-        p.play(id, volumeFor(kind, level), volumeFor(kind, level), 1, 0, 1f)
+        val v = (kind.volume * when (level) { 0 -> 0.5f; 2 -> 1.7f; else -> 1f }).coerceAtMost(1f)
+        p.play(id, v, v, 1, 0, 1f)
     }
-
-    /**
-     * How loud [kind] plays at [level]: Quiet is about a third of Normal (10 dB down), Loud about three times
-     * (10 dB up, never past full). Far enough apart to hear the difference, with each sound keeping its place
-     * against the others, so a tap stays softer than a save's chime at every level.
-     */
-    fun volumeFor(kind: Kind, level: Int): Float =
-        (kind.volume * when (level) { 0 -> 0.32f; 2 -> 3.2f; else -> 1f }).coerceIn(0f, 1f)
 
     /**
      * A button's tap. It waits a moment and stays quiet if the press made its own sound (a choice, a switch, a save),

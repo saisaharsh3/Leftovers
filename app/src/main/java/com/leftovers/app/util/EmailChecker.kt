@@ -55,11 +55,6 @@ data class EmailPayment(
     val isIncome: Boolean = false,
     /** The account it matched, by last digits or name; filled in when it's stored. */
     val accountText: String = "",
-    /** The amount's currency, when the email names it. */
-    val currency: String? = null,
-    /** Money between your own accounts ([SmsParser.Move]'s name), and the digits of the account it went to. */
-    val move: String? = null,
-    val toDigits: String? = null,
 )
 
 /**
@@ -116,12 +111,11 @@ object EmailChecker {
         // emails already seen are recognised and skipped.
         val since = minOf(now - FIRST_LOOK_BACK_MS, if (connection.lastCheckedAt == 0L) now else connection.lastCheckedAt - OVERLAP_MS)
         val keywords = container.settings.settings.first().detectionKeywords
-        val home = container.settings.settings.first().currencyCode
         var stats = 0 to 0
         return runCatching {
             val found = Session.getInstance(properties(connection.host)).getStore("imaps").use { store ->
                 store.connect(connection.host, connection.address, password)
-                findPayments(store, since, keywords, home) { searched, fromBanks -> stats = searched to fromBanks }
+                findPayments(store, since, keywords) { searched, fromBanks -> stats = searched to fromBanks }
             }
             var added = 0
             val accounts = container.accounts.accounts.first()
@@ -138,10 +132,7 @@ object EmailChecker {
                         source = SmsSuggestion.SOURCE_EMAIL,
                         accountDigits = p.accountDigits,
                         isIncome = p.isIncome,
-                        accountId = accounts.matchFor(p.accountText)?.takeIf { p.move == null || !it.matchesDigits(p.toDigits) }?.id,
-                        currency = p.currency?.takeIf { it != home },
-                        move = p.move,
-                        toDigits = p.toDigits,
+                        accountId = accounts.matchFor(p.accountText)?.id,
                     ),
                 )
                 if (isNew) added++
@@ -163,7 +154,6 @@ object EmailChecker {
         store: Store,
         since: Long,
         keywords: Collection<String> = emptyList(),
-        home: String? = null,
         onStats: (searched: Int, fromBanks: Int) -> Unit = { _, _ -> },
     ): List<EmailPayment> {
         val inbox = store.getFolder("INBOX")
@@ -188,32 +178,28 @@ object EmailChecker {
             onStats(found.size, bankMail.size)
             // The phone's own AI reads a few the rules couldn't, where there is one.
             var askAi = if (com.leftovers.app.ai.OnDevice.inBuild) 5 else 0
-            return bankMail.mapNotNull { m -> runCatching { paymentIn(m, keywords, home, askAi-- > 0) }.getOrNull() }
+            return bankMail.mapNotNull { m -> runCatching { paymentIn(m, keywords, askAi-- > 0) }.getOrNull() }
         } finally {
             inbox.close(false)
         }
     }
 
-    private fun paymentIn(m: Message, keywords: Collection<String>, home: String?, askAi: Boolean = false): EmailPayment? {
+    private fun paymentIn(m: Message, keywords: Collection<String>, askAi: Boolean = false): EmailPayment? {
         val from = m.from?.firstOrNull() as? InternetAddress
         val senderName = from?.personal?.takeIf { it.isNotBlank() } ?: EmailParser.nameFromAddress(from?.address.orEmpty())
         val subject = m.subject.orEmpty()
         val body = textOf(m, 0).take(20_000)
-        val parsed = EmailParser.parse(subject, senderName, body, keywords, home)
+        val parsed = EmailParser.parse(subject, senderName, body, keywords)
             ?: (if (askAi) kotlinx.coroutines.runBlocking { com.leftovers.app.ai.OnDevice.readPayment(subject + "\n" + body) } else null)
                 ?.let { EmailParser.Parsed(it.amountMinor, it.merchant.ifEmpty { senderName.take(40) }, it.isIncome) }
             ?: return null
         val sentAt = (m.sentDate ?: m.receivedDate)?.time ?: return null
         val key = (m as? MimeMessage)?.messageID ?: "${from?.address}|$sentAt|$subject"
         return EmailPayment(
-            parsed.amountMinor, parsed.merchant, senderName.take(40), sentAt, key,
-            if (parsed.move != null) parsed.fromDigits else SmsParser.accountDigits(subject + " " + body),
+            parsed.amountMinor, parsed.merchant, senderName.take(40), sentAt, key, SmsParser.accountDigits(subject + " " + body),
             parsed.isIncome,
             // Just the start of the email, where banks name the account; matched against accounts when stored.
             accountText = (subject + "\n" + body).take(2_000),
-            currency = parsed.currency,
-            move = parsed.move?.name,
-            toDigits = parsed.toDigits,
         )
     }
 

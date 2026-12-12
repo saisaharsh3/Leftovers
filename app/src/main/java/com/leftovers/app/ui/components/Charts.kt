@@ -139,14 +139,10 @@ fun Gauge(
 fun noSpendDay(date: LocalDate, spent: Long, from: LocalDate?, today: LocalDate = LocalDate.now()): Boolean =
     from != null && spent == 0L && !date.isBefore(from) && date.isBefore(today)
 
-/**
- * Calendar tinted by how each day compares with the average spending day. Days can be tapped. It runs from [start]
- * for [daily]'s days, so a month from the budget's start day (10 Dec to 9 Jan) shows just those; [selected] and
- * [onSelect] count days from 1 at [start].
- */
+/** Calendar tinted by how each day compares with the average spending day. Days can be tapped. */
 @Composable
 fun SpendingCalendar(
-    start: LocalDate,
+    month: YearMonth,
     daily: List<Long>,
     modifier: Modifier = Modifier,
     selected: Int? = null,
@@ -158,8 +154,8 @@ fun SpendingCalendar(
     val today = LocalDate.now()
     val spendDays = daily.filter { it > 0 }
     val average = if (spendDays.isEmpty()) 0L else spendDays.sum() / spendDays.size
-    val leading = start.dayOfWeek.value - 1
-    val cells: List<Int?> = List(leading) { null } + (1..daily.size).toList()
+    val leading = month.atDay(1).dayOfWeek.value - 1
+    val cells: List<Int?> = List(leading) { null } + (1..month.lengthOfMonth()).toList()
     val shape = RoundedCornerShape(10.dp)
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,8 +177,7 @@ fun SpendingCalendar(
                             spent <= average * 5 / 4 -> c.warning
                             else -> c.negative
                         }
-                        val date = start.plusDays(day - 1L)
-                        val isToday = date == today
+                        val isToday = month.atDay(day) == today
                         val isSelected = day == selected
                         Box(
                             Modifier
@@ -198,8 +193,9 @@ fun SpendingCalendar(
                                 .then(if (isToday && !isSelected) Modifier.border(1.5.dp, c.textPrimary, shape) else Modifier),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelMedium, color = if (isSelected) c.onAccent else tone ?: c.textTertiary)
+                            Text(day.toString(), style = MaterialTheme.typography.labelMedium, color = if (isSelected) c.onAccent else tone ?: c.textTertiary)
                             // A day gone by with nothing spent: a small dot, a quiet well done.
+                            val date = month.atDay(day)
                             if (noSpendDay(date, spent, noSpendFrom, today) && !isSelected) {
                                 Box(
                                     Modifier

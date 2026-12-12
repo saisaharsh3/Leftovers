@@ -8,7 +8,7 @@ object SmsParser {
     private val debitWords = Regex(
         // "Dr. from A/C" is Bank of Baroda's "debited".
         // "Transaction of", "payment of", "charged", "transferred" and "UPI txn" are how cards, billers and some banks say it.
-        """\b(debited|spent|paid|sent|withdrawn|withdrawal|wdl|purchase|txn of|transaction of|payment of|debit|charged|transferred|upi txn|send money|cash ?out|thank you for using|used at|used for)\b|\bdr\.?\s+(from|to)\b|""" +
+        """\b(debited|spent|paid|sent|withdrawn|purchase|txn of|transaction of|payment of|debit|charged|transferred|upi txn|send money|cash ?out|thank you for using|used at|used for)\b|\bdr\.?\s+(from|to)\b|""" +
             // Other languages banks write in: Italian, Spanish, French, German, Portuguese, and Russian in Latin letters (#77).
             """\b(acquisto|addebito|bonifico|pagamento|prelievo|compra|pago|cargo|retiro|paiement|achat|retrait|pr[ée]l[èe]vement|""" +
             """zahlung|kartenzahlung|abbuchung|lastschrift|[üu]berweisung|abhebung|levantamento|transfer[êe]ncia|oplata|spisanie|pokupka|snyatie)\b""",
@@ -44,38 +44,6 @@ object SmsParser {
 
     /** The last digits of the account or card in [body], if it names one. */
     fun accountDigits(body: String): String? = accountRef.find(body)?.groupValues?.get(1)?.takeLast(4)
-
-    /** Money moved between your own accounts, which is neither spending nor income. */
-    enum class Move {
-        /** Cash taken out at an ATM or a counter: into your Cash account. */
-        CASH,
-        /** A credit card's bill paid: into the card's account. */
-        CARD,
-        /** Sent to another account by its number; yours, if the app knows it. */
-        OWN,
-    }
-
-    /** A failed payment's money coming back: money in, even though the message says "failed". */
-    private val reversal = Regex("""\b(reversed|reversal|refunded)\b""", RegexOption.IGNORE_CASE)
-    /** "will be reversed within 48 hours": not back yet. */
-    private val notYet = Regex("""\bwill be (reversed|refunded|credited)\b""", RegexOption.IGNORE_CASE)
-    private val cash = Regex("""\b(atm|cash withdrawal|cash wdl|atm wdl|withdrawn at)\b""", RegexOption.IGNORE_CASE)
-    /** "towards your Credit Card XX4321", "to your SBI Card", "credit card bill": a card's bill being paid. */
-    private val cardBill = Regex(
-        """\b(?:towards|to)\s+your\s+(?:[A-Za-z]+\s+){0,3}?(?:credit\s+)?card\b|\b(?:towards|to|for)\s+(?:the\s+)?credit\s+card\b|""" +
-            """\bcredit\s*card\s+(?:bill|dues)\b|\bcard\s+(?:bill|dues)\s+payment\b""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val refundLike = Regex("""\b(refund\w*|cashback|reversed|reversal)\b""", RegexOption.IGNORE_CASE)
-    /** "to A/c XX5678", "to your account 5678", "transferred to a/c **5678": the account it went to. */
-    private val toAccount = Regex(
-        """\bto\s+(?:your\s+)?(?:a/c|ac|acct|account)(?:\s*(?:no\.?|number))?[\s:.-]*[xX*]*\s*(\d{3,18})\b""",
-        RegexOption.IGNORE_CASE,
-    )
-    /** A card named with its digits: "Credit Card XX4321", "card ending 4321". */
-    private val cardRef = Regex("""\bcard(?:\s+ending(?:\s+in|\s+with)?)?[\s:.-]*[xX*]*\s*(\d{3,18})\b""", RegexOption.IGNORE_CASE)
-    /** An account (not a card) named with its digits: "from A/c XX1234". */
-    private val accountOnlyRef = Regex("""\b(?:a/c|ac|acct|account)(?:\s*(?:no\.?|number))?[\s:.-]*[xX*]*\s*(\d{3,18})\b""", RegexOption.IGNORE_CASE)
     /** "to X", "at X", or the shop after the date, as ICICI cards write it: "on 07-Oct-26 on MYNTRA". */
     private val merchant = Regex(
         """(?:\b(?:at|to|towards|vpa|info:?)|(?<=\d{2}[-/ ][A-Za-z0-9]{2,3}[-/ ]\d{2,4}\s)on)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|via|ref\w*|upi|txn|avl|avail|from|using)\b|\s*[(\[]|[.,;]|$)""",
@@ -87,7 +55,7 @@ object SmsParser {
     private val mandate = Regex("""\bfor\s+([A-Za-z][A-Za-z0-9 .&'-]{1,30}?)\s+(?:mandate|autopay|auto-?pay|subscription|standing instruction)\b""", RegexOption.IGNORE_CASE)
     /** "to block UPI", "to report", "at your branch": footer phrases, not a payee. */
     private val notPayee = Regex(
-        """^(block|report|avoid|know|view|check|call|contact|dial|sms|visit|reach|login|log|unsubscribe|update|change|help|keep|protect|ensure|receive|stop|your|you|us|our|the|this|be|any|all|bank|branch|upi|card|wallet|credit|debit|neft|imps|rtgs|transfer|cheque|chq|clearing|cash|mobile|net ?banking|rs|inr)\b|^\+?\d{6,}""",
+        """^(block|report|avoid|know|view|check|call|contact|dial|sms|visit|reach|login|log|unsubscribe|update|change|help|keep|protect|ensure|receive|stop|your|you|us|our|the|this|be|any|all|bank|branch|upi|card|wallet|credit|debit)\b|^\+?\d{6,}""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -102,8 +70,6 @@ object SmsParser {
                 .substringBefore('@')
                 // bKash: "to 01XXXXXXXXX successful", "to Merchant is successful".
                 .replace(Regex("""\s+(is\s+)?successful\w*$""", RegexOption.IGNORE_CASE), "")
-                // "from AMAZON credited to your A/c": the name, not what happened to the money.
-                .replace(Regex("""\s+(?:has been |have been |is |was )?(?:credited|debited|received|refunded|reversed|processed|transferred)\b.*$""", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("""^(vpa|upi|merchant)\s+""", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("""\s+"""), " ")
         }.firstOrNull {
@@ -118,24 +84,12 @@ object SmsParser {
         return words.replaceFirstChar { it.uppercase() }
     }
 
-    /**
-     * [merchant] is who was paid, or for [isIncome] who the money came from. [currency] is the ISO code the amount
-     * was written in, when the message says. A [move] is money between your own accounts, from the one ending
-     * [fromDigits] to the one ending [toDigits], where the message names them.
-     */
-    data class Parsed(
-        val amountMinor: Long,
-        val merchant: String,
-        val isIncome: Boolean = false,
-        val currency: String? = null,
-        val move: Move? = null,
-        val fromDigits: String? = null,
-        val toDigits: String? = null,
-    )
+    /** [merchant] is who was paid, or for [isIncome] who the money came from. */
+    data class Parsed(val amountMinor: Long, val merchant: String, val isIncome: Boolean = false)
 
-    /** Who money came from: "received from AL RAJHI B MCB in your A/C", "credited from VPA x@y on", "credited by ACME CORP". */
+    /** Who money came from: "received from AL RAJHI B MCB in your A/C", "credited from VPA x@y on". */
     private val creditFrom = Regex(
-        """\b(?:from|sender:?|by)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|in|into|via|ref\w*|upi|txn|to|at|for|a/c|ac|acct)\b|\s*[(\[]|[.,;]|$)""",
+        """\b(?:from|sender:?)\s+([A-Za-z0-9@._&' -]{2,40}?)(?=\s+(?:on|in|into|via|ref\w*|upi|txn|to|at|for|a/c|ac|acct)\b|\s*[(\[]|[.,;]|$)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -148,21 +102,9 @@ object SmsParser {
     /** [extraWords] are the user's own keywords that also mark a message as a payment. */
     fun parse(body: String, extraWords: Collection<String> = emptyList()): Parsed? = check(body, extraWords).parsed
 
-    /**
-     * What a message is: a payment, money in, or money moved between your own accounts. [home] is the app's
-     * currency, to pick the amount in it when a message names two.
-     */
-    fun check(message: String, extraWords: Collection<String> = emptyList(), home: String? = null): Check {
+    fun check(message: String, extraWords: Collection<String> = emptyList()): Check {
         // bKash writes "Tk. 100to Merchant": the amount runs into the next word.
         val body = message.replace(Regex("""(\d)(to|from)\b""", RegexOption.IGNORE_CASE), "$1 $2")
-        // A failed payment's money coming back is money in (unless it's only promised), "failed" or not.
-        if (reversal.containsMatchIn(body) && !notYet.containsMatchIn(body) && !otpOnly.containsMatchIn(body)) {
-            val amount = MoneyText.paidAmount(body, home)
-                ?: bareAmount.find(body)?.groupValues?.get(1)?.let(MoneyText::toMinor)?.let { MoneyText.Amount(it, null) }
-                ?: return Check(null, "No amount found. It needs a currency next to the number, like Rs 250, $12.50 or 45 AED.")
-            val who = payer(body).ifEmpty { payee(body) }.ifEmpty { "Refund" }
-            return Check(Parsed(amount.minor, who, isIncome = true, currency = amount.currency), "Money back")
-        }
         ignore.find(body)?.let { return Check(null, "Skipped: it says \"${it.value}\", like an OTP, a reminder or a failed payment.") }
         // "credited" or "received" without "debited" is money coming in, suggested as income.
         val income = creditOnly.containsMatchIn(body) && !Regex("debited|addebito", RegexOption.IGNORE_CASE).containsMatchIn(body)
@@ -175,38 +117,12 @@ object SmsParser {
         }
         // Any currency, symbol or code, before or after the number (see MoneyText).
         // Not the balance or the card's limit: "Avl Bal Rs.12,000 after debit of Rs.500" is 500.
-        val amount = MoneyText.paidAmount(body, home)
-            ?: bareAmount.find(body)?.groupValues?.get(1)?.let(MoneyText::toMinor)?.let { MoneyText.Amount(it, null) }
+        val minor = MoneyText.paid(body)
+            ?: bareAmount.find(body)?.groupValues?.get(1)?.let(MoneyText::toMinor)
             ?: return Check(null, "No amount found. It needs a currency next to the number, like Rs 250, $12.50 or 45 AED.")
-        val minor = amount.minor
-        moveIn(body, income)?.let { return Check(it.copy(amountMinor = minor, currency = amount.currency), "Between your accounts: ${it.merchant.lowercase()}") }
-        if (income) return Check(Parsed(minor, payer(body), isIncome = true, currency = amount.currency), "Money in")
+        if (income) return Check(Parsed(minor, payer(body), isIncome = true), "Money in")
         val who = payee(body)
         val via = if (custom != null && !debitWords.containsMatchIn(body)) " (found by your keyword \"${custom.trim()}\")" else ""
-        return Check(Parsed(minor, who, currency = amount.currency), "Payment$via")
-    }
-
-    private val otpOnly = Regex("""\bis your (otp|one time password)\b|\b(otp|one time password) (is|for)\b|\bverification code\b""", RegexOption.IGNORE_CASE)
-
-    /**
-     * Money moved between your own accounts, read from [body]: a card bill paid (the card's own "payment received"
-     * too), cash taken out, or money sent to an account by its number. Not refunds, which are money in. The amount
-     * is filled in by the caller.
-     */
-    internal fun moveIn(body: String, income: Boolean): Parsed? {
-        if (refundLike.containsMatchIn(body)) return null
-        if (cardBill.containsMatchIn(body)) {
-            val card = cardRef.find(body)?.groupValues?.get(1)?.takeLast(4)
-            val from = accountOnlyRef.findAll(body).map { it.groupValues[1].takeLast(4) }.firstOrNull { it != card }
-            return Parsed(0, "Card bill", move = Move.CARD, fromDigits = from, toDigits = card)
-        }
-        if (income) return null
-        if (cash.containsMatchIn(body)) return Parsed(0, "Cash withdrawal", move = Move.CASH, fromDigits = accountDigits(body))
-        toAccount.find(body)?.let { m ->
-            val to = m.groupValues[1].takeLast(4)
-            val from = accountRef.findAll(body).map { it.groupValues[1].takeLast(4) }.firstOrNull { it != to }
-            return Parsed(0, payee(body).ifEmpty { "Transfer" }, move = Move.OWN, fromDigits = from, toDigits = to)
-        }
-        return null
+        return Check(Parsed(minor, who), "Payment$via")
     }
 }
