@@ -1,18 +1,18 @@
 package com.leftovers.app.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,47 +28,61 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.leftovers.app.ui.icons.Lucide
 import com.leftovers.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 
 /** One of the ways to add, fanned out above the add button. */
 data class AddChoice(val icon: ImageVector, val label: String, val onPick: () -> Unit)
 
-/** Where each choice sits on the half circle: left, top, right, in degrees (0 is to the right, 90 straight up). */
-private val angles = listOf(158f, 90f, 22f)
-private val Radius = 104.dp
-private val Bubble = 54.dp
+/** Where each choice sits on the arc: left, top, right, in degrees (0 is to the right, 90 straight up). */
+private val angles = listOf(142f, 90f, 38f)
+private val Reach = 124.dp
+private val Bubble = 60.dp
+private val ButtonSize = 54.dp
 
 /**
- * The add button (#98). Tapped, it adds. Held, a half circle of choices fans out above it: keep the finger down, glide
- * onto one and let go to pick it; let go anywhere else and it folds away. Sliding up off the button opens it too.
- * With TalkBack, the long press opens it to tap a choice.
+ * The add button (#98). Tapped, it adds. Held, the ways to add swirl out of it on an arc: keep the finger down,
+ * glide onto one and let go to pick it; let go anywhere else and they fold back in. Sliding up off the button opens
+ * them too. With TalkBack, the long press opens them to tap.
  */
 @Composable
 fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = Modifier) {
@@ -80,7 +94,11 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
     var tapToPick by remember { mutableStateOf(false) }
     var hover by remember { mutableIntStateOf(-1) }
     var pressed by remember { mutableStateOf(false) }
-    // 0 folded, 1 out; one per choice, so they spring out one after another.
+    // The finger, from the button's centre, so the choice under it can lean towards it.
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    // The button's centre in the window: the fan is drawn round it, over the whole screen.
+    var centre by remember { mutableStateOf(Offset.Zero) }
+    // 0 folded, 1 out; one per choice, so they come out one after another.
     val out = remember(choices.size) { List(choices.size) { Animatable(0f) } }
     val fan = remember { Animatable(0f) }
     val press by animateFloatAsState(if (pressed && !open) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "addPress")
@@ -91,11 +109,11 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
         open = true
         hover = -1
         Haptics.select(view)
-        scope.launch { fan.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f)) }
+        scope.launch { fan.animateTo(1f, spring(dampingRatio = 1f, stiffness = 420f)) }
         out.forEachIndexed { i, a ->
             scope.launch {
-                delay(i * 38L)
-                a.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 420f))
+                delay(i * 45L)
+                a.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 340f))
             }
         }
     }
@@ -106,8 +124,8 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
         then?.invoke()
         scope.launch {
             coroutineScope {
-                out.forEach { a -> launch { a.animateTo(0f, spring(dampingRatio = 1f, stiffness = 900f)) } }
-                launch { fan.animateTo(0f, spring(dampingRatio = 1f, stiffness = 700f)) }
+                out.forEach { a -> launch { a.animateTo(0f, spring(dampingRatio = 1f, stiffness = 800f)) } }
+                launch { fan.animateTo(0f, spring(dampingRatio = 1f, stiffness = 600f)) }
             }
             open = false
             hover = -1
@@ -116,16 +134,16 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
 
     /** Which choice a finger at [v] (from the button's centre, in px) is on, or -1 near the button or below it. */
     fun choiceAt(v: Offset): Int {
-        val dist = hypot(v.x, v.y)
-        if (dist < with(density) { 38.dp.toPx() }) return -1
+        if (hypot(v.x, v.y) < with(density) { 44.dp.toPx() }) return -1
         val deg = Math.toDegrees(atan2(-v.y, v.x).toDouble()).toFloat()
-        if (deg < -15f || deg > 195f) return -1
-        return angles.indices.minByOrNull { kotlin.math.abs(angles[it] - deg) } ?: -1
+        if (deg < -20f || deg > 200f) return -1
+        return angles.indices.minByOrNull { abs(angles[it] - deg) } ?: -1
     }
 
     Box(
         modifier
-            .size(54.dp)
+            .size(ButtonSize)
+            .onGloballyPositioned { centre = it.positionInWindow() + Offset(it.size.width / 2f, it.size.height / 2f) }
             .graphicsLayer {
                 scaleX = press
                 scaleY = press
@@ -141,7 +159,7 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     pressed = true
-                    val centre = Offset(size.width / 2f, size.height / 2f)
+                    val mid = Offset(size.width / 2f, size.height / 2f)
                     val slop = viewConfiguration.touchSlop
                     val heldAt = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
                     var last = down.uptimeMillis
@@ -167,7 +185,8 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
                             unfold()
                         }
                         if (fanned) {
-                            val now = choiceAt(change.position - centre)
+                            finger = change.position - mid
+                            val now = choiceAt(finger)
                             if (now != hover) {
                                 hover = now
                                 if (now >= 0) Haptics.detent(view)
@@ -193,111 +212,194 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
             },
         contentAlignment = Alignment.Center,
     ) {
-        // The plus turns into a cross while the fan is out.
-        Icon(
-            Lucide.Plus,
-            contentDescription = null,
-            tint = c.onAccent,
-            modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = 45f * fan.value },
-        )
-        if (open) AddFan(choices, out, fan.value, hover, tapToPick, onPick = { i -> Haptics.confirm(view); fold { choices[i].onPick() } }, onDismiss = { fold() })
+        Icon(Lucide.Plus, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(26.dp))
+        if (open) {
+            AddFan(
+                choices = choices,
+                out = out,
+                fan = fan.value,
+                hover = hover,
+                finger = finger,
+                centre = centre,
+                tapToPick = tapToPick,
+                onPick = { i -> Haptics.confirm(view); fold { choices[i].onPick() } },
+                onDismiss = { fold() },
+            )
+        }
     }
 }
 
-/** The half circle itself, drawn above the button in its own layer (it reaches past the tab bar). */
+/** Puts the fan's layer over the whole window, so it can dim the screen round the button. */
+private object WholeWindow : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset.Zero
+}
+
 @Composable
 private fun AddFan(
     choices: List<AddChoice>,
     out: List<Animatable<Float, *>>,
     fan: Float,
     hover: Int,
+    finger: Offset,
+    centre: Offset,
     tapToPick: Boolean,
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = LocalAppColors.current
     val density = LocalDensity.current
-    val width = 320.dp
-    val height = 200.dp
-    // The fan's bottom edge sits on the button's centre.
-    val lift = with(density) { (height / 2).roundToPx() }
+    val reach = with(density) { Reach.toPx() }
+    val a = fan.coerceIn(0f, 1f)
     Popup(
-        alignment = Alignment.Center,
-        offset = IntOffset(0, -lift),
+        popupPositionProvider = WholeWindow,
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = tapToPick, clippingEnabled = false),
     ) {
-        Box(Modifier.requiredSize(width, height)) {
-            val disc = 150.dp
-            Canvas(Modifier.fillMaxSize()) {
-                val centre = Offset(size.width / 2f, size.height)
-                val r = disc.toPx() * (0.35f + 0.65f * fan)
-                val a = fan.coerceIn(0f, 1f)
-                // A ring, not a full half disc: the button stays in sight through the hole in the middle.
-                val hole = 36.dp.toPx()
-                val band = r - hole
-                val mid = (r + hole) / 2f
-                fun ring(brush: Brush, start: Float, sweep: Float, width: Float = band, at: Float = mid) = drawArc(
-                    brush = brush, startAngle = start, sweepAngle = sweep, useCenter = false,
-                    topLeft = Offset(centre.x - at, centre.y - at), size = Size(at * 2, at * 2),
-                    style = Stroke(width),
-                )
-                // Dark glass lit from the top in dark mode, near white in light mode, so it reads over anything.
-                val top = if (c.isDark) Color(0xFF26262E) else Color.White
-                val bottom = if (c.isDark) Color(0xFF121217) else Color(0xFFF1F1F4)
-                ring(Brush.verticalGradient(listOf(top.copy(alpha = 0.96f * a), bottom.copy(alpha = 0.96f * a)), startY = centre.y - r, endY = centre.y), 180f, 180f)
-                // Bright rims, outside and round the hole, catch the light.
-                val rim = Brush.verticalGradient(listOf(c.textPrimary.copy(alpha = 0.22f * a), c.textPrimary.copy(alpha = 0.04f * a)), startY = centre.y - r, endY = centre.y)
-                ring(rim, 180f, 180f, 1.dp.toPx(), r)
-                ring(rim, 180f, 180f, 1.dp.toPx(), hole)
-                // The slice under the finger lights up.
-                if (hover >= 0) {
-                    val deg = angles[hover]
-                    ring(
-                        Brush.radialGradient(listOf(c.accent.copy(alpha = 0.05f * a), c.accent.copy(alpha = 0.32f * a)), center = centre, radius = r),
-                        -(deg + 28f), 56f,
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(if (tapToPick) Modifier.pointerInput(Unit) { detectTapGestures { onDismiss() } } else Modifier)
+                .drawBehind {
+                    // The screen steps back: a light dim everywhere, deeper round the button, so the choices read
+                    // over anything behind them.
+                    drawRect(Color.Black.copy(alpha = (if (c.isDark) 0.42f else 0.3f) * a))
+                    val r = reach * 2.6f
+                    drawCircle(
+                        Brush.radialGradient(
+                            0f to Color.Black.copy(alpha = 0.62f * a),
+                            0.6f to Color.Black.copy(alpha = 0.4f * a),
+                            1f to Color.Transparent,
+                            center = centre,
+                            radius = r,
+                        ),
+                        radius = r,
+                        center = centre,
                     )
-                }
-            }
+                    // A faint dotted guide the choices sit on, drawn out from the top as they come.
+                    val sweep = 150f * a
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.24f * a),
+                        startAngle = 270f - sweep / 2f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = centre - Offset(reach, reach),
+                        size = Size(reach * 2, reach * 2),
+                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.5.dp.toPx(), 6.dp.toPx()))),
+                    )
+                },
+        ) {
             choices.forEachIndexed { i, choice ->
-                val p = out[i].value
-                val rad = Math.toRadians(angles[i].toDouble())
-                val dx = with(density) { (Radius.toPx() * p * cos(rad)).toFloat() }
-                val dy = with(density) { (-Radius.toPx() * p * sin(rad)).toFloat() }
-                val lit = hover == i
-                val grow by animateFloatAsState(if (lit) 1.18f else 1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "lit$i")
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset { IntOffset(dx.toInt(), (dy + with(density) { Bubble.toPx() / 2 }).toInt()) }
-                        .graphicsLayer {
-                            val k = p.coerceIn(0f, 1.2f) * grow
-                            scaleX = k
-                            scaleY = k
-                            alpha = p.coerceIn(0f, 1f)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(Bubble)
-                            .clip(CircleShape)
-                            .background(if (lit) c.accent else c.accent.copy(alpha = 0.16f))
-                            .then(if (tapToPick) Modifier.pressable({ onPick(i) }) else Modifier)
-                            .semantics { contentDescription = choice.label },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(choice.icon, contentDescription = null, tint = if (lit) c.onAccent else c.accent, modifier = Modifier.size(24.dp))
-                    }
-                    Text(
-                        choice.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (lit) c.textPrimary else c.textSecondary,
-                        modifier = Modifier.offset(y = Bubble / 2 + 12.dp),
-                    )
-                }
+                Choice(
+                    choice = choice,
+                    progress = out[i].value,
+                    angle = angles[i],
+                    lit = hover == i,
+                    dim = hover >= 0 && hover != i,
+                    finger = finger,
+                    centre = centre,
+                    reach = reach,
+                    tapToPick = tapToPick,
+                    onPick = { onPick(i) },
+                )
+            }
+            // The button again, above the dim, its plus turned into a cross.
+            val half = with(density) { (ButtonSize / 2).toPx() }
+            Box(
+                Modifier
+                    .offset { IntOffset((centre.x - half).toInt(), (centre.y - half).toInt()) }
+                    .size(ButtonSize)
+                    .clip(CircleShape)
+                    .background(c.accent)
+                    .then(if (tapToPick) Modifier.pressable({ onDismiss() }) else Modifier)
+                    .semantics { contentDescription = "Close" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Lucide.Plus, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = 135f * a })
             }
         }
     }
+}
+
+@Composable
+private fun Choice(
+    choice: AddChoice,
+    progress: Float,
+    angle: Float,
+    lit: Boolean,
+    dim: Boolean,
+    finger: Offset,
+    centre: Offset,
+    reach: Float,
+    tapToPick: Boolean,
+    onPick: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    val density = LocalDensity.current
+    val glow by animateFloatAsState(if (lit) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "glow")
+    val scale by animateFloatAsState(if (lit) 1.14f else if (dim) 0.9f else 1f, spring(dampingRatio = 0.55f, stiffness = 520f), label = "scale")
+    // Out along a curve, not a straight line: each starts a little round from where it ends up.
+    val swirl = (1f - progress) * (if (angle > 90f) -38f else if (angle < 90f) 38f else 0f)
+    val rad = Math.toRadians((angle + swirl).toDouble())
+    var at = Offset((reach * progress * cos(rad)).toFloat(), (-reach * progress * sin(rad)).toFloat())
+    // The lit one leans a little towards the finger, as if drawn to it.
+    if (glow > 0f) {
+        val pull = finger - at
+        val len = pull.getDistance()
+        val most = with(density) { 10.dp.toPx() }
+        if (len > 0f) at += pull * (min(len * 0.18f, most) / len) * glow
+    }
+    val px = with(density) { Bubble.toPx() }
+    val labelGap = with(density) { 10.dp.toPx() }
+    val shown = progress.coerceIn(0f, 1f)
+    Box(
+        Modifier
+            .offset { IntOffset((centre.x + at.x - px / 2).toInt(), (centre.y + at.y - px / 2).toInt()) }
+            .size(Bubble)
+            .graphicsLayer {
+                val k = progress.coerceAtLeast(0f) * scale
+                scaleX = k
+                scaleY = k
+                alpha = shown * (if (dim) 0.7f else 1f)
+            }
+            .drawBehind {
+                // A soft halo in the accent colour round the one under the finger.
+                if (glow > 0.01f) {
+                    val r = size.minDimension * 0.95f
+                    drawCircle(
+                        Brush.radialGradient(0f to c.accent.copy(alpha = 0.45f * glow), 1f to Color.Transparent, center = center, radius = r),
+                        radius = r,
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // Glass: dark and lit from the top, with a bright rim; the accent itself when lit.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(Color(0xFF2E2E36), Color(0xFF17171C))))
+                .background(c.accent.copy(alpha = glow))
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f * (1 - glow)), Color.White.copy(alpha = 0.05f * (1 - glow)))), CircleShape)
+                .then(if (tapToPick) Modifier.pressable(onPick) else Modifier)
+                .semantics { contentDescription = choice.label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(choice.icon, contentDescription = null, tint = lerp(c.accent, c.onAccent, glow), modifier = Modifier.size(24.dp))
+        }
+    }
+    // The name sits over its bubble, clear of the tab bar,, white over the dim, brighter on the one under the finger.
+    Text(
+        choice.label,
+        style = MaterialTheme.typography.labelMedium.merge(TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f))),
+        fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Medium,
+        color = Color.White.copy(alpha = (if (lit) 1f else if (dim) 0.55f else 0.85f) * shown),
+        modifier = Modifier
+            .wrapContentSize(unbounded = true)
+            .offset { IntOffset((centre.x + at.x).toInt(), (centre.y + at.y - px / 2 * scale - labelGap).toInt()) }
+            .graphicsLayer {
+                translationX = -size.width / 2f
+                translationY = -size.height.toFloat()
+            },
+    )
 }
