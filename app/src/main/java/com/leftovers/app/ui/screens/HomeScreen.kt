@@ -674,11 +674,17 @@ fun HomeScreen(
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val tight = maxWidth < (300 * density.fontScale).dp
-                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { close(onOpenAccounts) }, m) }
-                val transfer: @Composable () -> Unit = {
-                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { onTransfer(selected?.id) } }, size = 56.dp)
+                // Going to another page: it opens now, as the card goes, instead of after the card has shrunk back.
+                fun leave(then: () -> Unit) {
+                    balanceOpen = false
+                    balanceHidden = false
+                    then()
                 }
-                val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { close { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
+                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { leave(onOpenAccounts) }, m) }
+                val transfer: @Composable () -> Unit = {
+                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { leave { onTransfer(selected?.id) } }, size = 56.dp)
+                }
+                val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { leave { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
                 if (tight) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

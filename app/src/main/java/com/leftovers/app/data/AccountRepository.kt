@@ -3,6 +3,7 @@ package com.leftovers.app.data
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 
 class AccountRepository(
     private val accountDao: AccountDao,
@@ -19,7 +20,12 @@ class AccountRepository(
                 val code = a.currency ?: return@map a
                 a.copy(nativeMinor = nativeBalance(a.openingNative, byId[a.id], rateMap[code]))
             }
-        }
+        }.onEach { lastAccounts = it }
+
+    /** The accounts as last loaded (Home shows them), for a page's first frame; empty before they are. */
+    @Volatile
+    var lastAccounts: List<AccountWithBalance> = emptyList()
+        private set
     val transfers: Flow<List<Transfer>> = transferDao.observeAll()
     val repeatingTransfers: Flow<List<RepeatingTransfer>> = transferDao.observeRepeating()
 

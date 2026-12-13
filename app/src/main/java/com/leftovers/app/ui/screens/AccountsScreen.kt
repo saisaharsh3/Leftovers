@@ -164,8 +164,9 @@ class AccountsViewModel(
     fun breakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt> = debts.value): BalanceBreakdown =
         balanceBreakdown(account, items, transferList, debtList)
 
+    // Starts with the accounts Home already has, so the page's first frame is the real one, not an empty list.
     val accounts: StateFlow<List<AccountWithBalance>> =
-        repository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        repository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), repository.lastAccounts)
     val transfers: StateFlow<List<Transfer>> =
         repository.transfers.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val repeating: StateFlow<List<com.leftovers.app.data.RepeatingTransfer>> =
@@ -437,7 +438,9 @@ fun AccountsScreen(
                         // What you own less what you owe: every account, and what people owe you or you owe them.
                         Text("Net worth", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                         Spacer(Modifier.height(4.dp))
-                        RollingText(money.format(sheet.netWorthMinor), MaterialTheme.typography.displaySmall, if (sheet.netWorthMinor < 0) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
+                        // Not until the accounts are in: from ₹0, it would roll up to the real figure on every visit.
+                        if (accounts.isEmpty()) Text(" ", style = MaterialTheme.typography.displaySmall)
+                        else RollingText(money.format(sheet.netWorthMinor), MaterialTheme.typography.displaySmall, if (sheet.netWorthMinor < 0) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             Column {
@@ -457,7 +460,8 @@ fun AccountsScreen(
                 }
             }
             // Just the first account so far: what adding the rest is for, with the button for it.
-            if (accounts.size <= 1 && people.isEmpty()) item {
+            // (Not while they're still loading: there's always at least one account.)
+            if (accounts.size == 1 && people.isEmpty()) item {
                 Glass(Modifier.fillMaxWidth().padding(top = 14.dp).appear(1), shape = RoundedCornerShape(24.dp)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         com.leftovers.app.ui.components.IconTile(Lucide.Landmark, c.accent, size = 40.dp)

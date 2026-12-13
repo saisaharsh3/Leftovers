@@ -1,6 +1,8 @@
 package com.leftovers.app.ui
 
 import com.leftovers.app.ui.components.Haptics
+import com.leftovers.app.ui.components.AddButton
+import com.leftovers.app.ui.components.AddChoice
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import com.leftovers.app.ui.components.LocalUndo
@@ -767,61 +769,17 @@ private fun FloatingDock(backdrop: LayerBackdrop?, current: String?, onTab: (Str
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         tabs.take(2).forEach { DockItem(it, current == it.route, compact) { onTab(it.route) } }
-        // Held: more ways to add (#98), above the button.
-        var more by remember { mutableStateOf(false) }
-        val view = androidx.compose.ui.platform.LocalView.current
-        Box(
-            Modifier
-                .padding(horizontal = if (compact) 4.dp else 6.dp)
-                .size(54.dp)
-                .pressable(onAdd, pressedScale = 0.88f, onLongClick = { Haptics.select(view); more = true })
-                .clip(CircleShape)
-                .background(c.accent),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Lucide.Plus, contentDescription = "Add entry", tint = c.onAccent, modifier = Modifier.size(26.dp))
-            if (more) AddMenu(onDismiss = { more = false }) { route -> more = false; onAddAs(route) }
-        }
+        // Tapped, it adds; held, the ways to add fan out above it to glide onto (#98).
+        AddButton(
+            onAdd = onAdd,
+            choices = listOf(
+                AddChoice(Lucide.Mic, "Speak it") { onAddAs(Routes.add(speak = true)) },
+                AddChoice(Lucide.ArrowDownLeft, "Income") { onAddAs(Routes.add(income = true)) },
+                AddChoice(Lucide.ArrowRightLeft, "Transfer") { onAddAs(Routes.add(transfer = 0)) },
+            ),
+            modifier = Modifier.padding(horizontal = if (compact) 4.dp else 6.dp),
+        )
         tabs.drop(2).forEach { DockItem(it, current == it.route, compact) { onTab(it.route) } }
-    }
-}
-
-/** The add button's long press (#98): say it, or start on Income or a Transfer. */
-@Composable
-private fun AddMenu(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val c = LocalAppColors.current
-    val lift = with(androidx.compose.ui.platform.LocalDensity.current) { 74.dp.roundToPx() }
-    androidx.compose.ui.window.Popup(
-        alignment = Alignment.BottomCenter,
-        offset = androidx.compose.ui.unit.IntOffset(0, -lift),
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
-    ) {
-        Row(
-            Modifier
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-                .frosted(c)
-                .border(1.dp, glassBorder(c), androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                Triple(Lucide.Mic, "Speak it", Routes.add(speak = true)),
-                Triple(Lucide.ArrowDownLeft, "Income", Routes.add(income = true)),
-                Triple(Lucide.ArrowRightLeft, "Transfer", Routes.add(transfer = 0)),
-            ).forEach { (icon, label, route) ->
-                Column(
-                    Modifier.width(76.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).pressable({ onPick(route) }, pressedScale = 0.92f).padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.size(46.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(22.dp))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = c.textPrimary)
-                }
-            }
-        }
     }
 }
 
