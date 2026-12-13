@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -85,7 +87,14 @@ private val ButtonSize = 54.dp
  * them too. With TalkBack, the long press opens them to tap.
  */
 @Composable
-fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = Modifier) {
+fun AddButton(
+    onAdd: () -> Unit,
+    choices: List<AddChoice>,
+    modifier: Modifier = Modifier,
+    /** Point out, once, that the button can be held; [onTipSeen] when it's closed, + is tapped, or the hold is used. */
+    tip: Boolean = false,
+    onTipSeen: () -> Unit = {},
+) {
     val c = LocalAppColors.current
     val view = LocalView.current
     val density = LocalDensity.current
@@ -104,8 +113,21 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
     val press by animateFloatAsState(if (pressed && !open) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "addPress")
     val currentChoices by rememberUpdatedState(choices)
     val currentAdd by rememberUpdatedState(onAdd)
+    val currentTip by rememberUpdatedState(tip)
+    // With the tip: two small nudges of the button as the tip rises, once.
+    val nudge = remember { Animatable(1f) }
+    androidx.compose.runtime.LaunchedEffect(tip) {
+        if (!tip) return@LaunchedEffect
+        delay(900)
+        repeat(2) {
+            nudge.animateTo(1.12f, spring(dampingRatio = 0.5f, stiffness = 900f))
+            nudge.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 400f))
+        }
+    }
+    val currentTipSeen by rememberUpdatedState(onTipSeen)
 
     fun unfold() {
+        if (currentTip) currentTipSeen()
         open = true
         hover = -1
         Haptics.select(view)
@@ -145,8 +167,8 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
             .size(ButtonSize)
             .onGloballyPositioned { centre = it.positionInWindow() + Offset(it.size.width / 2f, it.size.height / 2f) }
             .graphicsLayer {
-                scaleX = press
-                scaleY = press
+                scaleX = press * nudge.value
+                scaleY = press * nudge.value
             }
             .clip(CircleShape)
             .background(c.accent)
@@ -199,6 +221,7 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
                         // A tap: add, as always.
                         !fanned -> {
                             Sounds.tap()
+                            if (currentTip) currentTipSeen()
                             currentAdd()
                         }
                         hover >= 0 -> {
@@ -213,6 +236,7 @@ fun AddButton(onAdd: () -> Unit, choices: List<AddChoice>, modifier: Modifier = 
         contentAlignment = Alignment.Center,
     ) {
         Icon(Lucide.Plus, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(26.dp))
+        if (tip && !open) HoldTip(onClose = onTipSeen)
         if (open) {
             AddFan(
                 choices = choices,
@@ -402,4 +426,65 @@ private fun Choice(
                 translationY = -size.height.toFloat()
             },
     )
+}
+
+/** Above the button: its tip sits over it, centred on it. */
+private object AboveButton : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = anchorBounds.center.x - popupContentSize.width / 2
+        return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)), anchorBounds.top - popupContentSize.height)
+    }
+}
+
+/**
+ * The one-time tip that + can be held (#98): a dark bubble just over the button. It rises in a moment after Home
+ * settles, as the button nudges twice to draw the eye there. Tapping it closes it for good.
+ */
+@Composable
+private fun HoldTip(onClose: () -> Unit) {
+    val c = LocalAppColors.current
+    val rise = remember { Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        delay(700)
+        rise.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f))
+    }
+    Popup(popupPositionProvider = AboveButton, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
+        val p = rise.value
+        Box(
+            Modifier
+                .padding(bottom = 10.dp)
+                .graphicsLayer {
+                    alpha = p.coerceIn(0f, 1f)
+                    val k = 0.8f + 0.2f * p
+                    scaleX = k
+                    scaleY = k
+                    translationY = (1f - p) * 14.dp.toPx()
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(
+                Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF2E2E36), Color(0xFF1B1B21))))
+                    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))), androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                    .pressable(onClose, pressedScale = 0.96f)
+                    .semantics { contentDescription = "Tip: hold the add button to speak it, or add income or a transfer. Tap to close." }
+                    .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            ) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = FontWeight.SemiBold)) { append("Hold +") }
+                            append(" to speak it, or add\nincome or a transfer")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+                    Icon(Lucide.X, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
 }

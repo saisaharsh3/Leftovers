@@ -117,6 +117,7 @@ import com.leftovers.app.ui.screens.SubscriptionsScreen
 import com.leftovers.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
 
 private object Routes {
     const val HOME = "home"
@@ -619,12 +620,19 @@ fun LeftoversNavHost(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     CompositionLocalProvider(LocalNavAnimatedScope provides this) {
+                        // Once a few entries are in, Home points out that + can be held, once (#98).
+                        val container = (appContext as com.leftovers.app.LeftoversApp).container
+                        val entryCount by remember { container.repository.allTransactions.map { it.size } }.collectAsStateWithLifecycle(0)
+                        val holdTip = currentRoute == Routes.HOME &&
+                            appSettings?.let { com.leftovers.app.data.Tips.showHoldAdd(it.tipsSeen, entryCount) } == true
                         FloatingDock(
                             backdrop = if (liquid) backdrop else null,
                             current = currentRoute,
                             onTab = { nav.switchTab(it) },
                             onAdd = { nav.navigate(Routes.add()) },
                             onAddAs = { nav.navigate(it) },
+                            holdTip = holdTip,
+                            onHoldTipSeen = { appScope.launch { container.settings.tipSeen(com.leftovers.app.data.Tips.HOLD_ADD) } },
                         )
                     }
                 }
@@ -732,7 +740,15 @@ private fun NavHostController.switchTab(route: String) {
 
 /** Floating frosted tab bar with the add button in the middle; the active tab shows its name. */
 @Composable
-private fun FloatingDock(backdrop: LayerBackdrop?, current: String?, onTab: (String) -> Unit, onAdd: () -> Unit, onAddAs: (String) -> Unit = {}) {
+private fun FloatingDock(
+    backdrop: LayerBackdrop?,
+    current: String?,
+    onTab: (String) -> Unit,
+    onAdd: () -> Unit,
+    onAddAs: (String) -> Unit = {},
+    holdTip: Boolean = false,
+    onHoldTipSeen: () -> Unit = {},
+) {
     val c = LocalAppColors.current
     // On narrow phones the selected tab's name is dropped and items sit closer, so every tab fits.
     val compact = LocalConfiguration.current.screenWidthDp < 400
@@ -778,6 +794,8 @@ private fun FloatingDock(backdrop: LayerBackdrop?, current: String?, onTab: (Str
                 AddChoice(Lucide.ArrowRightLeft, "Transfer") { onAddAs(Routes.add(transfer = 0)) },
             ),
             modifier = Modifier.padding(horizontal = if (compact) 4.dp else 6.dp),
+            tip = holdTip,
+            onTipSeen = onHoldTipSeen,
         )
         tabs.drop(2).forEach { DockItem(it, current == it.route, compact) { onTab(it.route) } }
     }
