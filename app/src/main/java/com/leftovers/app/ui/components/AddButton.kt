@@ -384,6 +384,9 @@ private fun Choice(
                 scaleX = k
                 scaleY = k
                 alpha = shown * (if (dim) 0.7f else 1f)
+                // Faded as it's drawn, not through a layer the size of the bubble: that would cut the glow, which
+                // reaches past the bubble, off square while it fades.
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             }
             .drawBehind {
                 // A soft halo in the accent colour round the one under the finger.
