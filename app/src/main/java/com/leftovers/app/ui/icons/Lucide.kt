@@ -63,6 +63,7 @@ object Lucide {
     val TrendingUp: ImageVector by lazy { lucide("trending-up", "M16 7h6v6", "m22 7-8.5 8.5-5-5L2 17") }
     val TrendingDown: ImageVector by lazy { lucide("trending-down", "M16 17h6v-6", "m22 17-8.5-8.5-5 5L2 7") }
     val ArrowUpRight: ImageVector by lazy { lucide("arrow-up-right", "M7 7h10v10", "M7 17 17 7") }
+    val Mic: ImageVector by lazy { lucide("mic", "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 19v3") }
     val ArrowDownLeft: ImageVector by lazy { lucide("arrow-down-left", "M17 7 7 17", "M17 17H7V7") }
     val CircleCheck: ImageVector by lazy { lucide("circle-check", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "m16 9-5.5 5.5L8 12") }
     val Info: ImageVector by lazy { lucide("info", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M12 16v-4", "M12 8h.01") }

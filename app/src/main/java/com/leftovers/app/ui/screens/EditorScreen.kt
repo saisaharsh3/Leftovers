@@ -293,6 +293,57 @@ class EditorViewModel(
         private set
     var categoryId by mutableStateOf<Long?>(null)
         private set
+    /**
+     * A category the app chose (remembered for this payee, read from a message or speech, or the entry's own): shown
+     * first in the row, so it's in view. Tapping a chip doesn't move anything.
+     */
+    var pinnedCategory by mutableStateOf<Long?>(null)
+        private set
+    private fun pick(id: Long?) {
+        categoryId = id
+        pinnedCategory = id
+    }
+
+    /** Opened from Speak it, on the add button's long press (#98): listens once, as the screen opens. */
+    val speakFirst: Boolean = savedState.get<Boolean>("speak") == true
+
+    /** What was said, as an entry to check: its amount, what it was, the day, and the category named or remembered. */
+    fun fillFromSpeech(text: String) = viewModelScope.launch {
+        val all = repository.categories.first().filter { !it.hidden }
+        val heard = com.leftovers.app.util.VoiceEntry.read(text, all.map { it.name }, LocalDate.now())
+        if (heard.amountMinor == null && heard.note.isBlank()) {
+            messageHint = "Didn't catch that. Try something like \"250 coffee yesterday\"."
+            return@launch
+        }
+        val named = heard.category?.let { n -> all.filter { it.name == n }.let { same -> same.firstOrNull { (it.type == TxType.INCOME) == heard.isIncome } ?: same.firstOrNull() } }
+        onTypeChange(named?.type ?: if (heard.isIncome) TxType.INCOME else TxType.EXPENSE)
+        heard.amountMinor?.let {
+            sumPrefix = ""
+            sumSuffix = ""
+            amountText = AmountInput.fromMinor(it)
+            cursor = null
+        }
+        if (heard.note.isNotBlank()) note = heard.note
+        heard.date?.let { date = it }
+        if (named != null) pick(named.id)
+        else if (note.isNotBlank()) {
+            val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
+            val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
+                .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
+            com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { pick(it) }
+        }
+        messageHint = if (heard.amountMinor == null) "Didn't catch an amount: type it in." else null
+    }
+
+    /** Speech closed without words: nothing to fill in. */
+    fun heardNothing() {
+        messageHint = "Didn't hear anything. Type it in, or hold + and try again."
+    }
+
+    /** No speech input on this phone. */
+    fun noSpeech() {
+        messageHint = "This phone has no speech input. Type it in instead."
+    }
     /** New entries can start on a specific day, e.g. when adding from the calendar. */
     var date by mutableStateOf(savedState.get<Long>("day")?.takeIf { it >= 0 }?.let(LocalDate::ofEpochDay) ?: LocalDate.now())
     var note by mutableStateOf(savedState.get<String>("note").orEmpty())
@@ -324,7 +375,7 @@ class EditorViewModel(
             val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
             val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
                 .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
-            com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { categoryId = it }
+            com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { pick(it) }
         }
         return null
     }
@@ -600,7 +651,7 @@ class EditorViewModel(
                             .stripTrailingZeros().toPlainString()
                     }
                     type = tx.type
-                    categoryId = tx.categoryId
+                    pick(tx.categoryId)
                     date = LocalDate.ofEpochDay(tx.epochDay)
                     note = tx.note
                     details = tx.details
@@ -662,13 +713,13 @@ class EditorViewModel(
                 val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
                     .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
                 com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { remembered ->
-                    if (categoryId == null) categoryId = remembered
+                    if (categoryId == null) pick(remembered)
                 }
                 // Somewhere new: the phone's own AI, where there is one, picks from the categories.
                 if (categoryId == null) {
                     val options = repository.categories.first().filter { it.type == type && !it.hidden }
                     com.leftovers.app.ai.OnDevice.pickCategory(note, options.map { it.name })?.let { name ->
-                        if (categoryId == null) categoryId = options.firstOrNull { it.name == name }?.id
+                        if (categoryId == null) options.firstOrNull { it.name == name }?.id?.let { pick(it) }
                     }
                 }
             }
@@ -719,7 +770,7 @@ class EditorViewModel(
         sumSuffix = d.optString("sumAfter")
         note = d.optString("note")
         date = LocalDate.ofEpochDay(d.optLong("day", date.toEpochDay()))
-        categoryId = id("category") ?: categoryId
+        (id("category") ?: categoryId)?.let { pick(it) }
         repeatMonthly = d.optBoolean("repeat")
         repeatTransfer = d.optBoolean("repeatTransfer")
         arrivesText = d.optString("arrives")
@@ -1150,7 +1201,7 @@ class EditorViewModel(
 
     /** Categories of the current type: favourites first in the user's order (#93), then the most used. */
     fun sortedCategories(all: List<Category>, items: List<TransactionItem>): List<Category> =
-        com.leftovers.app.data.CategoryOrder.forAdding(all, items, type, categoryId, LocalDate.now())
+        com.leftovers.app.data.CategoryOrder.forAdding(all, items, type, categoryId, LocalDate.now(), first = pinnedCategory)
 
     /**
      * Saves and reports a short confirmation message. Returns false (and flags the category row)
@@ -1422,6 +1473,21 @@ fun EditorScreen(
         alpha = (1f - abs(swipe.value) / (swipeIn * 4)).coerceIn(0.4f, 1f)
     }
 
+    // Speak it (#98): the phone's own speech input, once, as the screen opens. What's said fills the entry in to check.
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val said = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (said.isNullOrBlank()) viewModel.heardNothing() else viewModel.fillFromSpeech(said)
+    }
+    var listened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (viewModel.speakFirst && !listened) {
+            listened = true
+            val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say it, like \u201c250 coffee yesterday\u201d")
+            runCatching { listen.launch(ask) }.onFailure { viewModel.noSpeech() }
+        }
+    }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.attachReceipt(uri)
     }
@@ -2103,7 +2169,7 @@ fun EditorScreen(
                 modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
             )
         }
-        val sorted = remember(categories, history, viewModel.type) { viewModel.sortedCategories(categories, history) }
+        val sorted = remember(categories, history, viewModel.type, viewModel.pinnedCategory) { viewModel.sortedCategories(categories, history) }
         // 50/30/20, when chosen: Needs, Wants or Savings first, then only that group's categories (#39).
         val byBucket by viewModel.pickByBucket.collectAsStateWithLifecycle()
         val grouped = byBucket && viewModel.type == TxType.EXPENSE
@@ -2122,7 +2188,11 @@ fun EditorScreen(
                 showAll = false
             }
         }
+        // A category the app chose goes first: brought into view, not left off the edge where the row was.
+        val categoryRow = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(viewModel.pinnedCategory) { if (viewModel.pinnedCategory != null) categoryRow.scrollToItem(0) }
         LazyRow(
+            state = categoryRow,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = sliding,
