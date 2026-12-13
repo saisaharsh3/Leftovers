@@ -222,6 +222,9 @@ class PlanningRepository(private val database: AppDatabase) {
         database.withTransaction {
             // Entries already there, to see whether a bill was logged some other way first.
             val existing = transactionDao.getAll().toMutableList()
+            // Past its last day with nothing left to log (#97): switched off, its entries kept. Ones marked paid by
+            // hand too, once their last charge is paid.
+            recurringDao.getActive().filter { it.isOver }.forEach { recurringDao.upsert(it.copy(active = false)) }
             // Marked paid by hand (#64): they wait on Home as due instead.
             recurringDao.getActive().filterNot { it.manual }.forEach { r ->
                 var lastPosted: LocalDate? = null
@@ -257,6 +260,9 @@ class PlanningRepository(private val database: AppDatabase) {
                 // A one-off that's been added (or was logged some other way) has done its job.
                 if (r.once && lastPosted != null) recurringDao.delete(r)
                 else lastPosted?.let { recurringDao.setLastPosted(r.id, r.marker(it)) }
+                // Its last charge just logged: it's done.
+                val after = lastPosted?.let { r.copy(lastPostedMonth = r.marker(it)) } ?: r
+                if (!r.once && after.isOver) recurringDao.upsert(after.copy(active = false))
             }
         }
         return posted

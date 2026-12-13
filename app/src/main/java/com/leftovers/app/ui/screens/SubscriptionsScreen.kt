@@ -578,12 +578,12 @@ private fun RecurringRow(item: RecurringItem, onClick: () -> Unit, onToggle: (Bo
             Text(item.name, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1)
             Text(
                 when {
-                    !item.active -> "Paused"
+                    !item.active -> item.toRecurring().endDate?.takeIf { item.toRecurring().isOver }?.let { "Ended ${untilText(it)}" } ?: "Paused"
                     item.everyDays > 0 && !item.once -> "${everyDaysText(item.everyDays).replaceFirstChar { it.uppercase() }} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                     item.everyMonths == 12 -> "Yearly · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                     item.everyMonths > 1 -> "${everyText(item.everyMonths).replaceFirstChar { it.uppercase() }} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
                     else -> "Every ${ordinal(item.dayOfMonth)} · next ${item.toRecurring().nextChargeDate().friendlyLabel()}"
-                },
+                } + (item.toRecurring().endDate?.takeIf { item.active }?.let { " · until ${untilText(it)}" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
                 maxLines = 1,
@@ -656,6 +656,9 @@ private fun RecurringEditor(
     var skipNext by rememberSaveable { mutableStateOf(false) }
     // Marked paid by hand (#64): waits on Home as due instead of logging itself.
     var manual by rememberSaveable { mutableStateOf(initial.manual) }
+    // Its last day (#97): a recurring deposit's interest, a loan's EMIs, a plan paid for a year. Null goes on.
+    var endsOn by rememberSaveable { mutableStateOf(initial.endsOn) }
+    var pickingEnd by rememberSaveable { mutableStateOf(false) }
     var accountId by rememberSaveable { mutableStateOf(initial.accountId) }
     // Interest (#32): a yearly rate on the account's balance instead of a fixed amount.
     var interest by rememberSaveable { mutableStateOf(initial.ratePercent != null) }
@@ -839,6 +842,38 @@ private fun RecurringEditor(
             )
             if (!byDays) DayOfMonthGrid(selected = day, onSelect = { day = it })
 
+            // When it stops: never, or after a day, and how many are left until then.
+            val end = endsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            com.leftovers.app.ui.components.FormLabel("Ends")
+            com.leftovers.app.ui.components.ChoiceRail(
+                listOf(false, true),
+                end != null,
+                { if (it) end?.let(::untilText) ?: "On a day" else "Never" },
+                { on -> if (on) pickingEnd = true else endsOn = null },
+                icon = { if (it) Lucide.Calendar else null },
+            )
+            if (end != null) {
+                // The schedule as it will be saved, from today to the end, less what's already logged.
+                val plan = if (byDays) everyFewDays(initial.copy(dayOfMonth = day, everyMonths = 1), LocalDate.ofEpochDay(nextDay), everyDays, today, logNow = true)
+                else initial.copy(dayOfMonth = day, everyMonths = every, everyDays = 0, startMonth = (if (every > 1) nextMonth else if (isNew) now else YearMonth.parse(initial.startMonth)).toString())
+                // A new one whose day has passed, not logged now: that one doesn't count.
+                val left = plan.copy(endsOn = end.toString()).chargesBetween(today, end).filterNot(plan::settled)
+                    .filterNot { isNew && dayPassed && !chargeThisMonth && it <= today }
+                Text(
+                    when (left.size) {
+                        0 -> "Nothing more before then: it stops now"
+                        1 -> "One more, on ${left.single().friendlyLabel()}, then it stops"
+                        else -> "${left.size} more, the last on ${untilText(left.last())}, then it stops"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            if (pickingEnd) {
+                DayPickerDialog(end ?: today.plusYears(1), "Last day", onPick = { endsOn = it.toString() }, onDismiss = { pickingEnd = false }, latest = null)
+            }
+
             if (isNew && dayPassed) {
                 Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -929,6 +964,9 @@ private fun RecurringEditor(
                         // Back to by the month from every so many days: the month of the last one logged counts as done.
                         lastPostedMonth = if (initial.everyDays > 0) initial.lastPostedMonth?.take(7) else initial.lastPostedMonth)
                     if (byDays) saved = everyFewDays(saved, LocalDate.ofEpochDay(nextDay), everyDays, today, logNow = !isNew || chargeThisMonth)
+                    // Its last day; one that had ended and is given a later end starts again.
+                    saved = saved.copy(endsOn = endsOn)
+                    if (!saved.active && initial.isOver && !saved.isOver) saved = saved.copy(active = true)
                     if (skipNext) {
                         // Marking the next charge as already logged skips it without touching the schedule.
                         saved = saved.copy(lastPostedMonth = saved.marker(saved.nextChargeDate()))
@@ -985,6 +1023,10 @@ internal fun everyFewDays(r: com.leftovers.app.data.Recurring, next: LocalDate, 
 }
 
 /** "every 2 months", "every 15 months", "every year", "every 2 years". */
+/** A last day, written out with its year: "30 Jun 2027". */
+internal fun untilText(day: LocalDate): String =
+    day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()))
+
 internal fun everyText(months: Int): String = when {
     months <= 1 -> "every month"
     months == 12 -> "every year"
@@ -1120,6 +1162,7 @@ internal fun SubscriptionCard(
                     Text(
                         when {
                             item.once -> "Scheduled"
+                            !item.active && item.toRecurring().isOver -> "Ended"
                             !item.active -> "Paused"
                             income -> "Next payment"
                             else -> "Next charge"
@@ -1129,12 +1172,14 @@ internal fun SubscriptionCard(
                     )
                     Text((if (income) "+" else "") + money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
                     Text(
-                        if (next == null) "Not logged until you resume it"
-                        else next.friendlyLabel() + when (days) {
+                        if (next == null) {
+                            // Past its last day: nothing more comes; otherwise it's paused.
+                            item.toRecurring().endDate?.takeIf { item.toRecurring().isOver }?.let { "Its last day was ${untilText(it)}" } ?: "Not logged until you resume it"
+                        } else next.friendlyLabel() + when (days) {
                             0L -> " · today"
                             1L -> " · tomorrow"
                             else -> " · in $days days"
-                        },
+                        } + (item.toRecurring().endDate?.let { " · until ${untilText(it)}" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary,
                         modifier = Modifier.padding(top = 2.dp),

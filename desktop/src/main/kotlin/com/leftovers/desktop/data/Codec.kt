@@ -109,6 +109,7 @@ object Codec {
                     .put("every", r.everyMonths).put("account", r.accountId.orNull())
                     .put("rate", r.ratePercent.orNull())
                     .apply { if (r.manual) put("manual", true) }
+                    .apply { r.endsOn?.let { put("endsOn", it) } }
             }))
             put("goals", JSONArray(book.goals.map { g ->
                 JSONObject().put("id", g.id).put("name", g.name).put("icon", g.emoji).put("color", g.color)
@@ -206,7 +207,7 @@ object Codec {
                 it.getLong("id"), it.getString("name"), it.getLong("amount"), TxType.valueOf(it.getString("type")),
                 it.getLong("categoryId"), it.getInt("day"), it.getString("start"), it.stringOrNull("lastPosted"), it.getBoolean("active"),
                 it.optInt("every", 1), it.longOrNull("account"),
-                ratePercent = it.stringOrNull("rate"), manual = it.optBoolean("manual"),
+                ratePercent = it.stringOrNull("rate"), manual = it.optBoolean("manual"), endsOn = it.stringOrNull("endsOn"),
             )
         }
         val goals = json.optJSONArray("goals")?.objects().orEmpty().map {

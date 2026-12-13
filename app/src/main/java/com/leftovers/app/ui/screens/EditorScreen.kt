@@ -750,6 +750,8 @@ class EditorViewModel(
         .put("category", categoryId ?: -1L)
         .put("repeat", repeatMonthly)
         .put("repeatTransfer", repeatTransfer)
+        .put("transferEvery", transferEvery)
+        .put("transferEndsOn", transferEndsOn ?: "")
         .put("arrives", arrivesText)
         .put("currency", foreignCurrency ?: "")
         .put("rate", rateText)
@@ -776,6 +778,8 @@ class EditorViewModel(
         (id("category") ?: categoryId)?.let { pick(it) }
         repeatMonthly = d.optBoolean("repeat")
         repeatTransfer = d.optBoolean("repeatTransfer")
+        transferEvery = d.optInt("transferEvery", 1).takeIf { it in listOf(1, 3, 6, 12) } ?: 1
+        transferEndsOn = d.optString("transferEndsOn").takeIf { it.isNotEmpty() }
         arrivesText = d.optString("arrives")
         lent = d.optBoolean("lent", true)
         d.optJSONArray("people")?.let { a -> owedPeople.clear(); for (i in 0 until a.length()) owedPeople += a.getString(i) }
@@ -973,6 +977,12 @@ class EditorViewModel(
 
     /** The transfer happens again every month on its day, like savings on payday. */
     var repeatTransfer by mutableStateOf(false)
+
+    /** How often a repeating transfer goes, in months (#83): 1, 3, 6 or 12. */
+    var transferEvery by mutableStateOf(1)
+
+    /** A repeating transfer's last day (#97), as "yyyy-MM-dd"; null for no end. */
+    var transferEndsOn by mutableStateOf<String?>(null)
     /** What arrives in a To account that has its own currency ("119.50"), as the bank did it; empty = today's rate. */
     var arrivesText by mutableStateOf("")
     val rates: StateFlow<Map<String, String>> = settings.settings.map { it.foreignRates }
@@ -1034,11 +1044,13 @@ class EditorViewModel(
                     com.leftovers.app.data.RepeatingTransfer(
                         fromAccountId = from, toAccountId = to, amountMinor = amount, dayOfMonth = day.dayOfMonth,
                         startMonth = java.time.YearMonth.from(day).toString(), note = text, once = later, whole = whole,
+                        everyMonths = if (repeat) transferEvery else 1, endsOn = if (repeat) transferEndsOn else null,
                     ),
                 )
                 accountRepository.postDueTransfers()
                 val what = if (whole) "All of ${names[from].orEmpty()} to ${names[to].orEmpty()}" else moved
-                onDone(if (later) "$what on ${day.friendlyLabel()}" else "$what every month on the ${day.dayOfMonth.ordinalText()}")
+                val until = transferEndsOn?.takeIf { repeat }?.let { " until ${untilText(LocalDate.parse(it))}" }.orEmpty()
+                onDone(if (later) "$what on ${day.friendlyLabel()}" else "$what ${everyText(transferEvery)} on the ${day.dayOfMonth.ordinalText()}$until")
             } else if (editing != null) {
                 accountRepository.saveTransfer(
                     editing.copy(
@@ -1423,6 +1435,9 @@ fun EditorScreen(
     val knownPeople by viewModel.knownPeople.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var receiptMenu by rememberSaveable { mutableStateOf(false) }
+    var pickingCycle by rememberSaveable { mutableStateOf(false) }
+    var pickingTransferEnd by rememberSaveable { mutableStateOf(false) }
+    var pickingEndDay by rememberSaveable { mutableStateOf(false) }
     var viewReceipt by rememberSaveable { mutableStateOf(false) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
@@ -1925,13 +1940,29 @@ fun EditorScreen(
                     val whole = if (viewModel.allOfIt(viewModel.accountId)) " · all that's in ${from?.name.orEmpty()} then" else ""
                     Text(
                         if (viewModel.repeatTransfer) {
-                            "Every month on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}$whole"
+                            "${everyText(viewModel.transferEvery).replaceFirstChar { it.uppercase() }} on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}$whole" +
+                                (viewModel.transferEndsOn?.let { " · until ${untilText(LocalDate.parse(it))}" } ?: "")
                         } else "Once, on ${viewModel.date.friendlyLabel()}$whole",
                         style = MaterialTheme.typography.labelMedium,
                         color = c.textSecondary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
+                    // How often (#83) and until when (#97): an RD's instalments stop on their own.
+                    if (viewModel.repeatTransfer) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Chip(everyText(viewModel.transferEvery).replaceFirstChar { it.uppercase() }, onClick = { pickingCycle = true }, icon = Lucide.Repeat)
+                            Chip(
+                                viewModel.transferEndsOn?.let { "Until ${untilText(LocalDate.parse(it))}" } ?: "No end",
+                                onClick = { pickingTransferEnd = true },
+                                icon = Lucide.Calendar,
+                                selected = viewModel.transferEndsOn != null,
+                            )
+                        }
+                    }
                 }
             } else
             // Top-aligned outside lent or borrowed, so the account chip lines up with the buttons, their names below.
@@ -2318,6 +2349,57 @@ fun EditorScreen(
                 showForeign = false
             },
             onDismiss = { showForeign = false },
+        )
+    }
+
+    if (pickingCycle) {
+        GlassSheet(onDismiss = { pickingCycle = false }) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Repeat", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                listOf(1, 3, 6, 12).forEach { months ->
+                    val on = viewModel.transferEvery == months
+                    Glass(Modifier.fillMaxWidth(), onClick = { viewModel.transferEvery = months; pickingCycle = false }) {
+                        com.leftovers.app.ui.components.ListRow(
+                            everyText(months).replaceFirstChar { it.uppercase() },
+                            subtitle = when (months) { 1 -> null; 12 -> "Once a year"; else -> "${12 / months} times a year" },
+                            trailing = { if (on) Icon(Lucide.Check, null, tint = c.accent) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (pickingTransferEnd) {
+        GlassSheet(onDismiss = { pickingTransferEnd = false }) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Ends", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                Text(
+                    "For a recurring deposit, pick its last instalment's day. Nothing moves after it, and it's done.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                )
+                Glass(Modifier.fillMaxWidth(), onClick = { viewModel.transferEndsOn = null; pickingTransferEnd = false }) {
+                    com.leftovers.app.ui.components.ListRow("No end", trailing = { if (viewModel.transferEndsOn == null) Icon(Lucide.Check, null, tint = c.accent) })
+                }
+                Glass(Modifier.fillMaxWidth(), onClick = { pickingEndDay = true }) {
+                    com.leftovers.app.ui.components.ListRow(
+                        "On a day",
+                        subtitle = viewModel.transferEndsOn?.let { untilText(LocalDate.parse(it)) },
+                        leading = { Icon(Lucide.Calendar, null, tint = c.textPrimary) },
+                        trailing = { if (viewModel.transferEndsOn != null) Icon(Lucide.Check, null, tint = c.accent) },
+                    )
+                }
+            }
+        }
+    }
+    if (pickingEndDay) {
+        DayPickerDialog(
+            viewModel.transferEndsOn?.let { LocalDate.parse(it) } ?: viewModel.date.plusYears(1),
+            "Last day",
+            onPick = { d -> viewModel.transferEndsOn = maxOf(d, viewModel.date).toString(); pickingTransferEnd = false },
+            onDismiss = { pickingEndDay = false },
+            latest = null,
         )
     }
 

@@ -176,6 +176,14 @@ class AccountsViewModel(
     fun stopRepeating(r: com.leftovers.app.data.RepeatingTransfer) {
         viewModelScope.launch { repository.deleteRepeating(r) }
     }
+
+    /** How often it goes or when it ends, changed (#83, #97); one ended by it is done at once. */
+    fun updateRepeating(r: com.leftovers.app.data.RepeatingTransfer) {
+        viewModelScope.launch {
+            repository.saveRepeating(r)
+            repository.postDueTransfers()
+        }
+    }
     /** The app's currency and the rates set for others, for accounts in their own currency. */
     val appCurrency: StateFlow<String> =
         settings.settings.map { it.currencyCode }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "INR")
@@ -369,6 +377,19 @@ fun AccountsScreen(
     val transfers by viewModel.transfers.collectAsStateWithLifecycle()
     val repeating by viewModel.repeating.collectAsStateWithLifecycle()
     var stopping by remember { mutableStateOf<com.leftovers.app.data.RepeatingTransfer?>(null) }
+    // A repeating one, open to change how often it goes and when it ends, or to stop it.
+    var managingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    repeating.firstOrNull { it.id == managingId }?.let { r ->
+        RepeatingSheet(
+            r,
+            from = accounts.find { it.id == r.fromAccountId }?.name ?: "?",
+            to = accounts.find { it.id == r.toAccountId }?.name ?: "?",
+            amount = if (r.whole) "All of it" else LocalMoney.current.format(r.amountMinor),
+            onChange = viewModel::updateRepeating,
+            onStop = { managingId = null; stopping = r },
+            onDismiss = { managingId = null },
+        )
+    }
     stopping?.let { r ->
         GlassAlertDialog(
             onDismissRequest = { stopping = null },
@@ -571,11 +592,12 @@ fun AccountsScreen(
                                 ListRow(
                                     title = "$from → $to",
                                     subtitle = listOfNotNull(
-                                        if (r.once) "Once, ${r.nextDate().friendlyLabel()}" else "Every month · next ${r.nextDate().friendlyLabel()}",
+                                        if (r.once) "Once, ${r.nextDate().friendlyLabel()}" else "${everyText(r.everyMonths).replaceFirstChar { it.uppercase() }} · next ${r.nextDate().friendlyLabel()}",
+                                        r.endDate?.let { "until ${untilText(it)}" },
                                         r.lastDate()?.let { "last moved ${it.friendlyLabel()}" },
                                         r.note,
                                     ).filter { it.isNotBlank() }.joinToString(" · "),
-                                    onClick = { stopping = r },
+                                    onClick = { if (r.once) stopping = r else managingId = r.id },
                                     trailing = { Text(if (r.whole) "All of it" else money.format(r.amountMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary) },
                                 )
                             }
@@ -1191,5 +1213,78 @@ private fun bankWhen(at: Long): String {
         today -> "today at " + time.toLocalTime().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
         today.minusDays(1) -> "yesterday"
         else -> "on " + day.friendlyLabel()
+    }
+}
+
+/**
+ * A repeating transfer (#83, #97): how often it goes, when it ends (an RD's last instalment) with how many are left,
+ * or stop it. A new cycle starts from its next transfer, so none is skipped or doubled.
+ */
+@Composable
+private fun RepeatingSheet(
+    r: com.leftovers.app.data.RepeatingTransfer,
+    from: String,
+    to: String,
+    amount: String,
+    onChange: (com.leftovers.app.data.RepeatingTransfer) -> Unit,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    var pickingEnd by rememberSaveable { mutableStateOf(false) }
+    val next = r.nextDate()
+    GlassSheet(onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column {
+                Text("$from → $to", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                Text("$amount · next ${next.friendlyLabel()}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+            com.leftovers.app.ui.components.FormLabel("Repeats")
+            com.leftovers.app.ui.components.ChoiceRail(
+                listOf(1, 3, 6, 12),
+                r.everyMonths.takeIf { it in listOf(1, 3, 6, 12) } ?: 1,
+                { when (it) { 1 -> "Monthly"; 12 -> "Yearly"; else -> "$it months" } },
+                { every -> if (every != r.everyMonths) onChange(r.copy(everyMonths = every, startMonth = java.time.YearMonth.from(next).toString())) },
+            )
+            val end = r.endDate
+            com.leftovers.app.ui.components.FormLabel("Ends")
+            com.leftovers.app.ui.components.ChoiceRail(
+                listOf(false, true),
+                end != null,
+                { if (it) end?.let(::untilText) ?: "On a day" else "Never" },
+                { on -> if (on) pickingEnd = true else onChange(r.copy(endsOn = null)) },
+                icon = { if (it) Lucide.Calendar else null },
+            )
+            if (end != null) {
+                // From its next one to the end.
+                val left = generateSequence(java.time.YearMonth.from(next)) { it.plusMonths(1) }
+                    .takeWhile { it <= java.time.YearMonth.from(end) }.filter { r.isDueIn(it) }.map { r.chargeDate(it) }.toList()
+                Text(
+                    when (left.size) {
+                        0 -> "Nothing more before then"
+                        1 -> "One more, on ${left.single().friendlyLabel()}, then it's done"
+                        else -> "${left.size} more, the last on ${untilText(left.last())}, then it's done"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            Text(
+                "Stop it · what it already moved stays",
+                style = MaterialTheme.typography.labelLarge,
+                color = c.negative,
+                modifier = Modifier.align(Alignment.CenterHorizontally).pressable(onStop),
+            )
+        }
+    }
+    if (pickingEnd) {
+        DayPickerDialog(
+            r.endDate ?: next.plusYears(1),
+            "Last day",
+            onPick = { d -> onChange(r.copy(endsOn = d.toString())) },
+            onDismiss = { pickingEnd = false },
+            latest = null,
+        )
     }
 }

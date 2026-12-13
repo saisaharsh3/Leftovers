@@ -199,7 +199,12 @@ data class RepeatingTransfer(
     @ColumnInfo(defaultValue = "0") val once: Boolean = false,
     /** Moves all that's in the From account on the day, not [amountMinor] (which is what it held when set up). */
     @ColumnInfo(defaultValue = "0") val whole: Boolean = false,
+    /** The last day it can move money, as "yyyy-MM-dd" (#97: a recurring deposit's last instalment); null for no end. */
+    val endsOn: String? = null,
 ) {
+    /** The last day it can move money; null when it doesn't end. */
+    val endDate: java.time.LocalDate? get() = endsOn?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+
     fun chargeDate(month: java.time.YearMonth): java.time.LocalDate = month.atDay(dayOfMonth.coerceIn(1, month.lengthOfMonth()))
 
     /** When it last moved money, for a list to show; null before the first time. */
@@ -209,6 +214,7 @@ data class RepeatingTransfer(
         val start = java.time.YearMonth.parse(startMonth)
         if (month < start) return false
         if (once) return month == start && lastPostedMonth == null
+        endDate?.let { if (chargeDate(month) > it) return false }
         val months = (month.year - start.year) * 12 + (month.monthValue - start.monthValue)
         return months % everyMonths.coerceAtLeast(1) == 0
     }
@@ -222,6 +228,17 @@ data class RepeatingTransfer(
             month = month.plusMonths(1)
         }
         return out
+    }
+
+    /** It has an end, and every transfer up to it has been made: nothing more will move. */
+    val isOver: Boolean get() {
+        val end = endDate ?: return false
+        var month = lastPostedMonth?.let { java.time.YearMonth.parse(it).plusMonths(1) } ?: java.time.YearMonth.parse(startMonth)
+        while (month <= java.time.YearMonth.from(end)) {
+            if (isDueIn(month)) return false
+            month = month.plusMonths(1)
+        }
+        return true
     }
 
     /** The next date it will move money, from [today] on. */

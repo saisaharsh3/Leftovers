@@ -51,7 +51,15 @@ data class Recurring(
      * holds the last charge's date ("yyyy-MM-dd") instead of its month.
      */
     @ColumnInfo(defaultValue = "0") val everyDays: Int = 0,
+    /**
+     * The last day it can be charged, as "yyyy-MM-dd" (#97: a recurring deposit, its interest, a loan's EMIs); null
+     * when it goes on until stopped. Past it, it's switched off, its entries kept.
+     */
+    val endsOn: String? = null,
 ) {
+    /** The last day it can be charged; null when it doesn't end. */
+    val endDate: LocalDate? get() = endsOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
     val yearly: Boolean get() = everyMonths == 12 && !byDays
 
     /** Every so many days, not by the month. */
@@ -67,7 +75,9 @@ data class Recurring(
     fun settled(date: LocalDate): Boolean = lastPostedMonth != null && lastPostedMonth >= marker(date)
 
     /** Every charge on the schedule from [from] to [to], both included, logged or not. */
-    fun chargesBetween(from: LocalDate, to: LocalDate): List<LocalDate> {
+    fun chargesBetween(from: LocalDate, until: LocalDate): List<LocalDate> {
+        // Nothing after its last day.
+        val to = endDate?.let { minOf(it, until) } ?: until
         if (to < from) return emptyList()
         if (byDays) {
             val first = firstCharge
@@ -136,9 +146,13 @@ data class Recurring(
         val start = YearMonth.parse(startMonth)
         if (month < start) return false
         if (once) return month == start
+        endDate?.let { if (chargeDate(month) > it) return false }
         val months = (month.year - start.year) * 12 + (month.monthValue - start.monthValue)
         return months % everyMonths.coerceAtLeast(1) == 0
     }
+
+    /** It has an end, and every charge up to it is logged, paid or skipped: nothing more will come. */
+    val isOver: Boolean get() = endDate?.let { end -> chargesBetween(unloggedFrom, end).none { !settled(it) } } ?: false
 
     /** True when [month] has a charge that hasn't been logged yet. */
     fun isPendingIn(month: YearMonth): Boolean =
@@ -195,8 +209,9 @@ data class RecurringItem(
     val ratePercent: String? = null,
     val manual: Boolean = false,
     val everyDays: Int = 0,
+    val endsOn: String? = null,
 ) {
-    fun toRecurring() = Recurring(id, name, amountMinor, type, categoryId, dayOfMonth, startMonth, lastPostedMonth, active, everyMonths, accountId, ratePercent, manual, everyDays)
+    fun toRecurring() = Recurring(id, name, amountMinor, type, categoryId, dayOfMonth, startMonth, lastPostedMonth, active, everyMonths, accountId, ratePercent, manual, everyDays, endsOn)
 
     /** Scheduled once for a later day (#68), not a subscription. */
     val once: Boolean get() = everyMonths == 0

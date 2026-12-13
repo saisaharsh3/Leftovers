@@ -35,7 +35,7 @@ class AccountRepository(
     /**
      * Logs every repeating transfer whose day has come, catching up on months the app wasn't opened, as ordinary
      * transfers. One set to move [RepeatingTransfer.whole] moves what the From account holds then (nothing when
-     * it's empty); one set for [RepeatingTransfer.once] goes away after its day. Returns how many it logged.
+     * it's empty); one set for [RepeatingTransfer.once] goes away after its day, and one with an end after its last. Returns how many it logged.
      */
     suspend fun postDueTransfers(today: java.time.LocalDate = java.time.LocalDate.now()): Int {
         var logged = 0
@@ -50,6 +50,8 @@ class AccountRepository(
                 transferDao.setRepeatingPosted(r.id, month.toString())
             }
             if (r.once && due.isNotEmpty()) transferDao.deleteRepeating(r)
+            // Past its last day (#97), every transfer up to it made: it's done; the transfers it made stay.
+            else if ((due.lastOrNull()?.let { r.copy(lastPostedMonth = it.first.toString()) } ?: r).isOver) transferDao.deleteRepeating(r)
         }
         return logged
     }

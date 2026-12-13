@@ -137,6 +137,7 @@ class BackupManager(
                         .put("day", r.dayOfMonth).put("start", r.startMonth).put("lastPosted", r.lastPostedMonth ?: JSONObject.NULL)
                         .put("every", r.everyMonths).put("note", r.note).put("createdAt", r.createdAt)
                         .put("once", r.once).put("whole", r.whole)
+                        .apply { r.endsOn?.let { put("endsOn", it) } }
                 }))
                 put("recurring", JSONArray(dao.recurring().map { r ->
                     JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amountMinor).put("type", r.type.name)
@@ -147,6 +148,8 @@ class BackupManager(
                         .apply { if (r.manual) put("manual", true) }
                         // Every so many days (#89); left out when by the month, so older versions read it as before.
                         .apply { if (r.everyDays > 0) put("everyDays", r.everyDays) }
+                        // Its last day (#97), when it has one.
+                        .apply { r.endsOn?.let { put("endsOn", it) } }
                 }))
                 put("goals", JSONArray(dao.goals().map { g ->
                     JSONObject().put("id", g.id).put("name", g.name).put("icon", g.emoji).put("color", g.color)
@@ -271,7 +274,7 @@ class BackupManager(
                 RepeatingTransfer(
                     it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getInt("day"), it.getString("start"),
                     it.stringOrNull("lastPosted"), it.optInt("every", 1), it.optString("note"), it.optLong("createdAt", System.currentTimeMillis()),
-                    once = it.optBoolean("once"), whole = it.optBoolean("whole"),
+                    once = it.optBoolean("once"), whole = it.optBoolean("whole"), endsOn = it.stringOrNull("endsOn"),
                 )
             }
             val recurring = json.optJSONArray("recurring")?.objects().orEmpty().map {
@@ -283,6 +286,7 @@ class BackupManager(
                     ratePercent = it.stringOrNull("rate"),
                     manual = it.optBoolean("manual"),
                     everyDays = it.optInt("everyDays", 0).coerceAtLeast(0),
+                    endsOn = it.stringOrNull("endsOn"),
                 )
             }
             val goals = json.optJSONArray("goals")?.objects().orEmpty().map {
