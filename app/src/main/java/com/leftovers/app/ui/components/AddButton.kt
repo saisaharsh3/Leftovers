@@ -75,9 +75,13 @@ import kotlin.math.sin
 /** One of the ways to add, fanned out above the add button. */
 data class AddChoice(val icon: ImageVector, val label: String, val onPick: () -> Unit)
 
-/** Where each choice sits on the arc: left, top, right, in degrees (0 is to the right, 90 straight up). */
-private val angles = listOf(142f, 90f, 38f)
-private val Reach = 124.dp
+/**
+ * Where each of [n] choices sits on the arc, left to right, in degrees (0 is to the right, 90 straight up): spread
+ * evenly, the outer ones high enough that they and their names clear the tab bar.
+ */
+private fun anglesFor(n: Int): List<Float> =
+    if (n <= 1) listOf(90f) else List(n) { i -> 152f - i * (124f / (n - 1)) }
+private val Reach = 142.dp
 private val Bubble = 60.dp
 private val ButtonSize = 54.dp
 
@@ -112,6 +116,7 @@ fun AddButton(
     val fan = remember { Animatable(0f) }
     val press by animateFloatAsState(if (pressed && !open) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "addPress")
     val currentChoices by rememberUpdatedState(choices)
+    val angles = remember(choices.size) { anglesFor(choices.size) }
     val currentAdd by rememberUpdatedState(onAdd)
     val currentTip by rememberUpdatedState(tip)
     // With the tip: two small nudges of the button as the tip rises, once.
@@ -240,6 +245,7 @@ fun AddButton(
         if (open) {
             AddFan(
                 choices = choices,
+                angles = angles,
                 out = out,
                 fan = fan.value,
                 hover = hover,
@@ -261,6 +267,7 @@ private object WholeWindow : PopupPositionProvider {
 @Composable
 private fun AddFan(
     choices: List<AddChoice>,
+    angles: List<Float>,
     out: List<Animatable<Float, *>>,
     fan: Float,
     hover: Int,
@@ -472,14 +479,14 @@ private fun HoldTip(onClose: () -> Unit) {
                     .background(Brush.verticalGradient(listOf(Color(0xFF2E2E36), Color(0xFF1B1B21))))
                     .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))), androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
                     .pressable(onClose, pressedScale = 0.96f)
-                    .semantics { contentDescription = "Tip: hold the add button to speak it, or add income or a transfer. Tap to close." }
+                    .semantics { contentDescription = "Tip: hold the add button to speak it, snap a receipt, or add income or a transfer. Tap to close." }
                     .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             ) {
                 androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         androidx.compose.ui.text.buildAnnotatedString {
                             withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = FontWeight.SemiBold)) { append("Hold +") }
-                            append(" to speak it, or add\nincome or a transfer")
+                            append(" to speak it, snap a receipt,\nor add income or a transfer")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.92f),

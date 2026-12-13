@@ -307,6 +307,9 @@ class EditorViewModel(
     /** Opened from Speak it, on the add button's long press (#98): listens once, as the screen opens. */
     val speakFirst: Boolean = savedState.get<Boolean>("speak") == true
 
+    /** Opened from the add button's Photo (#98): the camera first, for the receipt. */
+    val photoFirst: Boolean = savedState.get<Boolean>("photo") == true
+
     /** What was said, as an entry to check: its amount, what it was, the day, and the category named or remembered. */
     fun fillFromSpeech(text: String) = viewModelScope.launch {
         val all = repository.categories.first().filter { !it.hidden }
@@ -1494,6 +1497,16 @@ fun EditorScreen(
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = cameraFile
         if (ok && file != null) viewModel.attachReceipt(Uri.fromFile(file)) { file.delete() } else file?.delete()
+    }
+    // From the add button's Photo: straight to the camera, once; the photo is attached as the receipt.
+    var snapped by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (viewModel.photoFirst && !snapped) {
+            snapped = true
+            val (uri, file) = ReceiptStore.newCameraUri(context)
+            cameraFile = file
+            runCatching { takePhoto.launch(uri) }.onFailure { file.delete() }
+        }
     }
 
     val keypad: @Composable (Modifier) -> Unit = { keypadModifier ->

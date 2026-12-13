@@ -126,7 +126,7 @@ private object Routes {
     const val PLAN = "plan"
     const val DEBTS = "debts"
     const val DELETED = "deleted"
-    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}&speak={speak}"
+    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}&speak={speak}&photo={photo}"
     const val EDIT = "edit/{id}"
     const val BUDGET = "budget"
     const val BUDGET_PLAN = "budget/plan"
@@ -153,8 +153,8 @@ private object Routes {
     fun assistant(ask: String = "") = "assistant?ask=" + android.net.Uri.encode(ask)
 
     /** [transfer]: opens on the Transfer page, from (or to) that account; 0 for no account in particular. */
-    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L, speak: Boolean = false) =
-        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer&speak=$speak"
+    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L, speak: Boolean = false, photo: Boolean = false) =
+        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer&speak=$speak&photo=$photo"
 
     /** A saved transfer, opened on the Transfer page to change or delete it. */
     fun editTransfer(id: Long) = add(editTransfer = id)
@@ -491,6 +491,7 @@ fun LeftoversNavHost(
                             navArgument("editTransfer") { type = NavType.LongType; defaultValue = -1L },
                             // Speak it, from a long press on the add button (#98).
                             navArgument("speak") { type = NavType.BoolType; defaultValue = false },
+                            navArgument("photo") { type = NavType.BoolType; defaultValue = false },
                         ),
                     ) {
                         EditorScreen(
@@ -790,6 +791,7 @@ private fun FloatingDock(
             onAdd = onAdd,
             choices = listOf(
                 AddChoice(Lucide.Mic, "Speak it") { onAddAs(Routes.add(speak = true)) },
+                AddChoice(Lucide.Camera, "Photo") { onAddAs(Routes.add(photo = true)) },
                 AddChoice(Lucide.ArrowDownLeft, "Income") { onAddAs(Routes.add(income = true)) },
                 AddChoice(Lucide.ArrowRightLeft, "Transfer") { onAddAs(Routes.add(transfer = 0)) },
             ),
