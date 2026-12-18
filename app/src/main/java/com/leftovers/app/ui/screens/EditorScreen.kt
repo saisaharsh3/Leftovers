@@ -402,6 +402,8 @@ class EditorViewModel(
     }
     var receiptPath by mutableStateOf<String?>(null)
         private set
+    /** The bag the entry being changed is in (#102), kept as it is. */
+    private var bag: String? = null
     /** When on, saving also creates a subscription that repeats on this day every month. */
     var repeatMonthly by mutableStateOf(false)
     /** Other categories that take part of the amount; saved as separate entries. */
@@ -662,6 +664,7 @@ class EditorViewModel(
                     accountId = tx.accountId
                     receiptPath = tx.receiptPath
                     originalReceipt = tx.receiptPath
+                    bag = tx.bag
                     val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
                     val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
                     val shares = linked.filterNot { it.unpaid }
@@ -1296,6 +1299,7 @@ class EditorViewModel(
                     receiptPath = receiptPath,
                     foreignMinor = if (abroad != null) abroadMinor else null,
                     foreignCurrency = abroad,
+                    bag = bag,
                 ),
             )
             val kept = parts.map { it.id }.toSet()

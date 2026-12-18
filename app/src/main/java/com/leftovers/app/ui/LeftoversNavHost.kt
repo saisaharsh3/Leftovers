@@ -385,6 +385,10 @@ fun LeftoversNavHost(
                                 activityRequest = ActivityRequest(filter, accountId)
                                 nav.switchTab(Routes.ACTIVITY)
                             },
+                            onOpenBag = {
+                                activityRequest = ActivityRequest(TypeFilter.ALL, bag = it)
+                                nav.switchTab(Routes.ACTIVITY)
+                            },
                             onOpenSubscriptions = { income -> nav.navigate(Routes.subscriptions(income)) },
                             onOpenGoal = { nav.navigate(Routes.goal(it)) },
                             onOpenGoals = { nav.navigate(Routes.GOALS) },
@@ -458,6 +462,10 @@ fun LeftoversNavHost(
                             onOpenYear = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
                             onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
+                            onOpenBag = {
+                                activityRequest = ActivityRequest(TypeFilter.ALL, bag = it)
+                                nav.switchTab(Routes.ACTIVITY)
+                            },
                             onAskAi = { nav.navigate(Routes.assistant(it)) },
                         )
                     }

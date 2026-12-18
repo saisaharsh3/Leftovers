@@ -126,6 +126,7 @@ class BackupManager(
                         .put("foreignAmount", t.foreignMinor ?: JSONObject.NULL).put("foreignCurrency", t.foreignCurrency ?: JSONObject.NULL)
                         .put("splitOf", t.splitOf ?: JSONObject.NULL)
                         .apply { if (t.details.isNotEmpty()) put("details", t.details) }
+                        .apply { if (t.bag != null) put("bag", t.bag) }
                 }))
                 put("transfers", JSONArray(dao.transfers().map { t ->
                     JSONObject().put("id", t.id).put("from", t.fromAccountId).put("to", t.toAccountId).put("amount", t.amountMinor)
@@ -261,7 +262,7 @@ class BackupManager(
                     it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"),
                     it.getLong("day"), it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), restorePhoto(it.optString("receipt")),
                     it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"),
-                    it.optString("details"),
+                    it.optString("details"), it.stringOrNull("bag"),
                 )
             }
             val transfers = json.optJSONArray("transfers")?.objects().orEmpty().map {

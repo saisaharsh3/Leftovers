@@ -625,12 +625,13 @@ fun ListRow(
     leading: @Composable (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.pressable(onClick, pressedScale = 0.985f) else Modifier)
+            .then(if (onClick != null) Modifier.pressable(onClick, pressedScale = 0.985f, onLongClick = onLongClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

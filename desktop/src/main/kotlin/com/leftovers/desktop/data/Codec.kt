@@ -97,6 +97,7 @@ object Codec {
                     .put("foreignAmount", t.foreignMinor.orNull()).put("foreignCurrency", t.foreignCurrency.orNull())
                     .put("splitOf", t.splitOf.orNull())
                     .apply { if (t.details.isNotEmpty()) put("details", t.details) }
+                    .apply { if (t.bag != null) put("bag", t.bag) }
             }))
             put("transfers", JSONArray(book.transfers.map { t ->
                 JSONObject().put("id", t.id).put("from", t.fromAccountId).put("to", t.toAccountId).put("amount", t.amountMinor)
@@ -137,7 +138,7 @@ object Codec {
                         .put("day", d.epochDay).put("note", d.note).put("createdAt", d.createdAt).put("accountId", d.accountId.orNull())
                         .put("receipt", d.receiptPath.orNull()).put("deletedAt", d.deletedAt)
                         .put("foreignAmount", d.foreignMinor.orNull()).put("foreignCurrency", d.foreignCurrency.orNull())
-                        .put("splitOf", d.splitOf.orNull()).put("details", d.details)
+                        .put("splitOf", d.splitOf.orNull()).put("details", d.details).put("bag", d.bag.orNull())
                 }))
                 put("prefs", encodePrefs(book.prefs))
             }
@@ -196,7 +197,7 @@ object Codec {
                 it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"),
                 it.getLong("day"), it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), restorePhoto(it.stringOrNull("receipt")),
                 it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"),
-                it.optString("details"),
+                it.optString("details"), it.stringOrNull("bag"),
             )
         }
         val transfers = json.optJSONArray("transfers")?.objects().orEmpty().map {
@@ -238,7 +239,7 @@ object Codec {
             DeletedTransaction(
                 it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"), it.getLong("day"),
                 it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), it.stringOrNull("receipt"), it.getLong("deletedAt"),
-                it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"), it.optString("details"),
+                it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"), it.optString("details"), it.stringOrNull("bag"),
             )
         }
         val icons = json.optJSONObject("icons")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } }.orEmpty()

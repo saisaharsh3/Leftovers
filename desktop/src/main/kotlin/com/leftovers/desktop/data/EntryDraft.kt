@@ -113,6 +113,8 @@ private fun Store.saveEntryNow(d: EntryDraft, money: (Long) -> String): String? 
             note = d.note.trim(), details = d.details.trim(), createdAt = d.createdAt, accountId = d.accountId,
             receiptPath = d.receiptPath, foreignMinor = d.foreignMinor.takeIf { people.isEmpty() && d.foreignCurrency != null },
             foreignCurrency = d.foreignCurrency.takeIf { people.isEmpty() },
+            // Changing it keeps it in its bag (#102).
+            bag = if (d.isEditing) book.transactions.firstOrNull { it.id == d.id }?.bag else null,
         ),
     )
     val categoryName = book.categories.firstOrNull { it.id == category }?.name.orEmpty()

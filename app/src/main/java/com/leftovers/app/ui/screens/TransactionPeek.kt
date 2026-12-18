@@ -1,5 +1,6 @@
 package com.leftovers.app.ui.screens
 
+import com.leftovers.app.data.bagTotals
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -181,6 +182,8 @@ fun TransactionPeekCard(
     onEdit: (Long) -> Unit,
     /** A transfer's Edit opens the Transfer page; without it, the small sheet. */
     onEditTransfer: ((Long) -> Unit)? = null,
+    /** An entry's bag, opened in Activity with everything in it (#102). */
+    onOpenBag: ((String) -> Unit)? = null,
     viewModel: TransactionPeekViewModel = viewModel(factory = AppViewModelProvider.Factory),
 ) {
     // A person's share, on its own: the same editor as on Money owed.
@@ -317,6 +320,32 @@ fun TransactionPeekCard(
         if (photos.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 photos.forEach { path -> ReceiptThumb(path, onOpen = { photo = path }, size = 64.dp) }
+            }
+        }
+        // In a bag (#102): what's in it altogether, and a tap to see it all.
+        item.bag?.let { bag ->
+            val totals = all.bagTotals(bag)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.glass).border(1.dp, c.borderBottom, RoundedCornerShape(22.dp))
+                    .then(if (onOpenBag != null) Modifier.pressable({ close { onOpenBag(bag) } }, pressedScale = 0.98f) else Modifier)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                com.leftovers.app.ui.components.IconTile(Lucide.ShoppingBag, c.accent, size = 36.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(bag, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(
+                            if (totals.count == 1) "1 entry" else "${totals.count} entries",
+                            totals.spent.takeIf { it > 0 }?.let { "${money.format(it)} spent" },
+                            totals.received.takeIf { it > 0 }?.let { "${money.format(it)} in" },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary,
+                    )
+                }
+                if (onOpenBag != null) androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = "See the bag", tint = c.textTertiary, modifier = Modifier.size(16.dp))
             }
         }
         // Part of a split bill: the whole bill, with this entry marked, and a way to split it up again.

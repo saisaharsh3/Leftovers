@@ -547,6 +547,8 @@ fun HomeScreen(
     onOpenTransaction: (Long) -> Unit,
     /** A transfer, opened on the Transfer page to change or delete it. */
     onEditTransfer: (Long) -> Unit = {},
+    /** An entry's bag, opened in Activity (#102). */
+    onOpenBag: ((String) -> Unit)? = null,
     onReviewSms: (SmsSuggestion) -> Unit,
     onOpenRecap: (YearMonth) -> Unit,
     onOpenAccounts: () -> Unit,
@@ -705,7 +707,7 @@ fun HomeScreen(
     }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer, onOpenBag = onOpenBag)
     val scheduledUndo = LocalUndo.current
     state.upcoming.firstOrNull { it.id == viewingSubscription }?.let { r ->
         SubscriptionCard(
