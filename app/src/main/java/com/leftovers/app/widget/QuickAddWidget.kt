@@ -123,12 +123,11 @@ class QuickAddWidget : GlanceAppWidget() {
         val openAdd = actionStartActivity(
             Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_ADD, true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
         )
+        // Glass, dark or light, as chosen in Settings.
+        WidgetSurface(v.look) {
         Column(
             GlanceModifier
                 .fillMaxSize()
-                .cornerRadius(28.dp)
-                // Glass, dark or light, as chosen in Settings.
-                .background(androidx.glance.ImageProvider(v.look.background))
                 .padding(horizontal = 14.dp, vertical = if (tall) 14.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -164,6 +163,7 @@ class QuickAddWidget : GlanceAppWidget() {
                     Text("+  Other amount", style = TextStyle(color = ColorProvider(ON_ACCENT), fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 }
             }
+        }
         }
     }
 

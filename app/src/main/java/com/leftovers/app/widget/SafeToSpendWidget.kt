@@ -110,12 +110,11 @@ class SafeToSpendWidget : GlanceAppWidget() {
         val accent = Color(0xFFCDF46F)
         // One row high: just what's safe to spend and the +.
         val short = androidx.glance.LocalSize.current.height < TALL.height
+        // Glass, dark or light, as chosen in Settings.
+        WidgetSurface(look) {
         Row(
             GlanceModifier
                 .fillMaxSize()
-                .cornerRadius(28.dp)
-                // Glass, dark or light, as chosen in Settings.
-                .background(androidx.glance.ImageProvider(look.background))
                 .padding(horizontal = 18.dp, vertical = if (short) 8.dp else 18.dp)
                 .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
             verticalAlignment = Alignment.CenterVertically,
@@ -164,6 +163,7 @@ class SafeToSpendWidget : GlanceAppWidget() {
             ) {
                 Text("+", style = TextStyle(color = ColorProvider(Color(0xFF151A04)), fontSize = if (short) 22.sp else 28.sp, fontWeight = FontWeight.Bold))
             }
+        }
         }
     }
 

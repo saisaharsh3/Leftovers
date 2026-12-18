@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- app:widgetStyle and app:widgetSize: Samsung One UI Home blurs the wallpaper behind it (#99). -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:widgetStyle="colorful"
+    app:widgetSize="small|wideSmall|medium|large|extraLarge|extraLargeLong"
     android:description="@string/month_widget_description"
     android:initialLayout="@layout/glance_default_loading_layout"
     android:minWidth="250dp"
