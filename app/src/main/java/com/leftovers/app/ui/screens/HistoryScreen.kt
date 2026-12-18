@@ -367,16 +367,6 @@ class HistoryViewModel(
         filters.value = value
     }
 
-    /** Puts these entries in [bag], or takes them out with null (#102). */
-    fun setBag(ids: List<Long>, bag: String?) {
-        viewModelScope.launch { repository.setBag(ids, bag) }
-    }
-
-    /** Puts entries back in the bags they were in, for Undo. */
-    fun restoreBags(was: Map<Long, String?>) {
-        viewModelScope.launch { was.entries.groupBy({ it.value }, { it.key }).forEach { (bag, ids) -> repository.setBag(ids, bag) } }
-    }
-
     fun delete(item: TransactionItem) {
         viewModelScope.launch { repository.deleteTransaction(item.toTransaction()) }
     }
@@ -422,35 +412,9 @@ fun HistoryScreen(
         mode = ActivityView.LIST
         viewModel.setFilters(state.filters.copy(bag = bag))
     })
-    // Holding an entry picks it; then a tap picks more, to put them in a bag together (#102).
-    var picked by remember { mutableStateOf(emptySet<Long>()) }
-    fun pick(id: Long) { picked = if (id in picked) picked - id else picked + id }
+    // Holding an entry picks it; then a tap picks more, to group, delete or change them together (#102).
+    val picking = rememberPicking()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val undo = com.leftovers.app.ui.components.LocalUndo.current
-    var bagSheet by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = picked.isNotEmpty()) { picked = emptySet() }
-    // What's picked, with a split bill's parts, which go in with it; and the bags they were in, for Undo.
-    val pickedItems = remember(picked, state.groups) {
-        state.groups.flatMap { it.items }.filter { it.id in picked || it.splitOf in picked }
-    }
-    fun bagPicked(bag: String?) {
-        val was = pickedItems.associate { it.id to it.bag }
-        val n = pickedItems.count { it.id in picked }
-        viewModel.setBag(picked.toList(), bag)
-        picked = emptySet()
-        bagSheet = false
-        mode = ActivityView.LIST
-        val entries = if (n == 1) "1 entry" else "$n entries"
-        if (bag != null) {
-            // Straight to the bag, to see them together and what they came to.
-            val before = state.filters
-            viewModel.setFilters(before.copy(bag = bag))
-            undo.show("$entries grouped in $bag", Lucide.Layers) { viewModel.restoreBags(was); viewModel.setFilters(before) }
-        } else {
-            undo.show("$entries taken out of their group", Lucide.Layers) { viewModel.restoreBags(was) }
-        }
-    }
-    if (bagSheet) BagSheet(pickedItems, state.bags, state.bagTotals, onPut = ::bagPicked, onDismiss = { bagSheet = false })
     LaunchedEffect(requestedFilter) {
         requestedFilter?.let {
             mode = ActivityView.LIST
@@ -657,15 +621,15 @@ fun HistoryScreen(
                                 // No swipe actions: they fired by accident. A tap opens the entry, where it can be edited or deleted.
                                 TransactionRow(
                                     line.item,
-                                    onClick = { if (picked.isNotEmpty()) pick(line.item.id) else peek.show(line.item) },
+                                    onClick = { if (picking.active) picking.toggle(line.item.id) else peek.show(line.item) },
                                     modifier = Modifier.peekSource(peek, line.item.id),
                                     subtitle = billSubtitle(if (group.label != null) line.item.date.friendlyLabel() else line.item.timeLabel(), line),
                                     wholeMinor = line.whole(),
                                     onLongClick = {
                                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                        pick(line.item.id)
+                                        picking.toggle(line.item.id)
                                     },
-                                    selected = line.item.id in picked,
+                                    selected = line.item.id in picking.ids,
                                     showBag = state.filters.bag == null,
                                 )
                                 if (bill && i == 0) {
@@ -703,43 +667,22 @@ fun HistoryScreen(
                 }
             }
         }
-        PickedBar(
-            count = picked.size,
-            anyInBag = pickedItems.any { it.bag != null },
-            onBag = { bagSheet = true },
-            onTakeOut = { bagPicked(null) },
-            onCancel = { picked = emptySet() },
+        PickedActions(
+            picking,
+            shown = state.groups.flatMap { it.items },
             modifier = Modifier.align(Alignment.BottomCenter),
+            onGrouped = { group ->
+                // Straight to the group, to see them together and what they came to.
+                mode = ActivityView.LIST
+                viewModel.setFilters(state.filters.copy(bag = group))
+            },
+            onGroupUndone = { viewModel.setFilters(state.filters.copy(bag = null)) },
         )
       }
     }
 
     if (filterSheet) {
         FilterSheet(state, onChange = viewModel::setFilters, onDismiss = { filterSheet = false })
-    }
-}
-
-/** While entries are picked (#102): how many, and what to do with them. Rises over the tab bar. */
-@Composable
-internal fun PickedBar(count: Int, anyInBag: Boolean, onBag: () -> Unit, onTakeOut: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    val c = LocalAppColors.current
-    // The last count stays while the bar sinks away.
-    var shown by remember { mutableStateOf(count) }
-    if (count > 0) shown = count
-    androidx.compose.animation.AnimatedVisibility(
-        count > 0,
-        modifier.padding(start = 16.dp, end = 16.dp, bottom = 104.dp),
-        enter = androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.8f, stiffness = 500f)) { it } + androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.slideOutVertically(spring(stiffness = 600f)) { it } + androidx.compose.animation.fadeOut(),
-    ) {
-        Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(32.dp)) {
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.leftovers.app.ui.components.RoundButton(Lucide.X, "Stop picking", onCancel, size = 48.dp)
-                Text("$shown picked", style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, modifier = Modifier.weight(1f))
-                if (anyInBag) SecondaryButton("Take out", onTakeOut, Modifier.widthIn(min = 112.dp))
-                PrimaryButton("Group", onBag, Modifier.widthIn(min = 108.dp), icon = Lucide.Layers)
-            }
-        }
     }
 }
 

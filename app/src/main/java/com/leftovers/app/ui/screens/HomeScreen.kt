@@ -1,8 +1,5 @@
 package com.leftovers.app.ui.screens
 
-import kotlinx.coroutines.flow.map
-import com.leftovers.app.data.allBags
-import com.leftovers.app.data.bagTotals
 import com.leftovers.app.data.billsToPay
 import com.leftovers.app.ui.components.privateAmount
 import com.leftovers.app.ui.components.LocalUndo
@@ -318,20 +315,6 @@ class HomeViewModel(
     /** Takes a split bill's person off it, keeping the bill's total; [done] gets the Undo. */
     fun removeFromSplit(debt: com.leftovers.app.data.Debt, spread: Boolean, done: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch { done(planning.removeFromSplit(debt, spread) { repository.saveTransaction(it) }) }
-    }
-
-    /** The bags entries are in (#102), the fullest first, with what's in each. */
-    val bags: StateFlow<Map<String, com.leftovers.app.data.BagTotals>> = repository.allTransactions
-        .map { all -> all.allBags().associateWith { all.bagTotals(it) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
-    fun setBag(ids: List<Long>, bag: String?) {
-        viewModelScope.launch { repository.setBag(ids, bag) }
-    }
-
-    /** Puts entries back in the bags they were in, for Undo. */
-    fun restoreBags(was: Map<Long, String?>) {
-        viewModelScope.launch { was.entries.groupBy({ it.value }, { it.key }).forEach { (bag, ids) -> repository.setBag(ids, bag) } }
     }
 
     fun deleteDebt(debt: com.leftovers.app.data.Debt) {
@@ -725,25 +708,9 @@ fun HomeScreen(
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
     TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer, onOpenBag = onOpenBag)
-    // Holding a recent entry picks it, as in Activity; then a tap picks more, to put in a bag together (#102).
-    var picked by remember { mutableStateOf(emptySet<Long>()) }
-    fun pick(id: Long) { picked = if (id in picked) picked - id else picked + id }
+    // Holding a recent entry picks it, as in Activity: to group, delete or change them together (#102).
+    val picking = rememberPicking()
     val pickHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val bagUndo = LocalUndo.current
-    var bagSheet by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = picked.isNotEmpty()) { picked = emptySet() }
-    val bagInfo by viewModel.bags.collectAsStateWithLifecycle()
-    val pickedItems = remember(picked, state.recent) { state.recent.filter { it.id in picked || it.splitOf in picked } }
-    fun bagPicked(bag: String?) {
-        val was = pickedItems.associate { it.id to it.bag }
-        val n = pickedItems.count { it.id in picked }
-        viewModel.setBag(picked.toList(), bag)
-        picked = emptySet()
-        bagSheet = false
-        val entries = if (n == 1) "1 entry" else "$n entries"
-        bagUndo.show(if (bag != null) "$entries grouped in $bag" else "$entries taken out of their group", Lucide.Layers) { viewModel.restoreBags(was) }
-    }
-    if (bagSheet) BagSheet(pickedItems, bagInfo.keys.toList(), bagInfo, onPut = ::bagPicked, onDismiss = { bagSheet = false })
     val scheduledUndo = LocalUndo.current
     state.upcoming.firstOrNull { it.id == viewingSubscription }?.let { r ->
         SubscriptionCard(
@@ -1251,15 +1218,15 @@ fun HomeScreen(
                                         if (i > 0) RowDivider(inset = 74.dp)
                                         TransactionRow(
                                             line.item,
-                                            onClick = { if (picked.isNotEmpty()) pick(line.item.id) else peek.show(line.item) },
+                                            onClick = { if (picking.active) picking.toggle(line.item.id) else peek.show(line.item) },
                                             subtitle = billSubtitle(line.item.date.friendlyLabel(), line),
                                             wholeMinor = line.whole(),
                                             modifier = Modifier.peekSource(peek, line.item.id),
                                             onLongClick = {
                                                 pickHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                                pick(line.item.id)
+                                                picking.toggle(line.item.id)
                                             },
-                                            selected = line.item.id in picked,
+                                            selected = line.item.id in picking.ids,
                                         )
                                     }
                                 }
@@ -1294,14 +1261,7 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             )
         }
-        PickedBar(
-            count = picked.size,
-            anyInBag = pickedItems.any { it.bag != null },
-            onBag = { bagSheet = true },
-            onTakeOut = { bagPicked(null) },
-            onCancel = { picked = emptySet() },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        PickedActions(picking, shown = state.recent, modifier = Modifier.align(Alignment.BottomCenter))
     }
     }
 }
