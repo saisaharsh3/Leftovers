@@ -721,7 +721,7 @@ fun HistoryScreen(
 
 /** While entries are picked (#102): how many, and what to do with them. Rises over the tab bar. */
 @Composable
-private fun PickedBar(count: Int, anyInBag: Boolean, onBag: () -> Unit, onTakeOut: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PickedBar(count: Int, anyInBag: Boolean, onBag: () -> Unit, onTakeOut: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     // The last count stays while the bar sinks away.
     var shown by remember { mutableStateOf(count) }
@@ -746,7 +746,7 @@ private fun PickedBar(count: Int, anyInBag: Boolean, onBag: () -> Unit, onTakeOu
 /** Picked entries into a bag: a new one by name, or one already there. The entries float over the bag and drop in. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: Map<String, com.leftovers.app.data.BagTotals>, onPut: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: Map<String, com.leftovers.app.data.BagTotals>, onPut: (String) -> Unit, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current

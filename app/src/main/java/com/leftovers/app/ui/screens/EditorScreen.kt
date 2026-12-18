@@ -1,6 +1,7 @@
 package com.leftovers.app.ui.screens
 
 import com.leftovers.app.data.matchFor
+import com.leftovers.app.data.allBags
 import com.leftovers.app.data.openBalances
 import com.leftovers.app.ui.components.LocalUndo
 import com.leftovers.app.ui.components.Haptics
@@ -402,8 +403,11 @@ class EditorViewModel(
     }
     var receiptPath by mutableStateOf<String?>(null)
         private set
-    /** The bag the entry being changed is in (#102), kept as it is. */
-    private var bag: String? = null
+    /** The bag it goes in (#102): kept when it's changed, or picked here. */
+    var bag by mutableStateOf<String?>(null)
+    /** The bags entries are in, the fullest first, to pick from. */
+    val bags: StateFlow<List<String>> = repository.allTransactions.map { it.allBags() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     /** When on, saving also creates a subscription that repeats on this day every month. */
     var repeatMonthly by mutableStateOf(false)
     /** Other categories that take part of the amount; saved as separate entries. */
@@ -761,6 +765,7 @@ class EditorViewModel(
         .put("lent", lent)
         .put("people", org.json.JSONArray(owedPeople.toList()))
         .put("receipt", receiptPath ?: "")
+        .put("bag", bag ?: "")
         .toString()
 
     private fun restoreDraft(raw: String) {
@@ -787,6 +792,7 @@ class EditorViewModel(
         lent = d.optBoolean("lent", true)
         d.optJSONArray("people")?.let { a -> owedPeople.clear(); for (i in 0 until a.length()) owedPeople += a.getString(i) }
         d.optString("receipt").takeIf { it.isNotEmpty() && java.io.File(it).exists() }?.let { receiptPath = it }
+        bag = d.optString("bag").takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -1317,6 +1323,7 @@ class EditorViewModel(
                         accountId = account,
                         // Shown under the entry it was split from (#36).
                         splitOf = mainId,
+                        bag = bag,
                     ),
                 )
                 if (savedType == TxType.EXPENSE) budgetAlerts.checkAfterExpense(savedDate, part.categoryId)
@@ -1789,6 +1796,22 @@ fun EditorScreen(
                     iconTint = if (on) null else c.textSecondary,
                     selected = on,
                 )
+            }
+            // Its bag (#102): a trip or a party it belongs to, picked here as it's added.
+            if (!viewModel.owed && !viewModel.transfer) {
+                var pickingBag by remember { mutableStateOf(false) }
+                val bagList by viewModel.bags.collectAsStateWithLifecycle()
+                Spacer(Modifier.height(10.dp))
+                Chip(
+                    viewModel.bag?.let { "In $it" } ?: "Bag",
+                    onClick = { pickingBag = true },
+                    icon = Lucide.ShoppingBag,
+                    iconTint = if (viewModel.bag != null) null else c.textSecondary,
+                    selected = viewModel.bag != null,
+                )
+                if (pickingBag) {
+                    BagPicker(viewModel.bag, bagList, onPick = { viewModel.bag = it; pickingBag = false }, onDismiss = { pickingBag = false })
+                }
             }
             Spacer(Modifier.height(10.dp))
             val buttonsScroll = rememberScrollState()
@@ -3346,4 +3369,40 @@ internal fun Int.ordinalText(): String = toString() + when {
     this % 10 == 2 -> "nd"
     this % 10 == 3 -> "rd"
     else -> "th"
+}
+
+/** Which bag an entry goes in (#102): one already there, a new one by name, or none. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BagPicker(current: String?, bags: List<String>, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    var name by remember { mutableStateOf("") }
+    val chosen = com.leftovers.app.data.bagName(name, bags)
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.ShoppingBag, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Put it in a bag", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    Text("With the rest of a trip or a party, to see what it all came to.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                }
+            }
+            if (bags.isNotEmpty()) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bags.forEach { b ->
+                        Chip(b, { onPick(b) }, icon = if (b == current) Lucide.Check else Lucide.ShoppingBag, selected = b == current)
+                    }
+                }
+            }
+            GlassTextField(name, { name = it }, placeholder = if (bags.isEmpty()) "Name the bag, like Goa trip" else "Or a new one", onDone = { chosen?.let(onPick) })
+            PrimaryButton(chosen?.let { "Put in $it" } ?: "Put in the bag", { chosen?.let(onPick) }, Modifier.fillMaxWidth(), icon = Lucide.ShoppingBag, enabled = chosen != null)
+            if (current != null) SecondaryButton("Not in a bag", { onPick(null) }, Modifier.fillMaxWidth())
+        }
+    }
 }
