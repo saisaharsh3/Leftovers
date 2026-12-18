@@ -1,5 +1,11 @@
 package com.leftovers.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import com.leftovers.app.data.totalOf
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -210,14 +216,15 @@ fun PickedActions(
     val otherCurrency = accounts.filter { it.currency != null && it.currency != money.currency.currencyCode }.map { it.id }.toSet()
     when (step) {
         PickStep.MORE -> MoreSheet(
-            count = n,
-            type = sharedType(rows),
+            rows = rows,
+            items = items,
+            accounts = accounts,
             canMove = accounts.count { it.id !in otherCurrency } > 1 && movableEntries(items, otherCurrency).isNotEmpty(),
-            grouped = items.any { it.bag != null },
             moreToPick = pickableRows(shown).size - n,
             onCategory = { step = PickStep.CATEGORY },
             onAccount = { step = PickStep.ACCOUNT },
             onDate = { step = PickStep.DATE },
+            onGroup = { step = null; groupSheet = true },
             onUngroup = { group(null) },
             onPickAll = { picking.ids = pickableRows(shown).toSet(); step = null },
             onDismiss = { step = null },
@@ -292,71 +299,207 @@ private fun PickedBar(count: Int, onGroup: () -> Unit, onDelete: () -> Unit, onS
         enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 500f)) { it } + fadeIn(),
         exit = slideOutVertically(spring(stiffness = 600f)) { it } + fadeOut(),
     ) {
-        Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(32.dp)) {
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else 6.dp)) {
-                // How many are picked, and a tap to stop picking.
-                Row(
-                    Modifier.pressable(onCancel).padding(start = 10.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Lucide.X, contentDescription = "Stop picking", tint = c.textSecondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+        Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
+            Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // How many are picked; the cross stops picking.
+                RoundButton(Lucide.X, "Stop picking", onCancel, size = 40.dp, tint = c.textSecondary)
+                Column(Modifier.padding(start = 6.dp).weight(1f)) {
                     androidx.compose.animation.AnimatedContent(shown, label = "count") { n ->
-                        Text("$n", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                        Text("$n", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
                     }
+                    Text("picked", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                 }
-                Spacer(Modifier.weight(1f))
-                RoundButton(Lucide.Trash2, "Delete", onDelete, size = round)
-                RoundButton(Lucide.Share2, "Share", onShare, size = round)
-                RoundButton(Lucide.Ellipsis, "More", onMore, size = round)
-                PrimaryButton("Group", onGroup, Modifier.widthIn(min = if (narrow) 96.dp else 108.dp), icon = Lucide.Layers)
+                BarAction(Lucide.Trash2, "Delete", onDelete, narrow)
+                BarAction(Lucide.Share2, "Share", onShare, narrow)
+                BarAction(Lucide.Ellipsis, "More", onMore, narrow)
+                BarAction(Lucide.Layers, "Group", onGroup, narrow, main = true)
             }
         }
     }
 }
 
-/** More for picked entries: their category, account or date, out of their group, or pick everything shown. */
+/** One action on the picked bar: its icon, and its name under it. The main one sits on the accent. */
+@Composable
+private fun BarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, narrow: Boolean, main: Boolean = false) {
+    val c = LocalAppColors.current
+    Column(
+        Modifier.width(if (narrow) 54.dp else 60.dp).clip(RoundedCornerShape(18.dp)).pressable(onClick, pressedScale = 0.9f).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.size(width = 44.dp, height = 32.dp).clip(RoundedCornerShape(16.dp)).background(if (main) c.accent else c.glassStrong),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = if (main) c.onAccent else c.textPrimary, modifier = Modifier.size(18.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = if (main) c.textPrimary else c.textSecondary, maxLines = 1)
+    }
+}
+
+/**
+ * More for picked entries: what they are, at the top, then a tile for each thing about them that can change, each
+ * showing what it is now (their category, account, day, group). Pick all is beside the count.
+ */
 @Composable
 private fun MoreSheet(
-    count: Int,
-    type: TxType?,
+    rows: List<TransactionItem>,
+    items: List<TransactionItem>,
+    accounts: List<AccountWithBalance>,
     canMove: Boolean,
-    grouped: Boolean,
     moreToPick: Int,
     onCategory: () -> Unit,
     onAccount: () -> Unit,
     onDate: () -> Unit,
+    onGroup: () -> Unit,
     onUngroup: () -> Unit,
     onPickAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = LocalAppColors.current
+    val money = LocalMoney.current
+    val type = sharedType(rows)
+    val spent = items.totalOf(TxType.EXPENSE)
+    val received = items.totalOf(TxType.INCOME)
     GlassSheet(onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (count == 1) "1 picked" else "$count picked", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-                Column {
-                    val rows = buildList<@Composable () -> Unit> {
-                        add {
-                            ListRow(
-                                "Change the category",
-                                subtitle = if (type == null) "Pick only spending, or only income" else null,
-                                leading = { IconTile(Lucide.Tag, if (type == null) c.textTertiary else c.accent, size = 38.dp) },
-                                onClick = if (type == null) null else onCategory,
-                            )
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // What's picked: their icons fanned, how many, and what they come to.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val icons = rows.distinctBy { it.categoryId }.take(4)
+                androidx.compose.foundation.layout.Box(Modifier.width((40 + 24 * (icons.size - 1).coerceAtLeast(0)).dp).height(40.dp)) {
+                    icons.forEachIndexed { i, it ->
+                        // On a solid backing with the sheet's edge round it, so overlapping ones read as a stack.
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.padding(start = (24 * i).dp).graphicsLayer { rotationZ = (i - (icons.size - 1) / 2f) * 7f }
+                                .size(40.dp).clip(RoundedCornerShape(14.dp)).background(c.background).border(2.dp, c.background, RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            com.leftovers.app.ui.components.CategoryIcon(it.categoryEmoji, it.categoryColor, size = 36.dp)
                         }
-                        if (canMove) add { ListRow("Move to another account", leading = { IconTile(Lucide.Wallet, c.accent, size = 38.dp) }, onClick = onAccount) }
-                        add { ListRow("Change the date", leading = { IconTile(Lucide.Calendar, c.accent, size = 38.dp) }, onClick = onDate) }
-                        if (grouped) add { ListRow("Take out of their group", leading = { IconTile(Lucide.Layers, c.accent, size = 38.dp) }, onClick = onUngroup) }
-                        if (moreToPick > 0) add { ListRow("Pick all shown", subtitle = "$moreToPick more", leading = { IconTile(Lucide.ListChecks, c.accent, size = 38.dp) }, onClick = onPickAll) }
                     }
-                    rows.forEachIndexed { i, row ->
-                        if (i > 0) RowDivider(inset = 68.dp)
-                        row()
-                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (rows.size == 1) "1 picked" else "${rows.size} picked", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                    Text(
+                        listOfNotNull(
+                            spent.takeIf { it > 0 }?.let { "${money.format(it)} spent" },
+                            received.takeIf { it > 0 }?.let { "+${money.format(it)} in" },
+                        ).joinToString(" · ").ifEmpty { money.format(0) },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary,
+                    )
+                }
+                if (moreToPick > 0) {
+                    Text(
+                        "Pick all ${rows.size + moreToPick}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accent,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).pressable(onPickAll).padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            // Each thing that can change, as it is now.
+            val shared = rows.map { it.categoryId }.distinct().singleOrNull()?.let { id -> rows.first { it.categoryId == id } }
+            val accountIds = items.mapNotNull { it.accountId }.distinct()
+            val account = accounts.firstOrNull { it.id == accountIds.singleOrNull() }
+            val days = items.map { it.date }
+            val first = days.minOrNull() ?: LocalDate.now()
+            val last = days.maxOrNull() ?: first
+            val groups = items.mapNotNull { it.bag }.distinct()
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PickTile(
+                    label = "Category",
+                    value = when {
+                        type == null -> "Spending and income"
+                        shared != null -> shared.categoryName
+                        else -> "${rows.map { it.categoryId }.distinct().size} categories"
+                    },
+                    enabled = type != null,
+                    tint = shared?.let { Color(it.categoryColor) } ?: c.textSecondary,
+                    onClick = onCategory,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (shared != null) com.leftovers.app.ui.components.CategoryIcon(shared.categoryEmoji, shared.categoryColor, size = 40.dp)
+                    else IconTile(Lucide.Tag, c.textSecondary, size = 40.dp)
+                }
+                PickTile(
+                    label = "Account",
+                    value = account?.name ?: if (accountIds.isEmpty()) "Not paid yet" else "${accountIds.size} accounts",
+                    enabled = canMove,
+                    tint = account?.let { Color(it.color) } ?: c.textSecondary,
+                    onClick = onAccount,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    IconTile(account?.let { CategoryIcons[it.icon] } ?: Lucide.Wallet, account?.let { Color(it.color) } ?: c.textSecondary, size = 40.dp)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PickTile(
+                    label = "Date",
+                    value = when {
+                        first == last -> first.friendlyLabel()
+                        first.month == last.month && first.year == last.year -> "${first.dayOfMonth} – ${last.dayOfMonth} ${last.format(java.time.format.DateTimeFormatter.ofPattern("MMM"))}"
+                        else -> "${first.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))} – ${last.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))}"
+                    },
+                    enabled = true,
+                    tint = c.accent,
+                    onClick = onDate,
+                    modifier = Modifier.weight(1f),
+                ) { CalendarPage(last) }
+                PickTile(
+                    label = if (groups.isEmpty()) "Group" else "In ${groups.singleOrNull() ?: "${groups.size} groups"}",
+                    value = if (groups.isEmpty()) "Put together" else "Take out",
+                    enabled = true,
+                    tint = c.accent,
+                    onClick = if (groups.isEmpty()) onGroup else onUngroup,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    IconTile(Lucide.Layers, c.accent, size = 40.dp)
                 }
             }
         }
+    }
+}
+
+/** One thing about picked entries, as it is now, to tap and change. */
+@Composable
+private fun PickTile(label: String, value: String, enabled: Boolean, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier, art: @Composable () -> Unit) {
+    val c = LocalAppColors.current
+    Column(
+        modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint.copy(alpha = if (enabled) 0.16f else 0.05f), c.glass)))
+            .border(1.dp, if (enabled) tint.copy(alpha = 0.28f) else c.borderBottom, RoundedCornerShape(24.dp))
+            .then(if (enabled) Modifier.pressable(onClick, pressedScale = 0.96f) else Modifier)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        art()
+        Column {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(value, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A tear-off calendar page: the month on a coloured strip, the day under it. */
+@Composable
+private fun CalendarPage(day: LocalDate) {
+    val c = LocalAppColors.current
+    Column(
+        Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(c.glassStrong).border(1.dp, c.borderBottom, RoundedCornerShape(11.dp)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(13.dp).background(c.accent), contentAlignment = Alignment.Center) {
+            Text(
+                day.format(java.time.format.DateTimeFormatter.ofPattern("MMM")).uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp), letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                color = c.onAccent,
+            )
+        }
+        Text("${day.dayOfMonth}", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
     }
 }
 
