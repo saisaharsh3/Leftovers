@@ -445,9 +445,9 @@ fun HistoryScreen(
             // Straight to the bag, to see them together and what they came to.
             val before = state.filters
             viewModel.setFilters(before.copy(bag = bag))
-            undo.show("$entries put in $bag", Lucide.ShoppingBag) { viewModel.restoreBags(was); viewModel.setFilters(before) }
+            undo.show("$entries grouped in $bag", Lucide.Layers) { viewModel.restoreBags(was); viewModel.setFilters(before) }
         } else {
-            undo.show("$entries taken out of their bag", Lucide.ShoppingBag) { viewModel.restoreBags(was) }
+            undo.show("$entries taken out of their group", Lucide.Layers) { viewModel.restoreBags(was) }
         }
     }
     if (bagSheet) BagSheet(pickedItems, state.bags, state.bagTotals, onPut = ::bagPicked, onDismiss = { bagSheet = false })
@@ -602,7 +602,7 @@ fun HistoryScreen(
                     }
                     // Looking in a bag: its mark on the card.
                     if (state.filters.bag != null) {
-                        com.leftovers.app.ui.components.IconTile(Lucide.ShoppingBag, c.accent, size = 44.dp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp))
+                        com.leftovers.app.ui.components.IconTile(Lucide.Layers, c.accent, size = 44.dp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp))
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -737,7 +737,7 @@ internal fun PickedBar(count: Int, anyInBag: Boolean, onBag: () -> Unit, onTakeO
                 com.leftovers.app.ui.components.RoundButton(Lucide.X, "Stop picking", onCancel, size = 48.dp)
                 Text("$shown picked", style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, modifier = Modifier.weight(1f))
                 if (anyInBag) SecondaryButton("Take out", onTakeOut, Modifier.widthIn(min = 112.dp))
-                PrimaryButton("Bag", onBag, Modifier.widthIn(min = 108.dp), icon = Lucide.ShoppingBag)
+                PrimaryButton("Group", onBag, Modifier.widthIn(min = 108.dp), icon = Lucide.Layers)
             }
         }
     }
@@ -806,7 +806,7 @@ internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: 
                         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.accent, c.accent.copy(alpha = 0.78f)))),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Lucide.ShoppingBag, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(40.dp))
+                    Icon(Lucide.Layers, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(40.dp))
                 }
                 // How many, on the bag's corner.
                 Box(
@@ -858,7 +858,7 @@ internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: 
                 )
             }
             GlassTextField(
-                name, { name = it }, placeholder = "Name the bag",
+                name, { name = it }, placeholder = "Name the group",
                 textStyle = MaterialTheme.typography.titleLarge,
                 onDone = { chosen?.let(::put) },
             )
@@ -869,10 +869,10 @@ internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: 
                     ideas.forEach { idea -> Chip(idea, { name = idea }) }
                 }
             }
-            PrimaryButton(chosen?.let { "Put in $it" } ?: "Put in the bag", { chosen?.let(::put) }, Modifier.fillMaxWidth(), icon = Lucide.ShoppingBag, enabled = chosen != null && !dropping)
+            PrimaryButton(chosen?.let { "Group as $it" } ?: "Group them", { chosen?.let(::put) }, Modifier.fillMaxWidth(), icon = Lucide.Layers, enabled = chosen != null && !dropping)
             // Bags already there, with what's in them: a tap adds these.
             if (bags.isNotEmpty()) {
-                com.leftovers.app.ui.components.FormLabel("Or add to one you have")
+                com.leftovers.app.ui.components.FormLabel("Or add to a group you have")
                 Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
                     Column {
                         bags.forEachIndexed { i, b ->
@@ -882,7 +882,7 @@ internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: 
                                 Modifier.fillMaxWidth().pressable({ put(b) }, pressedScale = 0.98f).padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                com.leftovers.app.ui.components.IconTile(Lucide.ShoppingBag, c.accent, size = 38.dp)
+                                com.leftovers.app.ui.components.IconTile(Lucide.Layers, c.accent, size = 38.dp)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(b, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -970,10 +970,10 @@ private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Un
             }
             // Bags (#102), once there are any: entries put together by holding them.
             if (state.bags.isNotEmpty()) {
-                com.leftovers.app.ui.components.FormLabel("Bag")
+                com.leftovers.app.ui.components.FormLabel("Group")
                 com.leftovers.app.ui.components.ChoiceRail(
                     listOf<String?>(null) + state.bags, f.bag, { it ?: "All" }, { onChange(f.copy(bag = it)) },
-                    icon = { if (it == null) Lucide.LayoutGrid else Lucide.ShoppingBag },
+                    icon = { if (it == null) Lucide.LayoutGrid else Lucide.Layers },
                 )
             }
             Spacer(Modifier.height(4.dp))

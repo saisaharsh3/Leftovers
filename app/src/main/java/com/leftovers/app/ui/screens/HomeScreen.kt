@@ -741,7 +741,7 @@ fun HomeScreen(
         picked = emptySet()
         bagSheet = false
         val entries = if (n == 1) "1 entry" else "$n entries"
-        bagUndo.show(if (bag != null) "$entries put in $bag" else "$entries taken out of their bag", Lucide.ShoppingBag) { viewModel.restoreBags(was) }
+        bagUndo.show(if (bag != null) "$entries grouped in $bag" else "$entries taken out of their group", Lucide.Layers) { viewModel.restoreBags(was) }
     }
     if (bagSheet) BagSheet(pickedItems, bagInfo.keys.toList(), bagInfo, onPut = ::bagPicked, onDismiss = { bagSheet = false })
     val scheduledUndo = LocalUndo.current

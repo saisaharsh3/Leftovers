@@ -1803,9 +1803,9 @@ fun EditorScreen(
                 val bagList by viewModel.bags.collectAsStateWithLifecycle()
                 Spacer(Modifier.height(10.dp))
                 Chip(
-                    viewModel.bag?.let { "In $it" } ?: "Bag",
+                    viewModel.bag?.let { "In $it" } ?: "Group",
                     onClick = { pickingBag = true },
-                    icon = Lucide.ShoppingBag,
+                    icon = Lucide.Layers,
                     iconTint = if (viewModel.bag != null) null else c.textSecondary,
                     selected = viewModel.bag != null,
                 )
@@ -3385,24 +3385,24 @@ private fun BagPicker(current: String?, bags: List<String>, onPick: (String?) ->
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(c.accent), contentAlignment = Alignment.Center) {
-                    Icon(Lucide.ShoppingBag, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(22.dp))
+                    Icon(Lucide.Layers, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Put it in a bag", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    Text("Add to a group", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                     Text("With the rest of a trip or a party, to see what it all came to.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
             }
             if (bags.isNotEmpty()) {
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     bags.forEach { b ->
-                        Chip(b, { onPick(b) }, icon = if (b == current) Lucide.Check else Lucide.ShoppingBag, selected = b == current)
+                        Chip(b, { onPick(b) }, icon = if (b == current) Lucide.Check else Lucide.Layers, selected = b == current)
                     }
                 }
             }
-            GlassTextField(name, { name = it }, placeholder = if (bags.isEmpty()) "Name the bag, like Goa trip" else "Or a new one", onDone = { chosen?.let(onPick) })
-            PrimaryButton(chosen?.let { "Put in $it" } ?: "Put in the bag", { chosen?.let(onPick) }, Modifier.fillMaxWidth(), icon = Lucide.ShoppingBag, enabled = chosen != null)
-            if (current != null) SecondaryButton("Not in a bag", { onPick(null) }, Modifier.fillMaxWidth())
+            GlassTextField(name, { name = it }, placeholder = if (bags.isEmpty()) "Name the group, like Goa trip" else "Or a new one", onDone = { chosen?.let(onPick) })
+            PrimaryButton(chosen?.let { "Add to $it" } ?: "Add to the group", { chosen?.let(onPick) }, Modifier.fillMaxWidth(), icon = Lucide.Layers, enabled = chosen != null)
+            if (current != null) SecondaryButton("Not in a group", { onPick(null) }, Modifier.fillMaxWidth())
         }
     }
 }

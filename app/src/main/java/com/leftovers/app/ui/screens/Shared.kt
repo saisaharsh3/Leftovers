@@ -155,7 +155,7 @@ fun TransactionRow(
                 val bagged = showBag && item.bag != null
                 if ((foreign != null && code != null) || photo || wholeMinor != null || bagged) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (bagged) Icon(com.leftovers.app.ui.icons.Lucide.ShoppingBag, contentDescription = "In ${item.bag}", tint = c.textTertiary, modifier = Modifier.padding(end = if (photo || (foreign != null && code != null) || wholeMinor != null) 4.dp else 0.dp).size(13.dp))
+                        if (bagged) Icon(com.leftovers.app.ui.icons.Lucide.Layers, contentDescription = "In ${item.bag}", tint = c.textTertiary, modifier = Modifier.padding(end = if (photo || (foreign != null && code != null) || wholeMinor != null) 4.dp else 0.dp).size(13.dp))
                         if (photo) Icon(com.leftovers.app.ui.icons.Lucide.Camera, contentDescription = "Has a photo", tint = c.textTertiary, modifier = Modifier.size(13.dp))
                         if (foreign != null && code != null) {
                             if (photo) Spacer(Modifier.width(5.dp))

@@ -331,7 +331,7 @@ fun TransactionPeekCard(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                com.leftovers.app.ui.components.IconTile(Lucide.ShoppingBag, c.accent, size = 36.dp)
+                com.leftovers.app.ui.components.IconTile(Lucide.Layers, c.accent, size = 36.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(bag, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -345,7 +345,7 @@ fun TransactionPeekCard(
                         color = c.textSecondary,
                     )
                 }
-                if (onOpenBag != null) androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = "See the bag", tint = c.textTertiary, modifier = Modifier.size(16.dp))
+                if (onOpenBag != null) androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = "See the group", tint = c.textTertiary, modifier = Modifier.size(16.dp))
             }
         }
         // Part of a split bill: the whole bill, with this entry marked, and a way to split it up again.
