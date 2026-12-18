@@ -224,22 +224,34 @@ fun PickedActions(
         )
         PickStep.CATEGORY -> {
             val type = sharedType(rows)
-            ChoiceSheet("Category for $entries", onDismiss = { step = null }) {
-                categories.filter { it.type == type }.forEach { cat ->
-                    Chip(cat.name, { change("$entries moved to ${cat.name}", rows) { it.copy(categoryId = cat.id) } }, icon = CategoryIcons[cat.emoji], iconTint = Color(cat.color))
-                }
+            val choices = categories.filter { it.type == type && (!it.hidden || rows.any { r -> r.categoryId == it.id }) }
+            var chosen by remember { mutableStateOf(rows.map { it.categoryId }.distinct().singleOrNull() ?: choices.firstOrNull()?.id) }
+            val name = choices.firstOrNull { it.id == chosen }?.name
+            PickSheet(
+                title = "Category for $entries",
+                note = "A split bill's parts keep their own.".takeIf { items.size > rows.size },
+                button = name?.let { "Move to $it" } ?: "Move",
+                enabled = chosen != null && rows.any { it.categoryId != chosen },
+                onConfirm = { chosen?.let { id -> change("$entries moved to $name", rows) { it.copy(categoryId = id) } } },
+                onDismiss = { step = null },
+            ) {
+                com.leftovers.app.ui.components.CategoryWheel(categoryChoices(choices), chosen, { chosen = it }, label = "Category")
             }
         }
         PickStep.ACCOUNT -> {
             val movable = movableEntries(items, otherCurrency)
-            ChoiceSheet(
-                "Account for $entries",
-                note = if (movable.size < items.size) "Ones not paid yet, or in an account in another currency, stay where they are." else null,
+            val choices = accounts.filter { it.id !in otherCurrency }
+            var chosen by remember { mutableStateOf(movable.map { it.accountId }.distinct().singleOrNull()) }
+            val name = choices.firstOrNull { it.id == chosen }?.name
+            PickSheet(
+                title = "Account for $entries",
+                note = "Ones not paid yet, or in an account in another currency, stay where they are.".takeIf { movable.size < items.size },
+                button = name?.let { "Move to $it" } ?: "Pick an account",
+                enabled = chosen != null && movable.any { it.accountId != chosen },
+                onConfirm = { chosen?.let { id -> change("$entries moved to $name", movable) { it.copy(accountId = id) } } },
                 onDismiss = { step = null },
             ) {
-                accounts.filter { it.id !in otherCurrency }.forEach { a ->
-                    Chip(a.name, { change("$entries moved to ${a.name}", movable) { it.copy(accountId = a.id) } }, icon = CategoryIcons[a.icon], iconTint = Color(a.color))
-                }
+                com.leftovers.app.ui.components.AccountCards(accountChoices(choices), chosen, { chosen = it })
             }
         }
         PickStep.DATE -> DayPickerDialog(
@@ -348,16 +360,18 @@ private fun MoreSheet(
     }
 }
 
-/** A sheet of chips to pick one from: a category or an account for picked entries. */
-@OptIn(ExperimentalLayoutApi::class)
+/** A sheet to pick one thing for picked entries, a category or an account, and confirm it. */
 @Composable
-private fun ChoiceSheet(title: String, note: String? = null, onDismiss: () -> Unit, chips: @Composable () -> Unit) {
+private fun PickSheet(title: String, note: String?, button: String, enabled: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit, picker: @Composable () -> Unit) {
     val c = LocalAppColors.current
     GlassSheet(onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.padding(top = 4.dp))
+            }
+            Column(Modifier.padding(horizontal = 20.dp)) { picker() }
+            PrimaryButton(button, onConfirm, Modifier.fillMaxWidth().padding(horizontal = 20.dp), icon = Lucide.Check, enabled = enabled)
         }
     }
 }
