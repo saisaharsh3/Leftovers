@@ -240,6 +240,11 @@ data class Goal(
     val linkCheckedAt: Long? = null,
     /** More shops selling the same thing (Flipkart as well as Amazon), as [ShopLink.encode]d JSON. */
     val moreLinks: String? = null,
+    /**
+     * The currency the target and the shops' prices are in, when it isn't the app's (#101): a laptop priced in
+     * dollars stays in dollars. What's saved is in the app's currency, and is held up against the target at the rate.
+     */
+    val currency: String? = null,
 )
 
 /** One shop's page for a goal, and the price last found there and when. */
@@ -290,15 +295,27 @@ data class GoalWithSaved(
     val linkPriceMinor: Long? = null,
     val linkCheckedAt: Long? = null,
     val moreLinks: String? = null,
+    val currency: String? = null,
+    /** With [currency]: one unit of it in the app's currency ("83.2"), from the rates kept in settings; not stored with the goal. */
+    val rate: String? = null,
 ) {
-    fun toGoal() = Goal(id, name, emoji, color, targetMinor, targetMonth, createdAt, link, linkPriceMinor, linkCheckedAt, moreLinks)
+    fun toGoal() = Goal(id, name, emoji, color, targetMinor, targetMonth, createdAt, link, linkPriceMinor, linkCheckedAt, moreLinks, currency)
+
+    /** No rate for the goal's currency yet, so the target is counted as it is until one's set. */
+    val needsRate: Boolean get() = currency != null && homeTargetMinor == null
+
+    /** The target in the app's currency, which is what's saved: at [rate] for a goal in another currency; null without one. */
+    val homeTargetMinor: Long? get() = if (currency == null) targetMinor else toAppCurrency(targetMinor, rate).takeIf { it > 0 }
+
+    /** What the savings maths uses: the target in the app's currency (as it is, until there's a rate). */
+    private val goalMinor: Long get() = homeTargetMinor ?: targetMinor
 
     /** Every shop's page for this goal: the first link, then the others. */
     val links: List<ShopLink> get() = listOfNotNull(link?.let { ShopLink(it, linkPriceMinor, linkCheckedAt) }) + ShopLink.decode(moreLinks)
 
-    val remainingMinor: Long get() = (targetMinor - savedMinor).coerceAtLeast(0)
-    val fraction: Float get() = if (targetMinor > 0) (savedMinor.toFloat() / targetMinor).coerceIn(0f, 1f) else 0f
-    val reached: Boolean get() = savedMinor >= targetMinor
+    val remainingMinor: Long get() = (goalMinor - savedMinor).coerceAtLeast(0)
+    val fraction: Float get() = if (goalMinor > 0) (savedMinor.toFloat() / goalMinor).coerceIn(0f, 1f) else 0f
+    val reached: Boolean get() = savedMinor >= goalMinor
 
     /** Months left including the current one (at least 1). */
     fun monthsLeft(today: LocalDate = LocalDate.now()): Int {
@@ -316,7 +333,7 @@ data class GoalWithSaved(
         val target = YearMonth.parse(targetMonth)
         val total = (start.until(target, java.time.temporal.ChronoUnit.MONTHS) + 1).coerceAtLeast(1)
         val elapsed = (start.until(YearMonth.from(today), java.time.temporal.ChronoUnit.MONTHS) + 1).coerceIn(0, total)
-        return targetMinor * elapsed / total
+        return goalMinor * elapsed / total
     }
 }
 

@@ -560,7 +560,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             "list_goals" -> {
                 val list = container.planning.goals.first()
                 Prepared.Answer(JSONArray(list.map { g ->
-                    JSONObject().put("id", g.id).put("name", scrub(g.name)).put("target", major(g.targetMinor)).put("saved", major(g.savedMinor))
+                    JSONObject().put("id", g.id).put("name", scrub(g.name)).put("target", major(g.targetMinor)).put("target_currency", g.currency ?: JSONObject.NULL).put("saved", major(g.savedMinor))
                         .put("target_month", g.targetMonth).put("needed_per_month", major(g.monthlyNeeded())).put("reached", g.reached)
                 }).toString(), "${list.size} goals")
             }

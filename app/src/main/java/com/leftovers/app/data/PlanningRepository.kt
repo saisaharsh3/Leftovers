@@ -6,14 +6,20 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.YearMonth
 
-class PlanningRepository(private val database: AppDatabase) {
+class PlanningRepository(
+    private val database: AppDatabase,
+    /** The rates set for other currencies (code to "one unit in the app's currency"), for goals priced in one (#101). */
+    rates: Flow<Map<String, String>> = kotlinx.coroutines.flow.flowOf(emptyMap()),
+) {
     private val recurringDao = database.recurringDao()
     private val goalDao = database.goalDao()
     private val transactionDao = database.transactionDao()
     private val debtDao = database.debtDao()
 
     val recurring: Flow<List<RecurringItem>> = recurringDao.observeAll().sharedLive()
-    val goals: Flow<List<GoalWithSaved>> = goalDao.observeAll().sharedLive()
+    val goals: Flow<List<GoalWithSaved>> = kotlinx.coroutines.flow.combine(goalDao.observeAll(), rates) { list, r ->
+        list.map { g -> g.currency?.let { g.copy(rate = r[it]) } ?: g }
+    }.sharedLive()
 
     val debts: Flow<List<Debt>> = debtDao.observeAll().sharedLive()
 

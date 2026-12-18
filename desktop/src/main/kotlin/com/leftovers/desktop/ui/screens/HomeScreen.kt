@@ -369,7 +369,7 @@ private fun GoalRow(g: GoalWithSaved) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row {
                 Text(g.name, style = T.type.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("${money.formatWhole(g.savedMinor)} of ${money.formatWhole(g.targetMinor)}", style = T.type.small, color = c.text2)
+                Text("${money.formatWhole(g.savedMinor)} of ${(g.currency?.let { com.leftovers.app.util.Money(it, money.exact) } ?: money).formatWhole(g.targetMinor)}", style = T.type.small, color = c.text2)
             }
             Meter(g.fraction, height = 5.dp, color = Color(g.color))
         }

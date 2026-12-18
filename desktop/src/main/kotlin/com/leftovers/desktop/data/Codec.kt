@@ -116,7 +116,7 @@ object Codec {
                 JSONObject().put("id", g.id).put("name", g.name).put("icon", g.emoji).put("color", g.color)
                     .put("target", g.targetMinor).put("targetMonth", g.targetMonth).put("createdAt", g.createdAt)
                     .put("link", g.link.orNull()).put("linkPrice", g.linkPriceMinor.orNull())
-                    .put("linkCheckedAt", g.linkCheckedAt.orNull()).put("moreLinks", g.moreLinks.orNull())
+                    .put("linkCheckedAt", g.linkCheckedAt.orNull()).put("moreLinks", g.moreLinks.orNull()).put("currency", g.currency.orNull())
             }))
             put("deposits", JSONArray(book.deposits.map { d ->
                 JSONObject().put("id", d.id).put("goalId", d.goalId).put("amount", d.amountMinor)
@@ -215,7 +215,7 @@ object Codec {
             Goal(
                 it.getLong("id"), it.getString("name"), it.getString("icon"), it.getLong("color"), it.getLong("target"), it.getString("targetMonth"), it.getLong("createdAt"),
                 link = it.stringOrNull("link"), linkPriceMinor = it.longOrNull("linkPrice"), linkCheckedAt = it.longOrNull("linkCheckedAt"),
-                moreLinks = it.stringOrNull("moreLinks"),
+                moreLinks = it.stringOrNull("moreLinks"), currency = it.stringOrNull("currency"),
             )
         }
         val deposits = json.optJSONArray("deposits")?.objects().orEmpty().map {

@@ -475,7 +475,7 @@ private fun WidgetBody(view: View, d: DashData, w: Widget, accent: Color?) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row {
                         Text(g.name, style = T.type.bodyStrong, color = c.text, modifier = Modifier.weight(1f), maxLines = 1)
-                        Text("${money.formatWhole(g.savedMinor)} of ${money.formatWhole(g.targetMinor)}", style = T.type.small, color = c.text2)
+                        Text("${money.formatWhole(g.savedMinor)} of ${(g.currency?.let { com.leftovers.app.util.Money(it, money.exact) } ?: money).formatWhole(g.targetMinor)}", style = T.type.small, color = c.text2)
                     }
                     Meter(g.fraction, height = 6.dp, color = Color(g.color))
                 }

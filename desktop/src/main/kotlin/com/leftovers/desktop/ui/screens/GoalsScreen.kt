@@ -43,6 +43,7 @@ import com.leftovers.app.data.GoalDeposit
 import com.leftovers.app.data.GoalWithSaved
 import com.leftovers.app.data.ShopLink
 import com.leftovers.app.data.ceilDiv
+import com.leftovers.app.data.priceIn
 import com.leftovers.app.ui.icons.CategoryIcons
 import com.leftovers.app.ui.icons.Lucide
 import com.leftovers.app.util.LocalMoney
@@ -165,6 +166,8 @@ private fun GoalDetail(g: GoalWithSaved, view: View, onEdit: (GoalWithSaved) -> 
     val store = app.store
     val c = T.c
     val money = LocalMoney.current
+    // The goal's own prices, in its currency when it has one (#101); savings are in the app's.
+    val priced = g.currency?.let { com.leftovers.app.util.Money(it, money.exact) } ?: money
     var moving by remember(g.id) { mutableStateOf(0) }
     var amountText by remember(g.id) { mutableStateOf("") }
     var askDelete by remember(g.id) { mutableStateOf(false) }
@@ -208,7 +211,7 @@ private fun GoalDetail(g: GoalWithSaved, view: View, onEdit: (GoalWithSaved) -> 
                 Spacer(Modifier.width(24.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     RollingText(money.formatWhole(g.savedMinor), T.type.display, c.text)
-                    Text("of ${money.format(g.targetMinor)}", style = T.type.body, color = c.text2)
+                    Text("of ${priced.format(g.targetMinor)}", style = T.type.body, color = c.text2)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button("Add money", { moving = 1 }, kind = ButtonKind.Primary, icon = Lucide.Plus)
                         Button("Withdraw", { moving = -1 }, icon = Lucide.Minus)
@@ -263,7 +266,7 @@ private fun GoalDetail(g: GoalWithSaved, view: View, onEdit: (GoalWithSaved) -> 
                             )
                         }
                         if (g.links.size > 1 && l == cheapest) { Text("Cheapest", style = T.type.small, color = c.positive); Spacer(Modifier.width(10.dp)) }
-                        l.priceMinor?.let { Text(money.format(it), style = T.type.bodyStrong, color = c.text); Spacer(Modifier.width(8.dp)) }
+                        l.priceMinor?.let { Text(priced.format(it), style = T.type.bodyStrong, color = c.text); Spacer(Modifier.width(8.dp)) }
                         Icon(Lucide.ExternalLink, null, Modifier.size(15.dp), tint = c.text3)
                     }
                 }
@@ -277,7 +280,14 @@ private fun GoalDetail(g: GoalWithSaved, view: View, onEdit: (GoalWithSaved) -> 
                             val failed = mutableListOf<String>()
                             val now = System.currentTimeMillis()
                             val checked = withContext(Dispatchers.IO) {
-                                g.links.map { l -> runCatching { ProductPrice.check(l.url) }.fold({ l.copy(priceMinor = it.minor, checkedAt = now) }, { failed += l.shop; l }) }
+                                // A shop's price in another currency than the goal's is turned into the goal's, when there's a rate.
+                                val rates = store.book.prefs.rates
+                                g.links.map { l ->
+                                    runCatching { ProductPrice.check(l.url) }.fold({ found ->
+                                        val from = found.currency?.takeIf { it != money.currency.currencyCode } ?: g.currency
+                                        priceIn(found.minor, from, g.currency, rates)?.let { l.copy(priceMinor = it, checkedAt = now) } ?: run { failed += l.shop; l }
+                                    }, { failed += l.shop; l })
+                                }
                             }
                             val first = checked.first()
                             store.saveGoal(g.toGoal().copy(linkPriceMinor = first.priceMinor, linkCheckedAt = first.checkedAt, moreLinks = ShopLink.encode(checked.drop(1))))
@@ -286,7 +296,7 @@ private fun GoalDetail(g: GoalWithSaved, view: View, onEdit: (GoalWithSaved) -> 
                         }
                     }, icon = Lucide.RotateCcw)
                     cheapest?.priceMinor?.takeIf { it != g.targetMinor }?.let { price ->
-                        Button("Make ${money.format(price)} the target", { store.saveGoal(g.toGoal().copy(targetMinor = price)) }, icon = Lucide.Target)
+                        Button("Make ${priced.format(price)} the target", { store.saveGoal(g.toGoal().copy(targetMinor = price)) }, icon = Lucide.Target)
                     }
                 }
             }

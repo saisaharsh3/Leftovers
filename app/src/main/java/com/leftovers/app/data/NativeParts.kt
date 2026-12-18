@@ -18,6 +18,18 @@ fun nativeBalance(openingNative: Long?, parts: NativeParts?, rate: String?): Lon
     return (openingNative ?: 0L) + (parts?.inCurrency ?: 0L) + converted
 }
 
+/**
+ * [minor] priced in [from] as it would be in [to] (null for the app's currency, for either), going through the app's
+ * currency at [rates] (code to one unit in the app's currency); null when a rate it needs isn't there.
+ */
+fun priceIn(minor: Long, from: String?, to: String?, rates: Map<String, String>): Long? {
+    if (from == to) return minor
+    val home = if (from == null) minor else toAppCurrency(minor, rates[from]).takeIf { it > 0 } ?: return null
+    if (to == null) return home
+    val r = rates[to]?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: return null
+    return BigDecimal.valueOf(home).divide(r, 0, RoundingMode.HALF_UP).toLong()
+}
+
 /** [native] (in the account's currency) in the app's currency at [rate]; 0 without a rate. */
 fun toAppCurrency(native: Long, rate: String?): Long {
     val r = rate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: return 0

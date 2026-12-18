@@ -167,4 +167,23 @@ class MigrationTest {
             assertTrue(it.isNull(1))
         }
     }
+
+    @Test fun version41PricesGoalsAndShoppingInTheAppsCurrency() {
+        helper.createDatabase(name, 40).apply {
+            execSQL("INSERT INTO goals (id, name, emoji, color, targetMinor, targetMonth, createdAt) VALUES (1, 'Laptop', 'laptop', 1, 29900, '2027-06', 0)")
+            execSQL("INSERT INTO shopping_items (id, name, quantity, unit, rateMinor, inCart, position, createdAt) VALUES (1, 'Milk', 1.0, '', 3000, 0, 0, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 41, true, *ALL_MIGRATIONS)
+        db.query("SELECT targetMinor, currency FROM goals WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(29900L, it.getLong(0))
+            assertTrue(it.isNull(1))
+        }
+        db.query("SELECT rateMinor, currency FROM shopping_items WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(3000L, it.getLong(0))
+            assertTrue(it.isNull(1))
+        }
+    }
 }
