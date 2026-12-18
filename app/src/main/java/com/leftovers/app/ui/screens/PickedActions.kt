@@ -4,8 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import com.leftovers.app.ui.components.frosted
 import androidx.compose.ui.graphics.graphicsLayer
 import com.leftovers.app.data.totalOf
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -292,18 +300,43 @@ private fun PickedBar(count: Int, onGroup: () -> Unit, onDelete: () -> Unit, onS
     var shown by remember { mutableStateOf(count) }
     if (count > 0) shown = count
     val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400
-    val round = if (narrow) 40.dp else 44.dp
-    AnimatedVisibility(
+    // The same liquid glass as the tab bar, bending the screen behind it. That's drawn with the tab bar, above the
+    // screen it bends, so the bar goes there too (as pop-up cards do); elsewhere it's frosted over a solid tint.
+    val layer = com.leftovers.app.ui.components.LocalPopupLayer.current
+    val liquid = com.leftovers.app.ui.components.LocalScreenBackdrop.current
+    val bar: @Composable (Modifier) -> Unit = { place -> AnimatedVisibility(
         count > 0,
-        modifier.padding(start = 16.dp, end = 16.dp, bottom = 104.dp),
+        place.padding(start = 16.dp, end = 16.dp),
         enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 500f)) { it } + fadeIn(),
         exit = slideOutVertically(spring(stiffness = 600f)) { it } + fadeOut(),
     ) {
-        Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(30.dp)) {
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth().then(
+                if (liquid != null) {
+                    Modifier.drawBackdrop(
+                        backdrop = liquid,
+                        shape = { com.kyant.shapes.RoundedRectangle(32.dp) },
+                        effects = {
+                            vibrancy()
+                            blur(6.dp.toPx())
+                            lens(18.dp.toPx(), 36.dp.toPx(), chromaticAberration = true)
+                        },
+                        onDrawSurface = { drawRect(if (c.isDark) Color(0xFF0E0E13).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.32f)) },
+                    )
+                } else {
+                    Modifier
+                        .shadow(18.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                        .clip(RoundedCornerShape(32.dp))
+                        .frosted()
+                        .background(c.background.copy(alpha = 0.9f))
+                        .border(1.dp, c.borderTop, RoundedCornerShape(32.dp))
+                },
+            ),
+        ) {
+            Row(Modifier.padding(start = 10.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // How many are picked; the cross stops picking.
-                RoundButton(Lucide.X, "Stop picking", onCancel, size = 40.dp, tint = c.textSecondary)
-                Column(Modifier.padding(start = 6.dp).weight(1f)) {
+                RoundButton(Lucide.X, "Stop picking", onCancel, size = 44.dp, tint = c.textSecondary)
+                Column(Modifier.padding(start = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     androidx.compose.animation.AnimatedContent(shown, label = "count") { n ->
                         Text("$n", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
                     }
@@ -315,6 +348,23 @@ private fun PickedBar(count: Int, onGroup: () -> Unit, onDelete: () -> Unit, onS
                 BarAction(Lucide.Layers, "Group", onGroup, narrow, main = true)
             }
         }
+    } }
+    if (layer != null && liquid != null) {
+        val locals = androidx.compose.runtime.currentCompositionLocalContext
+        val key = remember { Any() }
+        androidx.compose.runtime.SideEffect {
+            layer.show(key) {
+                androidx.compose.runtime.CompositionLocalProvider(locals) {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+                        // Just above the tab bar.
+                        bar(Modifier.padding(bottom = 92.dp))
+                    }
+                }
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(key) { onDispose { layer.hide(key) } }
+    } else {
+        bar(modifier.padding(bottom = 104.dp))
     }
 }
 
@@ -323,17 +373,17 @@ private fun PickedBar(count: Int, onGroup: () -> Unit, onDelete: () -> Unit, onS
 private fun BarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, narrow: Boolean, main: Boolean = false) {
     val c = LocalAppColors.current
     Column(
-        Modifier.width(if (narrow) 54.dp else 60.dp).clip(RoundedCornerShape(18.dp)).pressable(onClick, pressedScale = 0.9f).padding(vertical = 4.dp),
+        Modifier.width(if (narrow) 54.dp else 60.dp).clip(RoundedCornerShape(18.dp)).pressable(onClick, pressedScale = 0.9f).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         androidx.compose.foundation.layout.Box(
-            Modifier.size(width = 44.dp, height = 32.dp).clip(RoundedCornerShape(16.dp)).background(if (main) c.accent else c.glassStrong),
+            Modifier.size(width = 48.dp, height = 36.dp).clip(RoundedCornerShape(18.dp)).background(if (main) c.accent else c.glassStrong),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = if (main) c.onAccent else c.textPrimary, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = if (main) c.onAccent else c.textPrimary, modifier = Modifier.size(20.dp))
         }
-        Text(label, style = MaterialTheme.typography.labelSmall, color = if (main) c.textPrimary else c.textSecondary, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (main) c.textPrimary else c.textSecondary, maxLines = 1)
     }
 }
 
