@@ -25,6 +25,9 @@ import androidx.compose.animation.core.tween
 import com.leftovers.app.data.AccountRepository
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.allTags
+import com.leftovers.app.data.cameIn
+import com.leftovers.app.data.moves
+import com.leftovers.app.data.movedTitle
 import com.leftovers.app.data.allBags
 import com.leftovers.app.data.bagTotals
 import com.leftovers.app.data.allows
@@ -143,7 +146,11 @@ internal fun searchMatches(item: TransactionItem, query: String, accountName: St
 enum class TypeFilter(val label: String) { ALL("All"), EXPENSE("Spent"), INCOME("Income") }
 
 /** A day's entries; with [label], one list in another order (by amount) instead of a day. */
-data class DayGroup(val date: LocalDate, val items: List<TransactionItem>, val label: String? = null, val transfers: List<TransferLine> = emptyList())
+data class DayGroup(
+    val date: LocalDate, val items: List<TransactionItem>, val label: String? = null, val transfers: List<TransferLine> = emptyList(),
+    /** Money lent, borrowed or paid back that day: like transfers, never spending or income. */
+    val loans: List<com.leftovers.app.data.Debt> = emptyList(),
+)
 
 /** Entries drawn at a time in Activity's list. */
 private const val ACTIVITY_PAGE = 100
@@ -158,7 +165,7 @@ internal fun firstEntries(groups: List<DayGroup>, limit: Int): List<DayGroup> {
     for (g in groups) {
         if (count >= limit) break
         val room = limit - count
-        val size = g.items.size + g.transfers.size
+        val size = g.items.size + g.transfers.size + g.loans.size
         if (size <= room || groups.size > 1) {
             kept += g
             count += size
@@ -316,6 +323,13 @@ class HistoryViewModel(
                 .filter { line -> q.isBlank() || parsed.allows(line.transfer.amountMinor, LocalDate.ofEpochDay(line.transfer.epochDay)) }
                 .sortedByDescending { it.transfer.createdAt }
                 .toList()
+            // Money lent, borrowed or paid back, on its day, the same way: shown, but in no total.
+            val lent = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.grouped) emptyList()
+            else debts.moves()
+                .filter { if (q.isNotBlank() || fl.allTime) true else com.leftovers.app.data.BudgetMonths.of(LocalDate.ofEpochDay(it.epochDay), sd) == m }
+                .filter { fl.accountIds.isEmpty() || it.accountId in fl.accountIds }
+                .filter { d -> words.all { w -> "money owed lent borrowed paid back ${d.movedTitle} ${d.note}".lowercase().contains(w) } }
+                .filter { d -> q.isBlank() || parsed.allows(kotlin.math.abs(d.amountMinor), LocalDate.ofEpochDay(d.epochDay)) }
             HistoryUiState(
                 month = m,
                 startDay = sd,
@@ -325,8 +339,9 @@ class HistoryViewModel(
                 groups = if (fl.sort == ActivitySort.NEWEST) {
                     val byDay = filtered.groupBy { it.epochDay }
                     val movedByDay = moved.groupBy { it.transfer.epochDay }
-                    (byDay.keys + movedByDay.keys).distinct().sortedDescending().map { day ->
-                        DayGroup(LocalDate.ofEpochDay(day), byDay[day].orEmpty(), transfers = movedByDay[day].orEmpty())
+                    val lentByDay = lent.groupBy { it.epochDay }
+                    (byDay.keys + movedByDay.keys + lentByDay.keys).distinct().sortedDescending().map { day ->
+                        DayGroup(LocalDate.ofEpochDay(day), byDay[day].orEmpty(), transfers = movedByDay[day].orEmpty(), loans = lentByDay[day].orEmpty())
                     }
                 } else {
                     // By amount: one list. A split bill counts as its whole amount and keeps its parts under it.
@@ -384,6 +399,8 @@ fun HistoryScreen(
     onEditTransfer: (Long) -> Unit = {},
     onAddForDay: (LocalDate) -> Unit,
     onOpenSubscriptions: (income: Boolean) -> Unit = {},
+    /** Money owed, where a loan is changed or settled. */
+    onOpenDebts: () -> Unit = {},
     /** Opens on this month with this filter (e.g. from Home's Spent or Income); null when not asked. */
     requestedFilter: ActivityRequest? = null,
     onRequestHandled: () -> Unit = {},
@@ -655,6 +672,22 @@ fun HistoryScreen(
                         ) {
                             if (i > 0) RowDivider(inset = 74.dp)
                             TransferRow(line, onClick = { peek.show(line) }, modifier = Modifier.peekSource(peek, -line.transfer.id))
+                        }
+                    }
+                }
+                // Money lent, borrowed or paid back that day, on a card of its own after those.
+                group.loans.forEachIndexed { i, debt ->
+                    item(key = "loan-${debt.id}") {
+                        CardSlice(
+                            first = i == 0,
+                            last = i == group.loans.lastIndex,
+                            modifier = Modifier
+                                .animateItem(fadeInSpec = tween(220), placementSpec = listMotion, fadeOutSpec = tween(160))
+                                .padding(top = if (i == 0 && (cards.isNotEmpty() || group.transfers.isNotEmpty())) 10.dp else 0.dp)
+                                .appear(groupIndex + 1),
+                        ) {
+                            if (i > 0) RowDivider(inset = 74.dp)
+                            LoanRow(debt, accountName = state.accounts.firstOrNull { it.id == debt.accountId }?.name, onClick = onOpenDebts)
                         }
                     }
                 }
@@ -1115,6 +1148,26 @@ private data class Books(
     val transfers: List<com.leftovers.app.data.Transfer>,
     val startDay: Int,
 )
+
+/**
+ * Money lent, borrowed or paid back, in Activity and Home's Recent: neither spending nor income, so it's shown in a
+ * quiet colour like a transfer, with − when it left you and + when it came to you. Opens Money owed.
+ */
+@Composable
+fun LoanRow(debt: com.leftovers.app.data.Debt, accountName: String?, onClick: () -> Unit, modifier: Modifier = Modifier, date: String? = null) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    com.leftovers.app.ui.components.ListRow(
+        title = debt.movedTitle,
+        modifier = modifier,
+        onClick = onClick,
+        subtitle = listOfNotNull(date, "Money owed", accountName, debt.note.takeIf { it.isNotBlank() && it != "Paid back" }).joinToString(" · "),
+        leading = { com.leftovers.app.ui.components.IconTile(Lucide.HandCoins, c.textSecondary, size = 42.dp) },
+        trailing = {
+            Text((if (debt.cameIn) "+" else "−") + money.format(kotlin.math.abs(debt.amountMinor)), style = MaterialTheme.typography.titleSmall, color = c.textSecondary)
+        },
+    )
+}
 
 /** A transfer in Activity: neutral, neither spending nor income; signed only when one account is shown. */
 @Composable

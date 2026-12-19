@@ -451,6 +451,7 @@ fun LeftoversNavHost(
                             onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onAddForDay = { nav.navigate(Routes.add(day = it.toEpochDay())) },
                             onOpenSubscriptions = { income -> nav.navigate(Routes.subscriptions(income)) },
+                            onOpenDebts = { nav.navigate(Routes.DEBTS) },
                             requestedFilter = activityRequest,
                             onRequestHandled = { activityRequest = null },
                         )

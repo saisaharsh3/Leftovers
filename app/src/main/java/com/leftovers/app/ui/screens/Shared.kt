@@ -976,6 +976,38 @@ internal fun billSubtitle(whenText: String, line: BillLine.Entry): String = when
 /** Whether [line] sits under a split bill: one of its parts, or a person's share. */
 internal fun BillLine.under(): Boolean = this is BillLine.Share || (this is BillLine.Entry && part)
 
+/** A run of Home's Recent: entries on a card, or money lent, borrowed or paid back on one of its own. */
+sealed interface RecentPiece {
+    data class Bills(val lines: List<BillLine>) : RecentPiece
+    data class Loans(val debts: List<com.leftovers.app.data.Debt>) : RecentPiece
+}
+
+/**
+ * [cards] with [loans] (newest first) put in among them by day and when they were added, so Recent reads newest first:
+ * a card of single entries is cut where a loan falls between two of them; a split bill stays whole.
+ */
+internal fun withLoans(cards: List<List<BillLine>>, loans: List<com.leftovers.app.data.Debt>): List<RecentPiece> {
+    val left = ArrayDeque(loans)
+    val pieces = mutableListOf<RecentPiece>()
+    fun newer(d: com.leftovers.app.data.Debt, t: TransactionItem) = d.epochDay > t.epochDay || (d.epochDay == t.epochDay && d.createdAt > t.createdAt)
+    for (card in cards) {
+        var run = mutableListOf<BillLine>()
+        for (line in card) {
+            if (line is BillLine.Entry && !line.under()) {
+                val before = buildList { while (left.isNotEmpty() && newer(left.first(), line.item)) add(left.removeFirst()) }
+                if (before.isNotEmpty()) {
+                    if (run.isNotEmpty()) { pieces += RecentPiece.Bills(run); run = mutableListOf() }
+                    pieces += RecentPiece.Loans(before)
+                }
+            }
+            run += line
+        }
+        if (run.isNotEmpty()) pieces += RecentPiece.Bills(run)
+    }
+    if (left.isNotEmpty()) pieces += RecentPiece.Loans(left.toList())
+    return pieces
+}
+
 /** Split parts' colours: apart from each other, from green (owed) and from the accent. */
 private val BillPartColors = listOf(
     androidx.compose.ui.graphics.Color(0xFF7FB2FF), // sky

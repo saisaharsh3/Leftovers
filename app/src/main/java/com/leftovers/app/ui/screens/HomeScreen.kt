@@ -78,6 +78,7 @@ import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.dailyBudget
+import com.leftovers.app.data.moves
 import com.leftovers.app.data.pendingExpenses
 import com.leftovers.app.data.totalOf
 import com.leftovers.app.ui.AppViewModelProvider
@@ -130,6 +131,8 @@ data class HomeUiState(
     /** Everyone with money still owed either way, largest first. */
     val owed: List<com.leftovers.app.data.PersonBalance> = emptyList(),
     val recent: List<TransactionItem> = emptyList(),
+    /** Money lent, borrowed or paid back among those six, newest first: shown in Recent, never in a total. */
+    val recentLoans: List<com.leftovers.app.data.Debt> = emptyList(),
     /** Splits as one bill with their parts under them; off, every entry on its own. */
     val oneBill: Boolean = true,
     /** What people owe for bills split with them, by the entry (your share) each came from. */
@@ -204,6 +207,16 @@ class HomeViewModel(
         val selected = accountList.firstOrNull { it.id == s.homeAccountId }
         val shownAll = if (selected == null) all else all.filter { it.accountId == selected.id }
         val shownMonth = if (selected == null) items else items.filter { it.accountId == selected.id }
+        val recentSix = run {
+            val mains = if (!s.splitsAsOneBill) shownAll else shownAll.filter { it.splitOf == null || shownAll.none { m -> m.id == it.splitOf } }
+            val loans = debts.moves().filter { selected == null || it.accountId == selected.id }
+            val rows = (mains.take(6).map { Triple(it.epochDay, it.createdAt, it as Any) } + loans.take(6).map { Triple(it.epochDay, it.createdAt, it as Any) })
+                .sortedWith(compareByDescending<Triple<Long, Long, Any>> { it.first }.thenByDescending { it.second })
+                .take(6)
+            val kept = rows.mapNotNull { it.third as? TransactionItem }
+            val entries = if (!s.splitsAsOneBill) kept else splitOrder(kept + shownAll.filter { p -> p.splitOf != null && kept.any { it.id == p.splitOf } })
+            entries to rows.mapNotNull { it.third as? com.leftovers.app.data.Debt }
+        }
         HomeUiState(
             loaded = true,
             month = month,
@@ -229,10 +242,10 @@ class HomeViewModel(
             upcomingTransfers = repeating.filter { it.nextDate(todayDate) <= todayDate.plusDays(30) }.sortedBy { it.nextDate(todayDate) },
             goals = goals.filter { !it.reached }.take(5),
             owed = debts.openBalances().filter { it.open },
-            // Six entries, a split bill counting as one, with its parts under it as in Activity (#36).
-            recent = if (!s.splitsAsOneBill) shownAll.take(6)
-            else shownAll.filter { it.splitOf == null || shownAll.none { m -> m.id == it.splitOf } }.take(6)
-                .let { mains -> splitOrder(mains + shownAll.filter { p -> p.splitOf != null && mains.any { it.id == p.splitOf } }) },
+            // Six, newest first: entries (a split bill counting as one, with its parts under it as in Activity, #36)
+            // and money lent, borrowed or paid back, from the account shown.
+            recent = recentSix.first,
+            recentLoans = recentSix.second,
             oneBill = s.splitsAsOneBill,
             shares = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! },
             unpaid = debts.filter { it.unpaid && !it.settled && it.splitOf != null }.associateBy { it.splitOf!! },
@@ -1200,16 +1213,33 @@ fun HomeScreen(
                 }
             }
 
-            item { SectionHeader("Recent", Modifier.appear(5), action = if (state.recent.isNotEmpty()) "See all" else null, onAction = { onOpenActivity(null, state.selectedAccount?.id) }) }
+            item { SectionHeader("Recent", Modifier.appear(5), action = if (state.recent.isNotEmpty() || state.recentLoans.isNotEmpty()) "See all" else null, onAction = { onOpenActivity(null, state.selectedAccount?.id) }) }
             item {
-                if (state.recent.isEmpty()) {
+                if (state.recent.isEmpty() && state.recentLoans.isEmpty()) {
                     Glass(Modifier.fillMaxWidth().appear(5)) {
                         EmptyState(Lucide.Wallet, "Nothing logged yet", "Tap the + button below to add your first expense.")
                     }
                 } else {
                     // Each split bill on a card of its own, as in Activity (#36).
                     Column(Modifier.appear(5), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        billCards(state.recent, state.shares, state.oneBill, state.unpaid).forEach { card ->
+                        withLoans(billCards(state.recent, state.shares, state.oneBill, state.unpaid), state.recentLoans).forEach { piece ->
+                            // Money lent, borrowed or paid back: tapped, it opens to change or settle it.
+                            if (piece is RecentPiece.Loans) {
+                                Glass(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(vertical = 6.dp)) {
+                                        piece.debts.forEachIndexed { i, d ->
+                                            if (i > 0) RowDivider(inset = 74.dp)
+                                            LoanRow(
+                                                d, accountName = state.accounts.takeIf { it.size > 1 }?.firstOrNull { it.id == d.accountId }?.name,
+                                                onClick = { if (!picking.active) editingDebt = d },
+                                                date = LocalDate.ofEpochDay(d.epochDay).friendlyLabel(),
+                                            )
+                                        }
+                                    }
+                                }
+                                return@forEach
+                            }
+                            val card = (piece as RecentPiece.Bills).lines
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
                                     // A split bill is one row here; where its money went is on its card and in Activity.
