@@ -70,6 +70,7 @@ import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.allows
+import com.leftovers.app.data.rangeKey
 import com.leftovers.app.data.toggled
 import com.leftovers.app.data.categoryTotals
 import com.leftovers.app.data.totalOf
@@ -312,7 +313,19 @@ class StatsViewModel(
             )
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatsUiState())
 
-    fun setPeriod(value: InsightsPeriod) = filter.update { it.copy(period = value) }
+    /** Changes how long is shown, and keeps it for next time (#100). */
+    fun setPeriod(value: InsightsPeriod) {
+        filter.update { it.copy(period = value) }
+        viewModelScope.launch { settings.setInsightsRange(value.rangeKey()) }
+    }
+
+    init {
+        // Opens on the range picked last time (#100), unless one's been chosen already.
+        viewModelScope.launch {
+            val kept = com.leftovers.app.data.insightsPeriodFrom(settings.settings.first().insightsRange)
+            filter.update { if (it.period == StatsFilter().period) it.copy(period = kept) else it }
+        }
+    }
     /** Picks or lets go of an account; null shows them all. */
     fun setAccount(id: Long?) = filter.update { it.copy(accountIds = if (id == null) emptySet() else it.accountIds.toggled(id)) }
     // Switching between spending and income lets go of categories of the other kind.
