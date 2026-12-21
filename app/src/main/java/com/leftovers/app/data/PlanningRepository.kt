@@ -80,6 +80,9 @@ class PlanningRepository(
         debtDao.delete(debt)
         debt.photos.forEach { com.leftovers.app.util.ReceiptStore.delete(it) }
     }
+
+    /** Deletes it but keeps its photos, for a delete that can be undone. */
+    suspend fun forgetDebt(debt: Debt) = debtDao.delete(debt)
     /**
      * Records [amountMinor] paid back by or to [person], into or out of [accountId] (unless [chosen], the account of
      * their latest entry; none when their entries have none). Paying all of it settles them; paying more than is

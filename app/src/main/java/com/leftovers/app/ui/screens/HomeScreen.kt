@@ -1251,8 +1251,13 @@ fun HomeScreen(
                                             if (i > 0) RowDivider(inset = 74.dp)
                                             LoanRow(
                                                 d, accountName = state.accounts.takeIf { it.size > 1 }?.firstOrNull { it.id == d.accountId }?.name,
-                                                onClick = { if (!picking.active) editingDebt = d },
+                                                onClick = { if (picking.active) picking.toggleLoan(d.id) else editingDebt = d },
                                                 date = LocalDate.ofEpochDay(d.epochDay).friendlyLabel(),
+                                                onLongClick = {
+                                                    pickHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                    picking.toggleLoan(d.id)
+                                                },
+                                                selected = d.id in picking.loans,
                                             )
                                         }
                                     }
@@ -1311,7 +1316,7 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             )
         }
-        PickedActions(picking, shown = state.recent, modifier = Modifier.align(Alignment.BottomCenter))
+        PickedActions(picking, shown = state.recent, modifier = Modifier.align(Alignment.BottomCenter), shownLoans = state.recentLoans)
     }
     }
 }

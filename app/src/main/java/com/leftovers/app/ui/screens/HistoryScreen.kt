@@ -687,7 +687,15 @@ fun HistoryScreen(
                                 .appear(groupIndex + 1),
                         ) {
                             if (i > 0) RowDivider(inset = 74.dp)
-                            LoanRow(debt, accountName = state.accounts.firstOrNull { it.id == debt.accountId }?.name, onClick = onOpenDebts)
+                            LoanRow(
+                                debt, accountName = state.accounts.firstOrNull { it.id == debt.accountId }?.name,
+                                onClick = { if (picking.active) picking.toggleLoan(debt.id) else onOpenDebts() },
+                                onLongClick = {
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    picking.toggleLoan(debt.id)
+                                },
+                                selected = debt.id in picking.loans,
+                            )
                         }
                     }
                 }
@@ -704,6 +712,7 @@ fun HistoryScreen(
             picking,
             shown = state.groups.flatMap { it.items },
             modifier = Modifier.align(Alignment.BottomCenter),
+            shownLoans = state.groups.flatMap { it.loans },
             onGrouped = { group ->
                 // Straight to the group, to see them together and what they came to.
                 mode = ActivityView.LIST
@@ -1154,15 +1163,35 @@ private data class Books(
  * quiet colour like a transfer, with − when it left you and + when it came to you. Opens Money owed.
  */
 @Composable
-fun LoanRow(debt: com.leftovers.app.data.Debt, accountName: String?, onClick: () -> Unit, modifier: Modifier = Modifier, date: String? = null) {
+fun LoanRow(
+    debt: com.leftovers.app.data.Debt,
+    accountName: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    date: String? = null,
+    /** Held: picks it, as entries are (#102). */
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
+) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
     com.leftovers.app.ui.components.ListRow(
         title = debt.movedTitle,
         modifier = modifier,
         onClick = onClick,
+        onLongClick = onLongClick,
         subtitle = listOfNotNull(date, "Money owed", accountName, debt.note.takeIf { it.isNotBlank() && it != "Paid back" }).joinToString(" · "),
-        leading = { com.leftovers.app.ui.components.IconTile(Lucide.HandCoins, c.textSecondary, size = 42.dp) },
+        leading = {
+            androidx.compose.animation.Crossfade(selected, label = "picked") { on ->
+                if (on) {
+                    Box(Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                        Icon(Lucide.Check, contentDescription = "Picked", tint = c.onAccent, modifier = Modifier.size(22.dp))
+                    }
+                } else {
+                    com.leftovers.app.ui.components.IconTile(Lucide.HandCoins, c.textSecondary, size = 42.dp)
+                }
+            }
+        },
         trailing = {
             Text((if (debt.cameIn) "+" else "−") + money.format(kotlin.math.abs(debt.amountMinor)), style = MaterialTheme.typography.titleSmall, color = c.textSecondary)
         },
