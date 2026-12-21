@@ -484,7 +484,7 @@ fun LeftoversNavHost(
                         )
                     }
                     screen(Routes.NOTICES) { NoticesScreen(onBack = back) }
-                    screen(Routes.DEBTS) { DebtsScreen(onBack = back) }
+                    screen(Routes.DEBTS) { DebtsScreen(onBack = back, onOpenBill = { nav.navigate(Routes.edit(it)) }) }
                     screen(Routes.DELETED) { DeletedScreen(onBack = back) }
                     screen(
                         Routes.ADD,

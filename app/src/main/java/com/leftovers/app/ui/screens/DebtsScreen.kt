@@ -118,7 +118,7 @@ class DebtsViewModel(
 
 /** Money lent to and borrowed from people. It never counts as spending or income. */
 @Composable
-fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
+fun DebtsScreen(onBack: () -> Unit, onOpenBill: (Long) -> Unit = {}, viewModel: DebtsViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
     val loadedBalances by viewModel.balances.collectAsStateWithLifecycle()
     val balances = loadedBalances.orEmpty()
     val people by viewModel.people.collectAsStateWithLifecycle()
@@ -281,6 +281,7 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                 viewModel.save(it)
                 editing = null
             },
+            onOpenBill = { editing = null; onOpenBill(it) },
             onRemoveFromSplit = { spread ->
                 viewModel.removeFromSplit(debt, spread) { restore -> undoBar.show("${debt.person.trim()} taken off the bill", restore) }
                 editing = null
@@ -348,6 +349,8 @@ fun DebtEditor(
     defaultAccountId: Long? = null,
     /** For a share of a split bill: take its person off the bill, sharing their amount out or taking it on. */
     onRemoveFromSplit: ((spread: Boolean) -> Unit)? = null,
+    /** For a share of a split bill: opens the bill itself, to change its total and everyone's shares at once. */
+    onOpenBill: ((billId: Long) -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     // New entries start on the default account; older ones made before this keep no account until one is picked.
@@ -402,6 +405,14 @@ fun DebtEditor(
             Text(if (initial.id == 0L) "Lent or borrowed" else initial.person, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             // Paid back already: what it was, when, and through which account, before anything to change.
             if (initial.settled && !initial.repayment) SettledDetails(initial, accounts)
+            // One share of a split bill: the whole bill, its total and everyone's shares, is changed on the bill.
+            val bill = initial.splitOf.takeIf { !initial.unpaid && !initial.repayment }
+            if (bill != null && onOpenBill != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Their share of a split bill", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
+                    Chip("Edit the whole bill", { onOpenBill(bill) }, icon = Lucide.Split)
+                }
+            }
             SegmentedToggle(listOf(true, false), lent, { if (it) "I lent" else "I borrowed" }, { lent = it }, Modifier.fillMaxWidth())
             GlassTextField(person, { person = it.take(30) }, placeholder = "e.g. Nick", label = if (lent) "To" else "From")
             val matches = people.filter { it.contains(person.trim(), ignoreCase = true) && !it.equals(person.trim(), ignoreCase = true) }.take(6)

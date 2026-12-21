@@ -903,6 +903,7 @@ fun HomeScreen(
             people = state.owed.map { it.person },
             accounts = state.accounts,
             onDismiss = { editingDebt = null },
+            onOpenBill = { editingDebt = null; onOpenTransaction(it) },
             onSave = {
                 viewModel.saveDebt(it)
                 editingDebt = null
