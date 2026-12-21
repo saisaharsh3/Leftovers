@@ -39,6 +39,9 @@ internal data class WidgetLook(
     }
 }
 
+/** Over Samsung's blur: just enough shade to keep white text readable. */
+private val ONE_UI_SHADE = Color(0x2E000000)
+
 /**
  * What every widget sits on: its style's background, marked as the widget's background for the launcher. Glass, on
  * Android 12 and up, is its tint as a plain see-through colour with the light drawn over it, so Samsung's One UI Home
@@ -47,14 +50,23 @@ internal data class WidgetLook(
 @Composable
 internal fun WidgetSurface(look: WidgetLook, content: @Composable () -> Unit) {
     val tint = look.tint?.takeIf { Build.VERSION.SDK_INT >= 31 }
+    // On One UI 7 and up the blur is Samsung's own, so it's left to show as theirs does: no edge, and only a faint
+    // shade so white text still reads over a bright wallpaper (#99).
+    val oneUiBlur = tint != null && Build.VERSION.SDK_INT >= 35 && Build.MANUFACTURER.equals("samsung", ignoreCase = true)
     Box(
         GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
             .cornerRadius(28.dp)
-            .then(if (tint != null) GlanceModifier.background(tint) else GlanceModifier.background(ImageProvider(look.background))),
+            .then(
+                when {
+                    oneUiBlur -> GlanceModifier.background(ONE_UI_SHADE)
+                    tint != null -> GlanceModifier.background(tint)
+                    else -> GlanceModifier.background(ImageProvider(look.background))
+                },
+            ),
     ) {
-        if (tint != null) Box(GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_glass_edge))) {}
+        if (tint != null && !oneUiBlur) Box(GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_glass_edge))) {}
         content()
     }
 }
