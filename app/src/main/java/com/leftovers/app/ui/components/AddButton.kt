@@ -453,16 +453,34 @@ private object AboveButton : PopupPositionProvider {
 @Composable
 private fun HoldTip(onClose: () -> Unit) {
     val c = LocalAppColors.current
+    Popup(popupPositionProvider = AboveButton, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
+        TipBubble(
+            androidx.compose.ui.text.buildAnnotatedString {
+                withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = FontWeight.SemiBold)) { append("Hold +") }
+                append(" to speak it, snap a receipt,\nor add income or a transfer")
+            },
+            description = "Tip: hold the add button to speak it, snap a receipt, or add income or a transfer. Tap to close.",
+            onClose = onClose,
+            modifier = Modifier.padding(bottom = 10.dp),
+        )
+    }
+}
+
+/**
+ * A one-time tip: a dark bubble that rises in a moment after it's first drawn, pointing at what it's about.
+ * Tapping it closes it for good. Used over + and over Home's Recent.
+ */
+@Composable
+fun TipBubble(text: androidx.compose.ui.text.AnnotatedString, description: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val rise = remember { Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         delay(700)
         rise.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f))
     }
-    Popup(popupPositionProvider = AboveButton, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
+    run {
         val p = rise.value
         Box(
-            Modifier
-                .padding(bottom = 10.dp)
+            modifier
                 .graphicsLayer {
                     alpha = p.coerceIn(0f, 1f)
                     val k = 0.8f + 0.2f * p
@@ -479,15 +497,12 @@ private fun HoldTip(onClose: () -> Unit) {
                     .background(Brush.verticalGradient(listOf(Color(0xFF2E2E36), Color(0xFF1B1B21))))
                     .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))), androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
                     .pressable(onClose, pressedScale = 0.96f)
-                    .semantics { contentDescription = "Tip: hold the add button to speak it, snap a receipt, or add income or a transfer. Tap to close." }
+                    .semantics { contentDescription = description }
                     .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             ) {
                 androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        androidx.compose.ui.text.buildAnnotatedString {
-                            withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = FontWeight.SemiBold)) { append("Hold +") }
-                            append(" to speak it, snap a receipt,\nor add income or a transfer")
-                        },
+                        text,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.92f),
                     )

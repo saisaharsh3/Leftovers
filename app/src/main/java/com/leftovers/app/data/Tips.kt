@@ -18,6 +18,15 @@ object Tips {
      */
     fun showHoldAdd(seen: Set<String>, entries: Int): Boolean = entries >= 3 && HOLD_ADD !in seen
 
+    /** Over Home's Recent, not a card: an entry can be held to pick several and group, move or delete them (#102). */
+    const val PICK = "pick"
+
+    /**
+     * Whether to point out that entries can be held and picked: after the tip about holding + is done with, so
+     * only one shows at a time, until it's closed or an entry is held.
+     */
+    fun showPick(seen: Set<String>, entries: Int): Boolean = entries >= 3 && HOLD_ADD in seen && PICK !in seen
+
     data class Tip(val key: String, val text: String, val action: String)
 
     /**

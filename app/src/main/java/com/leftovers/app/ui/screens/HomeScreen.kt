@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
@@ -150,6 +151,8 @@ data class HomeUiState(
     val updateSeen: String? = null,
     /** The one-time tip to show now, if any. */
     val tip: com.leftovers.app.data.Tips.Tip? = null,
+    /** Whether to point out, over Recent, that an entry can be held to pick several. */
+    val pickTip: Boolean = false,
     /** Last month's leftover, while the user hasn't decided whether to carry it over. */
     val carryPrompt: Long? = null,
     /** How much of [carryPrompt] carrying adds: all of it, up to a month's plan. */
@@ -281,6 +284,7 @@ class HomeViewModel(
                 accounts = accountList.size,
                 detecting = s.smsDetection,
             ),
+            pickTip = com.leftovers.app.data.Tips.showPick(s.tipsSeen, all.size),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -1222,6 +1226,21 @@ fun HomeScreen(
                 } else {
                     // Each split bill on a card of its own, as in Activity (#36).
                     Column(Modifier.appear(5), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Once, after the tip about +: entries can be held and picked. Gone once closed or used.
+                        if (state.pickTip && state.recent.isNotEmpty()) {
+                            androidx.compose.runtime.LaunchedEffect(picking.active) {
+                                if (picking.active) viewModel.tipSeen(com.leftovers.app.data.Tips.PICK)
+                            }
+                            com.leftovers.app.ui.components.TipBubble(
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { append("Hold an entry") }
+                                    append(" to pick a few, then group,\nmove or delete them together")
+                                },
+                                description = "Tip: hold an entry to pick a few, then group, move or delete them together. Tap to close.",
+                                onClose = { viewModel.tipSeen(com.leftovers.app.data.Tips.PICK) },
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        }
                         withLoans(billCards(state.recent, state.shares, state.oneBill, state.unpaid), state.recentLoans).forEach { piece ->
                             // Money lent, borrowed or paid back: tapped, it opens to change or settle it.
                             if (piece is RecentPiece.Loans) {
