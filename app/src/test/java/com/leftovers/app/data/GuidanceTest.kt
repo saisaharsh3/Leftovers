@@ -3,6 +3,7 @@ package com.leftovers.app.data
 import com.leftovers.app.util.HelpGuide
 import com.leftovers.app.util.PageIntros
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,6 +58,25 @@ class GuidanceTest {
             assertTrue(it.key, it.title.isNotBlank() && it.what.isNotBlank())
             assertTrue(it.key, it.canDo.size in 2..4 && it.how.size in 2..4)
             assertTrue(it.key, HelpGuide.items.any { item -> item.place == it.place })
+        }
+    }
+
+    @Test fun holdingAddIsPointedOutAfterAFewEntriesAndOnlyOnce() {
+        assertFalse(Tips.showHoldAdd(emptySet(), 0))
+        assertFalse(Tips.showHoldAdd(emptySet(), 2))
+        assertTrue(Tips.showHoldAdd(emptySet(), 3))
+        assertTrue(Tips.showHoldAdd(setOf(Tips.BUDGET), 40))
+        assertFalse(Tips.showHoldAdd(setOf(Tips.HOLD_ADD), 40))
+    }
+
+    @Test fun pickingIsPointedOutAfterTheAddTipAndOnlyOnce() {
+        assertFalse(Tips.showPick(emptySet(), 40)) // the tip about + comes first
+        assertFalse(Tips.showPick(setOf(Tips.HOLD_ADD), 2))
+        assertTrue(Tips.showPick(setOf(Tips.HOLD_ADD), 3))
+        assertFalse(Tips.showPick(setOf(Tips.HOLD_ADD, Tips.PICK), 40))
+        // Never both at once.
+        listOf(emptySet(), setOf(Tips.HOLD_ADD), setOf(Tips.HOLD_ADD, Tips.PICK)).forEach { seen ->
+            assertFalse(Tips.showHoldAdd(seen, 10) && Tips.showPick(seen, 10))
         }
     }
 }

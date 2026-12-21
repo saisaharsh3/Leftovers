@@ -9,6 +9,23 @@ object Tips {
     const val OWED = "owed"
     const val ACCOUNTS = "accounts"
     const val DETECT = "detect"
+    /** Over the add button, not a card: holding + has more ways to add (#98). */
+    const val HOLD_ADD = "holdAdd"
+
+    /**
+     * Whether to point out that + can be held: once a few entries have been added the usual way, until it's closed,
+     * + is tapped while it shows, or the hold is used.
+     */
+    fun showHoldAdd(seen: Set<String>, entries: Int): Boolean = entries >= 3 && HOLD_ADD !in seen
+
+    /** Over Home's Recent, not a card: an entry can be held to pick several and group, move or delete them (#102). */
+    const val PICK = "pick"
+
+    /**
+     * Whether to point out that entries can be held and picked: after the tip about holding + is done with, so
+     * only one shows at a time, until it's closed or an entry is held.
+     */
+    fun showPick(seen: Set<String>, entries: Int): Boolean = entries >= 3 && HOLD_ADD in seen && PICK !in seen
 
     data class Tip(val key: String, val text: String, val action: String)
 

@@ -203,3 +203,22 @@ fun monthlyInOut(entries: List<TransactionItem>, first: YearMonth, last: YearMon
     }
     return out
 }
+
+/**
+ * How long Insights shows, to keep for next time (#100): its kind, and for picked dates the dates themselves
+ * ("DATES:2026-12-01:2026-12-15"). A month, a year and the rest are kept as their kind only, so they open on the
+ * current one, not the one that was being looked at.
+ */
+fun InsightsPeriod.rangeKey(): String =
+    if (kind == PeriodKind.DATES && from != null && to != null) "DATES:$from:$to" else kind.name
+
+/** The period [key] keeps, as of [today]; the current month when there's none or it can't be read. */
+fun insightsPeriodFrom(key: String?, today: LocalDate = LocalDate.now()): InsightsPeriod {
+    val parts = key.orEmpty().split(':')
+    val kind = runCatching { PeriodKind.valueOf(parts[0]) }.getOrNull() ?: return InsightsPeriod(anchor = YearMonth.from(today))
+    if (kind != PeriodKind.DATES) return InsightsPeriod(kind, YearMonth.from(today))
+    val from = parts.getOrNull(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val to = parts.getOrNull(2)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    if (from == null || to == null || from > to) return InsightsPeriod(anchor = YearMonth.from(today))
+    return InsightsPeriod(PeriodKind.DATES, YearMonth.from(to), from, to)
+}

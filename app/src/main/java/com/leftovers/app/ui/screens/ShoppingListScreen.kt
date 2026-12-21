@@ -86,6 +86,7 @@ fun ShoppingListScreen(onBack: () -> Unit) {
     val shopping = (context.applicationContext as LeftoversApp).container.shopping
     val items by shopping.items.collectAsState(initial = null)
     val boughtBefore by shopping.bought.collectAsState(initial = emptyList())
+    val rates = rememberRates()
     val list = items ?: return
     // A limit for this shop, kept on this phone; 0 for none.
     val prefs = remember { context.getSharedPreferences("shopping", android.content.Context.MODE_PRIVATE) }
@@ -156,7 +157,7 @@ fun ShoppingListScreen(onBack: () -> Unit) {
             // The basket: what it comes to, then one wide button, so nothing has to squeeze.
             if (cart.isEmpty()) androidx.compose.runtime.SideEffect { undo.lift = 0.dp }
             if (cart.isNotEmpty()) {
-                val sum = Shopping.sum(cart)
+                val sum = Shopping.sum(cart, rates)
                 // Solid, not glass: the list scrolls underneath and mustn't show through its text. Undo shows above it.
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.DisposableEffect(Unit) { onDispose { undo.lift = 0.dp } }
@@ -216,7 +217,7 @@ fun ShoppingListScreen(onBack: () -> Unit) {
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                         items(again, key = { it.id }) { old ->
                             Chip(
-                                old.name + (old.totalMinor?.let { " · ${money.formatWhole(it)}" } ?: ""),
+                                old.name + (old.totalMinor?.let { " · ${old.money(money).formatWhole(it)}" } ?: ""),
                                 { scope.launch { shopping.save(Shopping.again(old)) } },
                                 icon = Lucide.Plus,
                             )
@@ -236,7 +237,7 @@ fun ShoppingListScreen(onBack: () -> Unit) {
             }
             if (toBuy.isNotEmpty()) {
                 item {
-                    val sum = Shopping.sum(toBuy)
+                    val sum = Shopping.sum(toBuy, rates)
                     ListHeading(
                         "To buy",
                         when {
@@ -271,6 +272,10 @@ fun ShoppingListScreen(onBack: () -> Unit) {
         }
     }
 }
+
+/** How an item's price is written: in its own currency when it has one (#101), else as the app's are. */
+private fun ShoppingItem.money(home: com.leftovers.app.util.Money): com.leftovers.app.util.Money =
+    currency?.let { com.leftovers.app.util.Money(it, home.exact) } ?: home
 
 /** A section's name, with its sum on the right. */
 @Composable
@@ -367,7 +372,7 @@ private fun ItemCard(items: List<ShoppingItem>, onTick: (ShoppingItem) -> Unit, 
                         val detail = listOfNotNull(
                             item.amountText.takeIf { it.isNotEmpty() },
                             // A single plain item's price is already on the right.
-                            item.rateMinor?.takeIf { item.unit.isNotBlank() || item.quantity != 1.0 }?.let { money.format(it) + if (item.unit.isNotBlank()) " / ${item.unit}" else " each" },
+                            item.rateMinor?.takeIf { item.unit.isNotBlank() || item.quantity != 1.0 }?.let { item.money(money).format(it) + if (item.unit.isNotBlank()) " / ${item.unit}" else " each" },
                         ).joinToString("  ·  ")
                         if (detail.isNotEmpty() || item.rateMinor == null) {
                             Text(
@@ -387,7 +392,7 @@ private fun ItemCard(items: List<ShoppingItem>, onTick: (ShoppingItem) -> Unit, 
                         )
                     }
                     item.totalMinor?.let {
-                        Text(money.format(it), style = MaterialTheme.typography.titleMedium, color = if (item.inCart) c.textSecondary else c.textPrimary, modifier = Modifier.padding(start = 12.dp))
+                        Text(item.money(money).format(it), style = MaterialTheme.typography.titleMedium, color = if (item.inCart) c.textSecondary else c.textPrimary, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
                 }
@@ -492,9 +497,23 @@ private fun ShoppingItemSheet(item: ShoppingItem, boughtBefore: List<ShoppingIte
     var link by rememberSaveable { mutableStateOf(item.link.orEmpty()) }
     var checking by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    // The currency it's priced in (#101): null for the app's.
+    var currency by rememberSaveable { mutableStateOf(item.currency) }
+    var pickCurrency by rememberSaveable { mutableStateOf(false) }
+    val rates = rememberRates()
     val q = quantity.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0
     val rateMinor = AmountInput.toMinor(rate)?.takeIf { it > 0 }
-    val edited = item.copy(name = name.trim().ifBlank { item.name }, quantity = q, unit = unit, rateMinor = rateMinor, link = link.trim().takeIf { it.startsWith("https://") })
+    val edited = item.copy(name = name.trim().ifBlank { item.name }, quantity = q, unit = unit, rateMinor = rateMinor, link = link.trim().takeIf { it.startsWith("https://") }, currency = currency)
+    val priced = edited.money(money)
+    if (pickCurrency) {
+        PriceCurrencySheet(
+            title = "Priced in",
+            blurb = "Pick the currency it's sold in. Its price stays in it, and the list's total counts it at the rate.",
+            current = currency,
+            onDismiss = { pickCurrency = false },
+            onDone = { code -> currency = code; pickCurrency = false },
+        )
+    }
 
     GlassSheet(onDismiss) {
         Column(
@@ -512,19 +531,26 @@ private fun ShoppingItemSheet(item: ShoppingItem, boughtBefore: List<ShoppingIte
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
                     modifier = Modifier.weight(1f),
                 )
-                MoneyField(rate, { rate = it }, Modifier.weight(1.4f), label = if (unit.isBlank()) "Rate, each" else "Rate per $unit")
+                MoneyField(rate, { rate = it }, Modifier.weight(1.4f), label = if (unit.isBlank()) "Rate, each" else "Rate per $unit", symbol = priced.symbol)
             }
+            Chip(
+                currency?.let { code -> "Priced in $code" + (rates[code]?.let { " · 1 $code = ${money.symbol}$it" } ?: " · set a rate") } ?: "Priced in ${money.currency.currencyCode}",
+                { pickCurrency = true },
+                icon = Lucide.Globe,
+            )
             com.leftovers.app.ui.components.ChoiceRail(Units.map { it.first }, unit, { u -> Units.first { it.first == u }.second }, { unit = it })
             edited.totalMinor?.let {
-                Text("Comes to ${money.format(it)}", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                val home = if (currency != null) Shopping.homeTotal(edited, rates)?.let { h -> " (≈ ${money.format(h)})" }.orEmpty() else ""
+                Text("Comes to ${priced.format(it)}$home", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
             }
             // What it cost last time, to see prices move.
             Shopping.lastPrice(name, boughtBefore)?.let { last ->
                 val then = java.time.Instant.ofEpochMilli(last.boughtAt ?: 0).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                val was = money.format(last.rateMinor!!) + if (last.unit.isNotBlank()) "/${last.unit}" else ""
-                val change = if (rateMinor != null && last.unit == unit && rateMinor != last.rateMinor) {
+                val was = last.money(money).format(last.rateMinor!!) + if (last.unit.isNotBlank()) "/${last.unit}" else ""
+                // Only prices in the same currency are held up against each other.
+                val change = if (rateMinor != null && last.unit == unit && last.currency == currency && rateMinor != last.rateMinor) {
                     val diff = rateMinor - last.rateMinor
-                    if (diff > 0) " · ${money.format(diff)} more now" else " · ${money.format(-diff)} less now"
+                    if (diff > 0) " · ${priced.format(diff)} more now" else " · ${priced.format(-diff)} less now"
                 } else ""
                 Text("Last time: $was on ${then.friendlyLabel()}$change", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
@@ -537,8 +563,13 @@ private fun ShoppingItemSheet(item: ShoppingItem, boughtBefore: List<ShoppingIte
                     scope.launch {
                         runCatching { com.leftovers.app.util.ProductPrice.check(link) }
                             .onSuccess {
+                                // In the shop's own currency (#101), asking for a rate if there's none yet for it.
+                                val code = it.currency?.takeIf { c -> c != money.currency.currencyCode } ?: if (it.currency != null) null else currency
+                                currency = code
                                 rate = AmountInput.fromMinor(it.minor)
-                                message = "It's ${money.format(it.minor)} there now" + if (unit.isNotBlank()) ", set as the rate per $unit." else "."
+                                val there = (code?.let { c -> com.leftovers.app.util.Money(c, money.exact) } ?: money).format(it.minor)
+                                message = "It's $there there now" + if (unit.isNotBlank()) ", set as the rate per $unit." else "."
+                                if (code != null && rates[code] == null) pickCurrency = true
                             }
                             .onFailure { message = it.message }
                         checking = false
@@ -584,8 +615,9 @@ private fun CheckoutSheet(cart: List<ShoppingItem>, onDismiss: () -> Unit) {
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var pickDay by remember { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf("Groceries") }
-    val sum = Shopping.sum(cart)
-    val priced = cart.count { it.rateMinor != null }
+    val rates = s.foreignRates
+    val sum = Shopping.sum(cart, rates)
+    val priced = cart.count { Shopping.homeTotal(it, rates) != null }
     if (pickDay) DayPickerDialog(LocalDate.ofEpochDay(day), "When did you buy them?", onPick = { day = it.toEpochDay(); pickDay = false }, onDismiss = { pickDay = false })
 
     GlassSheet(onDismiss) {
@@ -617,7 +649,7 @@ private fun CheckoutSheet(cart: List<ShoppingItem>, onDismiss: () -> Unit) {
                 {
                     val cat = categoryId ?: return@PrimaryButton
                     scope.launch {
-                        val restore = container.shopping.addToSpending(cart, oneEntry, title, cat, accountId, day, money::format)
+                        val restore = container.shopping.addToSpending(cart, oneEntry, title, cat, accountId, day, rates) { m, code -> (code?.let { com.leftovers.app.util.Money(it, money.exact) } ?: money).format(m) }
                         onDismiss()
                         undo.show(if (oneEntry) "Added to spending" else "$count entries added") { restore() }
                     }
@@ -637,6 +669,7 @@ fun ShoppingCard(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val money = LocalMoney.current
     val shopping = (LocalContext.current.applicationContext as LeftoversApp).container.shopping
     val items by shopping.items.collectAsState(initial = null)
+    val rates = rememberRates()
     val list = items ?: return
     val toBuy = list.filter { !it.inCart }
     Glass(modifier.fillMaxWidth(), onClick = onOpen) {
@@ -645,8 +678,8 @@ fun ShoppingCard(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 title = when {
                     list.isEmpty() -> "Make a shopping list"
                     toBuy.isEmpty() -> "All in the basket"
-                    Shopping.sum(toBuy).totalMinor == 0L -> "${toBuy.size} to buy"
-                    else -> "${toBuy.size} to buy · about ${money.formatWhole(Shopping.sum(toBuy).totalMinor)}"
+                    Shopping.sum(toBuy, rates).totalMinor == 0L -> "${toBuy.size} to buy"
+                    else -> "${toBuy.size} to buy · about ${money.formatWhole(Shopping.sum(toBuy, rates).totalMinor)}"
                 },
                 subtitle = if (list.isEmpty()) "Rates and shop links, then add what you bought to spending" else toBuy.take(3).joinToString(", ") { it.name } + if (toBuy.size > 3) " and more" else "",
                 leading = { com.leftovers.app.ui.components.IconTile(Lucide.ShoppingBasket, c.textPrimary, size = 42.dp) },

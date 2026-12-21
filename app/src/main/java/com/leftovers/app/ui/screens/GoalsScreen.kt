@@ -64,6 +64,7 @@ import com.leftovers.app.data.ShopLink
 import com.leftovers.app.data.Palette
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.ceilDiv
+import com.leftovers.app.data.priceIn
 import com.leftovers.app.ui.AppViewModelProvider
 import com.leftovers.app.ui.components.EmptyState
 import com.leftovers.app.ui.components.Glass
@@ -96,6 +97,10 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 private val monthYear = DateTimeFormatter.ofPattern("MMM yyyy")
+
+/** How a goal's own prices are written: in its currency when it has one (#101), else as the app's are. */
+fun GoalWithSaved.money(home: com.leftovers.app.util.Money): com.leftovers.app.util.Money =
+    currency?.let { com.leftovers.app.util.Money(it, home.exact) } ?: home
 private fun String.asMonthLabel(): String = YearMonth.parse(this).format(monthYear)
 
 class GoalsViewModel(private val planning: PlanningRepository) : ViewModel() {
@@ -142,8 +147,11 @@ class GoalDetailViewModel(savedState: SavedStateHandle, private val planning: Pl
     var checkMessage by mutableStateOf<String?>(null)
         private set
 
-    /** Checks the price at every shop the goal links to; a shop that can't be read keeps its last price. */
-    fun checkPrice() {
+    /**
+     * Checks the price at every shop the goal links to; a shop that can't be read keeps its last price. A shop pricing
+     * it in another currency than the goal's (#101) has its price turned into the goal's at [rates], when there's a rate.
+     */
+    fun checkPrice(homeCode: String, rates: Map<String, String>) {
         val g = goal.value ?: return
         val links = g.links
         if (links.isEmpty() || checking) return
@@ -152,17 +160,31 @@ class GoalDetailViewModel(savedState: SavedStateHandle, private val planning: Pl
         viewModelScope.launch {
             val failed = mutableListOf<String>()
             val now = System.currentTimeMillis()
+            val noRate = mutableListOf<String>()
             val checked = links.map { l ->
                 runCatching { com.leftovers.app.util.ProductPrice.check(l.url) }
-                    .fold({ l.copy(priceMinor = it.minor, checkedAt = now) }, { failed += l.shop; l })
+                    .fold({ found ->
+                        val from = found.currency?.takeIf { it != homeCode } ?: g.currency
+                        priceIn(found.minor, from, g.currency, rates)?.let { l.copy(priceMinor = it, checkedAt = now) } ?: run { noRate += from.orEmpty(); l }
+                    }, { failed += l.shop; l })
             }
             val first = checked.first()
             planning.saveGoal(
                 g.toGoal().copy(linkPriceMinor = first.priceMinor, linkCheckedAt = first.checkedAt, moreLinks = ShopLink.encode(checked.drop(1))),
             )
-            if (failed.isNotEmpty()) checkMessage = "Couldn't read the price on ${failed.joinToString(" and ")}."
+            checkMessage = listOfNotNull(
+                failed.takeIf { it.isNotEmpty() }?.let { "Couldn't read the price on ${it.joinToString(" and ")}." },
+                noRate.distinct().takeIf { it.isNotEmpty() }?.let { "Priced in ${it.joinToString(" and ")} there: set a rate for it to compare." },
+            ).joinToString(" ").ifEmpty { null }
             checking = false
         }
+    }
+
+    /** Prices the goal in [code] (null for the app's currency), keeping the target's number as it is. */
+    fun setCurrency(code: String?) {
+        val g = goal.value ?: return
+        if (code == g.currency) return
+        viewModelScope.launch { planning.saveGoal(g.toGoal().copy(currency = code, linkPriceMinor = null, linkCheckedAt = null, moreLinks = ShopLink.encode(g.links.drop(1).map { ShopLink(it.url) }))) }
     }
 
     fun useLinkPriceAsTarget(price: Long) {
@@ -262,7 +284,7 @@ private fun GoalCard(goal: GoalWithSaved, modifier: Modifier = Modifier, onClick
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(goal.name, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1)
-                Text("${money.format(goal.savedMinor)} of ${money.format(goal.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                Text("${money.format(goal.savedMinor)} of ${goal.money(money).format(goal.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 Spacer(Modifier.height(8.dp))
                 StatusPill(goal)
             }
@@ -320,6 +342,8 @@ fun GoalDetailScreen(
     var editing by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var moneyDialog by rememberSaveable { mutableStateOf<Int?>(null) } // +1 add, -1 withdraw
+    var pickCurrency by rememberSaveable { mutableStateOf(false) }
+    val rates = rememberRates()
 
     val g = goal
     GlassScreen(
@@ -348,10 +372,21 @@ fun GoalDetailScreen(
                                 val saved = money.format(g.savedMinor)
                                 RollingText(saved, fitWidth(saved, MaterialTheme.typography.headlineMedium, inside), c.textPrimary)
                                 Text(
-                                    "of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+                                    "of ${g.money(money).format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
                                     maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.bodySmall),
                                 )
                             }
+                        }
+                        // Priced in another currency (#101): what the target is in the app's now, at the rate; tap to change it.
+                        g.currency?.let { code ->
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                g.homeTargetMinor?.let { "≈ ${money.format(it)} · 1 $code = ${money.symbol}${g.rate}" } ?: "Set a rate for $code to count your savings against it",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (g.needsRate) c.warning else c.textSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.clip(CircleShape).pressable({ pickCurrency = true }, pressedScale = 0.96f).padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
                         }
                         Spacer(Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -362,7 +397,7 @@ fun GoalDetailScreen(
                 }
             }
             if (g.links.isNotEmpty()) {
-                item { ProductCard(g, viewModel.checking, viewModel.checkMessage, onCheck = viewModel::checkPrice, onUseAsTarget = viewModel::useLinkPriceAsTarget) }
+                item { ProductCard(g, viewModel.checking, viewModel.checkMessage, onCheck = { viewModel.checkPrice(money.currency.currencyCode, rates) }, onUseAsTarget = viewModel::useLinkPriceAsTarget) }
             }
             item {
                 Row(Modifier.appear(1), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -439,6 +474,15 @@ fun GoalDetailScreen(
             },
         )
     }
+    if (pickCurrency && g != null) {
+        PriceCurrencySheet(
+            title = "Priced in",
+            blurb = "Pick the currency it's sold in. The target stays in it, and what you save counts at the rate.",
+            current = g.currency,
+            onDismiss = { pickCurrency = false },
+            onDone = { code -> viewModel.setCurrency(code); pickCurrency = false },
+        )
+    }
     if (editing && g != null) {
         GoalEditor(
             initial = g,
@@ -490,10 +534,17 @@ private fun GoalEditor(
     var extraLinks by rememberSaveable { mutableStateOf(ShopLink.decode(initial?.moreLinks).map { it.url }) }
     var checking by remember { mutableStateOf(false) }
     var linkMessage by remember { mutableStateOf<String?>(null) }
+    // The currency it's priced in (#101): null for the app's.
+    var currency by rememberSaveable { mutableStateOf(initial?.currency) }
+    var pickCurrency by rememberSaveable { mutableStateOf(false) }
+    val rates = rememberRates()
+    val priced = remember(currency, money) { currency?.let { com.leftovers.app.util.Money(it, money.exact) } ?: money }
     val scope = rememberCoroutineScope()
     val target = AmountInput.toMinor(targetText) ?: 0L
+    // Saving is in the app's currency, so the plan is too: the target at the rate.
+    val targetHome = priceIn(target, currency, null, rates) ?: target
     val alreadySaved = initial?.savedMinor ?: (AmountInput.toMinor(savedText) ?: 0L)
-    val monthly = ceilDiv((target - alreadySaved).coerceAtLeast(0), months.toLong())
+    val monthly = ceilDiv((targetHome - alreadySaved).coerceAtLeast(0), months.toLong())
     val targetMonth = now.plusMonths((months - 1).toLong())
 
     GlassSheet(onDismiss) {
@@ -552,10 +603,16 @@ private fun GoalEditor(
                         scope.launch {
                             runCatching { com.leftovers.app.util.ProductPrice.check(link) }
                                 .onSuccess {
+                                    // In the shop's own currency (#101): the goal takes it, and asks for a rate if there's none yet.
+                                    val code = it.currency?.takeIf { c -> c != money.currency.currencyCode } ?: if (it.currency != null) null else currency
+                                    val switched = code != currency
+                                    currency = code
                                     targetText = AmountInput.fromMinor(it.minor)
                                     linkPrice = it.minor
                                     linkCheckedAt = System.currentTimeMillis()
-                                    linkMessage = "It costs ${money.format(it.minor)} there now."
+                                    val there = (code?.let { c -> com.leftovers.app.util.Money(c, money.exact) } ?: money).format(it.minor)
+                                    linkMessage = "It costs $there there now." + if (switched && code != null) " The goal is priced in $code." else ""
+                                    if (code != null && rates[code] == null) pickCurrency = true
                                 }
                                 .onFailure { linkMessage = it.message }
                             checking = false
@@ -576,7 +633,15 @@ private fun GoalEditor(
             if (link.isNotBlank() && extraLinks.size < 3 && extraLinks.all { it.isNotBlank() }) {
                 Chip("Add another shop", { extraLinks = extraLinks + "" }, icon = Lucide.Plus)
             }
-            MoneyDial(targetText, { targetText = it }, label = "Target amount")
+            MoneyDial(targetText, { targetText = it }, label = "Target amount", symbol = priced.symbol)
+            // Under the dial, centred like it.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Chip(
+                    currency?.let { code -> "Priced in $code" + (rates[code]?.let { " · 1 $code = ${money.symbol}$it" } ?: " · set a rate") } ?: "Priced in ${money.currency.currencyCode}",
+                    { pickCurrency = true },
+                    icon = Lucide.Globe,
+                )
+            }
             if (initial == null) MoneyField(savedText, { savedText = it }, label = "Already saved (optional)")
 
             com.leftovers.app.ui.components.FormLabel("I want it in")
@@ -604,7 +669,7 @@ private fun GoalEditor(
                 Glass(Modifier.fillMaxWidth(), strong = true, shape = RoundedCornerShape(24.dp)) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Save every month", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                            Text(if (currency != null) "Save every month, in ${money.currency.currencyCode}" else "Save every month", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                             RollingText(money.format(monthly), MaterialTheme.typography.headlineMedium, c.textPrimary)
                         }
                         Text("≈ ${money.format(ceilDiv(monthly, 30))}\na day", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, textAlign = TextAlign.End)
@@ -616,19 +681,21 @@ private fun GoalEditor(
                 if (initial == null) "Create goal" else "Save",
                 {
                     val base = initial?.toGoal() ?: Goal(name = "", emoji = icon, color = color, targetMinor = 0, targetMonth = "")
+                    // A different link's old price doesn't apply, nor does one in the currency it was priced in before.
+                    val stale = link.isBlank() || (linkCheckedAt == initial?.linkCheckedAt && (link != initial?.link || currency != initial?.currency))
                     onSave(
                         base.copy(
                             name = name.trim(), emoji = icon, color = color, targetMinor = target, targetMonth = targetMonth.toString(),
                             link = link.ifBlank { null },
-                            // A different link's old price doesn't apply.
-                            linkPriceMinor = if (link.isBlank() || (link != initial?.link && linkCheckedAt == initial?.linkCheckedAt)) null else linkPrice,
-                            linkCheckedAt = if (link.isBlank() || (link != initial?.link && linkCheckedAt == initial?.linkCheckedAt)) null else linkCheckedAt,
-                            // Each other shop keeps its last price while its link is the same.
+                            linkPriceMinor = if (stale) null else linkPrice,
+                            linkCheckedAt = if (stale) null else linkCheckedAt,
+                            // Each other shop keeps its last price while its link and the goal's currency are the same.
                             moreLinks = ShopLink.encode(
                                 extraLinks.filter { it.startsWith("http") }.distinct().map { url ->
-                                    ShopLink.decode(initial?.moreLinks).firstOrNull { it.url == url } ?: ShopLink(url)
+                                    ShopLink.decode(initial?.moreLinks).firstOrNull { it.url == url && currency == initial?.currency } ?: ShopLink(url)
                                 },
                             ),
+                            currency = currency,
                         ),
                         AmountInput.toMinor(savedText) ?: 0L,
                     )
@@ -637,6 +704,15 @@ private fun GoalEditor(
                 enabled = name.isNotBlank() && target > 0,
             )
         }
+    }
+    if (pickCurrency) {
+        PriceCurrencySheet(
+            title = "Priced in",
+            blurb = "Pick the currency it's sold in. The target stays in it, and what you save counts at the rate.",
+            current = currency,
+            onDismiss = { pickCurrency = false },
+            onDone = { code -> currency = code; pickCurrency = false },
+        )
     }
 }
 
@@ -650,7 +726,8 @@ private fun ProductCard(
     onUseAsTarget: (Long) -> Unit,
 ) {
     val c = LocalAppColors.current
-    val money = LocalMoney.current
+    // Shops' prices and the target are in the goal's own currency (#101).
+    val money = g.money(LocalMoney.current)
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val links = g.links
     val cheapest = links.filter { it.priceMinor != null }.minByOrNull { it.priceMinor!! }

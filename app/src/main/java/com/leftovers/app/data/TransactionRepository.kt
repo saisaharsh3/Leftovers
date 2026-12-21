@@ -46,6 +46,9 @@ class TransactionRepository(
         return if (transaction.id != 0L) transaction.id else newId
     }
 
+    /** Puts these entries in a bag, or takes them out of theirs with null (#102). */
+    suspend fun setBag(ids: List<Long>, bag: String?) = ids.chunked(400).forEach { transactionDao.setBag(it, bag) }
+
     /** New entries in bulk, like a CSV import. */
     suspend fun addTransactions(transactions: List<Transaction>) = transactionDao.upsertAll(transactions)
 

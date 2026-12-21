@@ -10,7 +10,7 @@ private const val SELECT_ITEMS = """
     SELECT t.id, t.amountMinor, t.type, t.categoryId, t.epochDay, t.note, t.createdAt,
            c.name AS categoryName, c.emoji AS categoryEmoji, c.color AS categoryColor,
            t.accountId, t.receiptPath, c.addsToBudget, t.foreignMinor, t.foreignCurrency,
-           COALESCE(a.outOfBudget, 0) AS outOfBudget, t.splitOf, t.details
+           COALESCE(a.outOfBudget, 0) AS outOfBudget, t.splitOf, t.details, t.bag
     FROM transactions t INNER JOIN categories c ON c.id = t.categoryId
     LEFT JOIN accounts a ON a.id = t.accountId
 """
@@ -70,6 +70,10 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET accountId = :accountId WHERE id IN (:ids)")
     suspend fun setAccount(ids: List<Long>, accountId: Long)
+
+    /** Into a bag, or out of one with null (#102); a split bill's parts go with it. */
+    @Query("UPDATE transactions SET bag = :bag WHERE id IN (:ids) OR splitOf IN (:ids)")
+    suspend fun setBag(ids: List<Long>, bag: String?)
 
     @Query("SELECT receiptPath FROM transactions WHERE receiptPath IS NOT NULL")
     suspend fun receiptPaths(): List<String>

@@ -6,14 +6,20 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.YearMonth
 
-class PlanningRepository(private val database: AppDatabase) {
+class PlanningRepository(
+    private val database: AppDatabase,
+    /** The rates set for other currencies (code to "one unit in the app's currency"), for goals priced in one (#101). */
+    rates: Flow<Map<String, String>> = kotlinx.coroutines.flow.flowOf(emptyMap()),
+) {
     private val recurringDao = database.recurringDao()
     private val goalDao = database.goalDao()
     private val transactionDao = database.transactionDao()
     private val debtDao = database.debtDao()
 
     val recurring: Flow<List<RecurringItem>> = recurringDao.observeAll().sharedLive()
-    val goals: Flow<List<GoalWithSaved>> = goalDao.observeAll().sharedLive()
+    val goals: Flow<List<GoalWithSaved>> = kotlinx.coroutines.flow.combine(goalDao.observeAll(), rates) { list, r ->
+        list.map { g -> g.currency?.let { g.copy(rate = r[it]) } ?: g }
+    }.sharedLive()
 
     val debts: Flow<List<Debt>> = debtDao.observeAll().sharedLive()
 
@@ -222,6 +228,9 @@ class PlanningRepository(private val database: AppDatabase) {
         database.withTransaction {
             // Entries already there, to see whether a bill was logged some other way first.
             val existing = transactionDao.getAll().toMutableList()
+            // Past its last day with nothing left to log (#97): switched off, its entries kept. Ones marked paid by
+            // hand too, once their last charge is paid.
+            recurringDao.getActive().filter { it.isOver }.forEach { recurringDao.upsert(it.copy(active = false)) }
             // Marked paid by hand (#64): they wait on Home as due instead.
             recurringDao.getActive().filterNot { it.manual }.forEach { r ->
                 var lastPosted: LocalDate? = null
@@ -257,6 +266,9 @@ class PlanningRepository(private val database: AppDatabase) {
                 // A one-off that's been added (or was logged some other way) has done its job.
                 if (r.once && lastPosted != null) recurringDao.delete(r)
                 else lastPosted?.let { recurringDao.setLastPosted(r.id, r.marker(it)) }
+                // Its last charge just logged: it's done.
+                val after = lastPosted?.let { r.copy(lastPostedMonth = r.marker(it)) } ?: r
+                if (!r.once && after.isOver) recurringDao.upsert(after.copy(active = false))
             }
         }
         return posted

@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShoppingTest {
-    private val fmt: (Long) -> String = { "₹" + java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString() }
+    private val fmt: (Long, String?) -> String = { m, code -> (code?.let { "$it " } ?: "₹") + java.math.BigDecimal.valueOf(m, 2).stripTrailingZeros().toPlainString() }
 
     @Test fun typingALineFillsItIn() {
         val rice = Shopping.parse("rice 2 kg 60")!!
@@ -33,7 +33,7 @@ class ShoppingTest {
 
     @Test fun oneEntryListsEveryItem() {
         val bought = listOf(ShoppingItem(name = "Rice", quantity = 2.0, unit = "kg", rateMinor = 6000), ShoppingItem(name = "Milk", rateMinor = 3000), ShoppingItem(name = "Bread"))
-        val one = Shopping.entries(bought, oneEntry = true, title = "Groceries", categoryId = 4, accountId = 1, epochDay = 100, format = fmt).single()
+        val one = Shopping.entries(bought, oneEntry = true, title = "Groceries", categoryId = 4, accountId = 1, epochDay = 100, rates = emptyMap(), format = fmt).single()
         assertEquals(15000L, one.amountMinor)
         assertEquals("Groceries", one.note)
         assertEquals("Rice 2 kg × ₹60/kg = ₹120\nMilk ₹30\nBread", one.details)
@@ -42,7 +42,7 @@ class ShoppingTest {
 
     @Test fun oneEntryEachLeavesOutUnpriced() {
         val bought = listOf(ShoppingItem(name = "Rice", quantity = 2.0, unit = "kg", rateMinor = 6000), ShoppingItem(name = "Bread"))
-        val each = Shopping.entries(bought, oneEntry = false, title = "", categoryId = 4, accountId = null, epochDay = 100, format = fmt)
+        val each = Shopping.entries(bought, oneEntry = false, title = "", categoryId = 4, accountId = null, epochDay = 100, rates = emptyMap(), format = fmt)
         assertEquals(1, each.size)
         assertEquals("Rice", each[0].note)
         assertEquals(12000L, each[0].amountMinor)

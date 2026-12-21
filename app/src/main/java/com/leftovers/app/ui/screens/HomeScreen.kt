@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
@@ -78,6 +79,7 @@ import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.dailyBudget
+import com.leftovers.app.data.moves
 import com.leftovers.app.data.pendingExpenses
 import com.leftovers.app.data.totalOf
 import com.leftovers.app.ui.AppViewModelProvider
@@ -124,10 +126,14 @@ data class HomeUiState(
     val monthSpent: Long = 0,
     val monthIncome: Long = 0,
     val upcoming: List<RecurringItem> = emptyList(),
+    /** Transfers set to happen soon, every month or once (#97). */
+    val upcomingTransfers: List<com.leftovers.app.data.RepeatingTransfer> = emptyList(),
     val goals: List<GoalWithSaved> = emptyList(),
     /** Everyone with money still owed either way, largest first. */
     val owed: List<com.leftovers.app.data.PersonBalance> = emptyList(),
     val recent: List<TransactionItem> = emptyList(),
+    /** Money lent, borrowed or paid back among those six, newest first: shown in Recent, never in a total. */
+    val recentLoans: List<com.leftovers.app.data.Debt> = emptyList(),
     /** Splits as one bill with their parts under them; off, every entry on its own. */
     val oneBill: Boolean = true,
     /** What people owe for bills split with them, by the entry (your share) each came from. */
@@ -145,6 +151,8 @@ data class HomeUiState(
     val updateSeen: String? = null,
     /** The one-time tip to show now, if any. */
     val tip: com.leftovers.app.data.Tips.Tip? = null,
+    /** Whether to point out, over Recent, that an entry can be held to pick several. */
+    val pickTip: Boolean = false,
     /** Last month's leftover, while the user hasn't decided whether to carry it over. */
     val carryPrompt: Long? = null,
     /** How much of [carryPrompt] carrying adds: all of it, up to a month's plan. */
@@ -185,10 +193,10 @@ class HomeViewModel(
     val state: StateFlow<HomeUiState> = combine(
         combine(repository.allTransactions, accounts.accounts, ::Pair),
         settings.settings,
-        combine(planning.recurring, planning.debts, ::Pair),
+        combine(planning.recurring, planning.debts, accounts.repeatingTransfers, ::Triple),
         planning.goals,
         sms.suggestions,
-    ) { (all, accountList), s, (recurring, debts), goals, suggestions ->
+    ) { (all, accountList), s, (recurring, debts, repeating), goals, suggestions ->
         val month = YearMonth.now()
         val todayDate = LocalDate.now()
         val items = all.filter { YearMonth.from(it.date) == month }
@@ -202,6 +210,16 @@ class HomeViewModel(
         val selected = accountList.firstOrNull { it.id == s.homeAccountId }
         val shownAll = if (selected == null) all else all.filter { it.accountId == selected.id }
         val shownMonth = if (selected == null) items else items.filter { it.accountId == selected.id }
+        val recentSix = run {
+            val mains = if (!s.splitsAsOneBill) shownAll else shownAll.filter { it.splitOf == null || shownAll.none { m -> m.id == it.splitOf } }
+            val loans = debts.moves().filter { selected == null || it.accountId == selected.id }
+            val rows = (mains.take(6).map { Triple(it.epochDay, it.createdAt, it as Any) } + loans.take(6).map { Triple(it.epochDay, it.createdAt, it as Any) })
+                .sortedWith(compareByDescending<Triple<Long, Long, Any>> { it.first }.thenByDescending { it.second })
+                .take(6)
+            val kept = rows.mapNotNull { it.third as? TransactionItem }
+            val entries = if (!s.splitsAsOneBill) kept else splitOrder(kept + shownAll.filter { p -> p.splitOf != null && kept.any { it.id == p.splitOf } })
+            entries to rows.mapNotNull { it.third as? com.leftovers.app.data.Debt }
+        }
         HomeUiState(
             loaded = true,
             month = month,
@@ -223,12 +241,14 @@ class HomeViewModel(
                 .sortedBy { it.toRecurring().nextChargeDate() }
                 .filter { it.toRecurring().nextChargeDate() <= todayDate.plusDays(30) }
                 .take(6),
+            // Transfers set to happen in the next 30 days (#97), every month or once, soonest first.
+            upcomingTransfers = repeating.filter { it.nextDate(todayDate) <= todayDate.plusDays(30) }.sortedBy { it.nextDate(todayDate) },
             goals = goals.filter { !it.reached }.take(5),
             owed = debts.openBalances().filter { it.open },
-            // Six entries, a split bill counting as one, with its parts under it as in Activity (#36).
-            recent = if (!s.splitsAsOneBill) shownAll.take(6)
-            else shownAll.filter { it.splitOf == null || shownAll.none { m -> m.id == it.splitOf } }.take(6)
-                .let { mains -> splitOrder(mains + shownAll.filter { p -> p.splitOf != null && mains.any { it.id == p.splitOf } }) },
+            // Six, newest first: entries (a split bill counting as one, with its parts under it as in Activity, #36)
+            // and money lent, borrowed or paid back, from the account shown.
+            recent = recentSix.first,
+            recentLoans = recentSix.second,
             oneBill = s.splitsAsOneBill,
             shares = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! },
             unpaid = debts.filter { it.unpaid && !it.settled && it.splitOf != null }.associateBy { it.splitOf!! },
@@ -264,6 +284,7 @@ class HomeViewModel(
                 accounts = accountList.size,
                 detecting = s.smsDetection,
             ),
+            pickTip = com.leftovers.app.data.Tips.showPick(s.tipsSeen, all.size),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
@@ -543,6 +564,8 @@ fun HomeScreen(
     onOpenTransaction: (Long) -> Unit,
     /** A transfer, opened on the Transfer page to change or delete it. */
     onEditTransfer: (Long) -> Unit = {},
+    /** An entry's bag, opened in Activity (#102). */
+    onOpenBag: ((String) -> Unit)? = null,
     onReviewSms: (SmsSuggestion) -> Unit,
     onOpenRecap: (YearMonth) -> Unit,
     onOpenAccounts: () -> Unit,
@@ -670,11 +693,17 @@ fun HomeScreen(
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val tight = maxWidth < (300 * density.fontScale).dp
-                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { close(onOpenAccounts) }, m) }
-                val transfer: @Composable () -> Unit = {
-                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { close { onTransfer(selected?.id) } }, size = 56.dp)
+                // Going to another page: it opens now, as the card goes, instead of after the card has shrunk back.
+                fun leave(then: () -> Unit) {
+                    balanceOpen = false
+                    balanceHidden = false
+                    then()
                 }
-                val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { close { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
+                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { leave(onOpenAccounts) }, m) }
+                val transfer: @Composable () -> Unit = {
+                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { leave { onTransfer(selected?.id) } }, size = 56.dp)
+                }
+                val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { leave { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
                 if (tight) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -695,7 +724,10 @@ fun HomeScreen(
     }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer, onOpenBag = onOpenBag)
+    // Holding a recent entry picks it, as in Activity: to group, delete or change them together (#102).
+    val picking = rememberPicking()
+    val pickHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scheduledUndo = LocalUndo.current
     state.upcoming.firstOrNull { it.id == viewingSubscription }?.let { r ->
         SubscriptionCard(
@@ -1148,11 +1180,21 @@ fun HomeScreen(
                 }
             }
 
-            if (state.upcoming.isNotEmpty()) {
+            if (state.upcoming.isNotEmpty() || state.upcomingTransfers.isNotEmpty()) {
                 item { SectionHeader("Upcoming", Modifier.appear(3), action = "Manage", onAction = { onOpenSubscriptions(false) }) }
                 item {
-                    CardStrip(state.upcoming, key = { it.id }, modifier = Modifier.appear(3)) { r, size ->
-                        UpcomingCard(r, size ?: Modifier.width(156.dp), hidden = hiddenSubscription == r.id, onBounds = { upcomingBounds[r.id] = it }) { subscriptionFrom = upcomingBounds[r.id]; viewingSubscription = r.id }
+                    // Subscriptions and transfers together, soonest first.
+                    val today = LocalDate.now()
+                    val cards: List<Any> = remember(state.upcoming, state.upcomingTransfers) {
+                        (state.upcoming.map { it to it.toRecurring().nextChargeDate() } + state.upcomingTransfers.map { it to it.nextDate(today) })
+                            .sortedBy { it.second }.map { it.first }.take(6)
+                    }
+                    CardStrip(cards, key = { if (it is RecurringItem) "s${it.id}" else "t${(it as com.leftovers.app.data.RepeatingTransfer).id}" }, modifier = Modifier.appear(3)) { item, size ->
+                        if (item is RecurringItem) {
+                            UpcomingCard(item, size ?: Modifier.width(156.dp), hidden = hiddenSubscription == item.id, onBounds = { upcomingBounds[item.id] = it }) { subscriptionFrom = upcomingBounds[item.id]; viewingSubscription = item.id }
+                        } else {
+                            UpcomingTransferCard(item as com.leftovers.app.data.RepeatingTransfer, state.accounts, size ?: Modifier.width(156.dp), onClick = onOpenAccounts)
+                        }
                     }
                 }
             }
@@ -1175,16 +1217,48 @@ fun HomeScreen(
                 }
             }
 
-            item { SectionHeader("Recent", Modifier.appear(5), action = if (state.recent.isNotEmpty()) "See all" else null, onAction = { onOpenActivity(null, state.selectedAccount?.id) }) }
+            item { SectionHeader("Recent", Modifier.appear(5), action = if (state.recent.isNotEmpty() || state.recentLoans.isNotEmpty()) "See all" else null, onAction = { onOpenActivity(null, state.selectedAccount?.id) }) }
             item {
-                if (state.recent.isEmpty()) {
+                if (state.recent.isEmpty() && state.recentLoans.isEmpty()) {
                     Glass(Modifier.fillMaxWidth().appear(5)) {
                         EmptyState(Lucide.Wallet, "Nothing logged yet", "Tap the + button below to add your first expense.")
                     }
                 } else {
                     // Each split bill on a card of its own, as in Activity (#36).
                     Column(Modifier.appear(5), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        billCards(state.recent, state.shares, state.oneBill, state.unpaid).forEach { card ->
+                        // Once, after the tip about +: entries can be held and picked. Gone once closed or used.
+                        if (state.pickTip && state.recent.isNotEmpty()) {
+                            androidx.compose.runtime.LaunchedEffect(picking.active) {
+                                if (picking.active) viewModel.tipSeen(com.leftovers.app.data.Tips.PICK)
+                            }
+                            com.leftovers.app.ui.components.TipBubble(
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { append("Hold an entry") }
+                                    append(" to pick a few, then group,\nmove or delete them together")
+                                },
+                                description = "Tip: hold an entry to pick a few, then group, move or delete them together. Tap to close.",
+                                onClose = { viewModel.tipSeen(com.leftovers.app.data.Tips.PICK) },
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        }
+                        withLoans(billCards(state.recent, state.shares, state.oneBill, state.unpaid), state.recentLoans).forEach { piece ->
+                            // Money lent, borrowed or paid back: tapped, it opens to change or settle it.
+                            if (piece is RecentPiece.Loans) {
+                                Glass(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(vertical = 6.dp)) {
+                                        piece.debts.forEachIndexed { i, d ->
+                                            if (i > 0) RowDivider(inset = 74.dp)
+                                            LoanRow(
+                                                d, accountName = state.accounts.takeIf { it.size > 1 }?.firstOrNull { it.id == d.accountId }?.name,
+                                                onClick = { if (!picking.active) editingDebt = d },
+                                                date = LocalDate.ofEpochDay(d.epochDay).friendlyLabel(),
+                                            )
+                                        }
+                                    }
+                                }
+                                return@forEach
+                            }
+                            val card = (piece as RecentPiece.Bills).lines
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
                                     // A split bill is one row here; where its money went is on its card and in Activity.
@@ -1193,10 +1267,15 @@ fun HomeScreen(
                                         if (i > 0) RowDivider(inset = 74.dp)
                                         TransactionRow(
                                             line.item,
-                                            onClick = { peek.show(line.item) },
+                                            onClick = { if (picking.active) picking.toggle(line.item.id) else peek.show(line.item) },
                                             subtitle = billSubtitle(line.item.date.friendlyLabel(), line),
                                             wholeMinor = line.whole(),
                                             modifier = Modifier.peekSource(peek, line.item.id),
+                                            onLongClick = {
+                                                pickHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                picking.toggle(line.item.id)
+                                            },
+                                            selected = line.item.id in picking.ids,
                                         )
                                     }
                                 }
@@ -1231,6 +1310,7 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             )
         }
+        PickedActions(picking, shown = state.recent, modifier = Modifier.align(Alignment.BottomCenter))
     }
     }
 }
@@ -1427,6 +1507,46 @@ private fun UpcomingCard(
     }
 }
 
+/** A transfer set to happen soon, among Upcoming: its accounts, its day, and how much (or All of it). Opens Accounts. */
+@Composable
+private fun UpcomingTransferCard(
+    r: com.leftovers.app.data.RepeatingTransfer,
+    accounts: List<com.leftovers.app.data.AccountWithBalance>,
+    size: Modifier,
+    onClick: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    val from = accounts.firstOrNull { it.id == r.fromAccountId }?.name ?: "?"
+    val to = accounts.firstOrNull { it.id == r.toAccountId }?.name ?: "?"
+    val title = r.note.ifBlank { "$from → $to" }
+    val sub = r.nextDate().friendlyLabel() + if (r.note.isBlank()) "" else " · $from → $to"
+    val amount = if (r.whole) "All of it" else money.format(r.amountMinor)
+    Glass(size, shape = RoundedCornerShape(24.dp), onClick = onClick) {
+        if (size === WideCard) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Lucide.ArrowRightLeft, c.textPrimary, size = 44.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(amount, style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+            }
+        } else {
+            Column(Modifier.padding(16.dp)) {
+                IconTile(Lucide.ArrowRightLeft, c.textPrimary, size = 36.dp)
+                Spacer(Modifier.height(12.dp))
+                Text(title, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                Text(amount, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+            }
+        }
+    }
+}
+
 /**
  * Money owed on Home: the totals, then the people with the biggest balances, each with what their latest entry
  * was for. Tapping someone offers Edit or Settled.
@@ -1510,7 +1630,7 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                     Spacer(Modifier.width(12.dp))
                     Column(horizontalAlignment = Alignment.End) {
                         Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = c.textPrimary)
-                        Text("of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        Text("of ${g.money(money).format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -1525,7 +1645,7 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleMedium), color = c.textPrimary)
-                Text("of ${money.format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                Text("of ${g.money(money).format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 Spacer(Modifier.height(10.dp))
                 ProgressLine(g.fraction, color = Color(g.color), height = 5.dp)
             }

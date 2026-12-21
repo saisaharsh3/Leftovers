@@ -66,6 +66,8 @@ data class Transaction(
      * for four", or an import's purpose line). Shown when the entry is opened, and found by search.
      */
     @androidx.room.ColumnInfo(defaultValue = "") val details: String = "",
+    /** The bag it's in (#102), by name: entries that belong together, like a trip or a party, kept as one. */
+    val bag: String? = null,
 )
 
 /** A transaction joined with its category, ready to display. */
@@ -89,10 +91,11 @@ data class TransactionItem(
     val outOfBudget: Boolean = false,
     val splitOf: Long? = null,
     val details: String = "",
+    val bag: String? = null,
 ) {
     val date: LocalDate get() = LocalDate.ofEpochDay(epochDay)
 
-    fun toTransaction() = Transaction(id, amountMinor, type, categoryId, epochDay, note, createdAt, accountId, receiptPath, foreignMinor, foreignCurrency, splitOf, details)
+    fun toTransaction() = Transaction(id, amountMinor, type, categoryId, epochDay, note, createdAt, accountId, receiptPath, foreignMinor, foreignCurrency, splitOf, details, bag)
 }
 
 data class CategoryTotal(
@@ -105,6 +108,21 @@ data class CategoryTotal(
 
 fun List<TransactionItem>.totalOf(type: TxType): Long =
     filter { it.type == type }.sumOf { it.amountMinor }
+
+/** What's in a bag (#102): how many entries, what went out of it and what came in. */
+data class BagTotals(val count: Int, val spent: Long, val received: Long)
+
+fun List<TransactionItem>.bagTotals(bag: String): BagTotals =
+    filter { it.bag == bag }.let { BagTotals(it.size, it.totalOf(TxType.EXPENSE), it.totalOf(TxType.INCOME)) }
+
+/** The bags in use, the fullest first. */
+fun List<TransactionItem>.allBags(): List<String> =
+    mapNotNull { it.bag }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+
+/** A bag's name as typed: one already there by another spelling ("goa trip" for "Goa trip") is that bag; blank is none. */
+fun bagName(typed: String, existing: List<String>): String? =
+    typed.trim().replace(Regex("\\s+"), " ").takeIf { it.isNotEmpty() }
+        ?.let { name -> existing.firstOrNull { it.equals(name, ignoreCase = true) } ?: name }
 
 fun List<TransactionItem>.categoryTotals(type: TxType): List<CategoryTotal> =
     filter { it.type == type }

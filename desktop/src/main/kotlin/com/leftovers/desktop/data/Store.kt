@@ -77,7 +77,7 @@ class View(val book: Book) {
         .sortedWith(compareByDescending<RecurringItem> { it.active }.thenBy { it.dayOfMonth })
 
     val goals: List<GoalWithSaved> = book.goals.sortedBy { it.createdAt }.map { g ->
-        GoalWithSaved(g.id, g.name, g.emoji, g.color, g.targetMinor, g.targetMonth, g.createdAt, book.deposits.filter { it.goalId == g.id }.sumOf { it.amountMinor }, g.link, g.linkPriceMinor, g.linkCheckedAt, g.moreLinks)
+        GoalWithSaved(g.id, g.name, g.emoji, g.color, g.targetMinor, g.targetMonth, g.createdAt, book.deposits.filter { it.goalId == g.id }.sumOf { it.amountMinor }, g.link, g.linkPriceMinor, g.linkCheckedAt, g.moreLinks, g.currency, g.currency?.let { book.prefs.rates[it] })
     }
 
     val deleted: List<DeletedItem> = book.deleted.sortedByDescending { it.deletedAt }.map { d ->

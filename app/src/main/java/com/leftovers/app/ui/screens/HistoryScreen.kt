@@ -25,6 +25,11 @@ import androidx.compose.animation.core.tween
 import com.leftovers.app.data.AccountRepository
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.allTags
+import com.leftovers.app.data.cameIn
+import com.leftovers.app.data.moves
+import com.leftovers.app.data.movedTitle
+import com.leftovers.app.data.allBags
+import com.leftovers.app.data.bagTotals
 import com.leftovers.app.data.allows
 import com.leftovers.app.data.toggled
 import com.leftovers.app.data.hashtags
@@ -76,11 +81,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -137,7 +146,11 @@ internal fun searchMatches(item: TransactionItem, query: String, accountName: St
 enum class TypeFilter(val label: String) { ALL("All"), EXPENSE("Spent"), INCOME("Income") }
 
 /** A day's entries; with [label], one list in another order (by amount) instead of a day. */
-data class DayGroup(val date: LocalDate, val items: List<TransactionItem>, val label: String? = null, val transfers: List<TransferLine> = emptyList())
+data class DayGroup(
+    val date: LocalDate, val items: List<TransactionItem>, val label: String? = null, val transfers: List<TransferLine> = emptyList(),
+    /** Money lent, borrowed or paid back that day: like transfers, never spending or income. */
+    val loans: List<com.leftovers.app.data.Debt> = emptyList(),
+)
 
 /** Entries drawn at a time in Activity's list. */
 private const val ACTIVITY_PAGE = 100
@@ -152,7 +165,7 @@ internal fun firstEntries(groups: List<DayGroup>, limit: Int): List<DayGroup> {
     for (g in groups) {
         if (count >= limit) break
         val room = limit - count
-        val size = g.items.size + g.transfers.size
+        val size = g.items.size + g.transfers.size + g.loans.size
         if (size <= room || groups.size > 1) {
             kept += g
             count += size
@@ -184,9 +197,13 @@ data class ActivityFilters(
     val tag: String? = null,
     val allTime: Boolean = false,
     val sort: ActivitySort = ActivitySort.NEWEST,
+    /** Only the entries in this bag (#102), from any month. */
+    val bag: String? = null,
 ) {
+    /** One tag or bag: entries from every month, kept together. */
+    val grouped get() = tag != null || bag != null
     /** Some entries are left out; a different order alone leaves everything in. */
-    val narrows get() = accountIds.isNotEmpty() || categoryIds.isNotEmpty() || tag != null
+    val narrows get() = accountIds.isNotEmpty() || categoryIds.isNotEmpty() || grouped
     /** Anything to show as a removable chip. */
     val active get() = narrows || sort != ActivitySort.NEWEST
 }
@@ -195,7 +212,7 @@ data class ActivityFilters(
 enum class ActivitySort(val label: String) { NEWEST("Newest"), HIGHEST("Highest"), LOWEST("Lowest") }
 
 /** How another screen asks Activity to open: which tab, and optionally one account. */
-data class ActivityRequest(val filter: TypeFilter, val accountId: Long? = null, val tag: String? = null)
+data class ActivityRequest(val filter: TypeFilter, val accountId: Long? = null, val tag: String? = null, val bag: String? = null)
 
 
 data class FilterOption(val id: Long, val name: String, val icon: String, val color: Long)
@@ -218,6 +235,10 @@ data class HistoryUiState(
     val accounts: List<FilterOption> = emptyList(),
     val categories: List<FilterOption> = emptyList(),
     val tags: List<String> = emptyList(),
+    /** The bags entries are in (#102), the fullest first. */
+    val bags: List<String> = emptyList(),
+    /** What's in each bag, from every month. */
+    val bagTotals: Map<String, com.leftovers.app.data.BagTotals> = emptyMap(),
     /** Splits as one bill with their parts under them; off, every entry on its own. */
     val oneBill: Boolean = true,
     /** What people owe for bills split with them, by the entry (your share) each came from. */
@@ -265,11 +286,12 @@ class HistoryViewModel(
             // "food >500 last month": amounts and dates are filters, the words are searched for as before.
             val parsed = com.leftovers.app.util.SearchQuery.parse(q)
             val text = parsed.words.joinToString(" ")
+            fun inGroup(it: TransactionItem) = (fl.tag == null || fl.tag in hashtags(it.note)) && (fl.bag == null || it.bag == fl.bag)
             val scoped = if (q.isNotBlank()) {
                 val accountNames = accountList.associate { it.id to it.name }
-                all.filter { searchMatches(it, text, accountNames[it.accountId]) && parsed.allows(it.amountMinor, it.date) && (fl.tag == null || fl.tag in hashtags(it.note)) }
-            } else if (fl.tag != null) {
-                all.filter { fl.tag in hashtags(it.note) }
+                all.filter { searchMatches(it, text, accountNames[it.accountId]) && parsed.allows(it.amountMinor, it.date) && inGroup(it) }
+            } else if (fl.grouped) {
+                all.filter(::inGroup)
             } else if (fl.allTime) {
                 all
             } else {
@@ -287,7 +309,7 @@ class HistoryViewModel(
             // list by day, never in the totals; filtered to an account, the ones in or out of it.
             val names = accountList.associate { it.id to it.name }
             val words = parsed.words
-            val moved = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.tag != null) emptyList()
+            val moved = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.grouped) emptyList()
             else transfers.asSequence()
                 .filter { if (q.isNotBlank() || fl.allTime) true else com.leftovers.app.data.BudgetMonths.of(LocalDate.ofEpochDay(it.epochDay), sd) == m }
                 .filter { fl.accountIds.isEmpty() || it.fromAccountId in fl.accountIds || it.toAccountId in fl.accountIds }
@@ -301,6 +323,13 @@ class HistoryViewModel(
                 .filter { line -> q.isBlank() || parsed.allows(line.transfer.amountMinor, LocalDate.ofEpochDay(line.transfer.epochDay)) }
                 .sortedByDescending { it.transfer.createdAt }
                 .toList()
+            // Money lent, borrowed or paid back, on its day, the same way: shown, but in no total.
+            val lent = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.grouped) emptyList()
+            else debts.moves()
+                .filter { if (q.isNotBlank() || fl.allTime) true else com.leftovers.app.data.BudgetMonths.of(LocalDate.ofEpochDay(it.epochDay), sd) == m }
+                .filter { fl.accountIds.isEmpty() || it.accountId in fl.accountIds }
+                .filter { d -> words.all { w -> "money owed lent borrowed paid back ${d.movedTitle} ${d.note}".lowercase().contains(w) } }
+                .filter { d -> q.isBlank() || parsed.allows(kotlin.math.abs(d.amountMinor), LocalDate.ofEpochDay(d.epochDay)) }
             HistoryUiState(
                 month = m,
                 startDay = sd,
@@ -310,8 +339,9 @@ class HistoryViewModel(
                 groups = if (fl.sort == ActivitySort.NEWEST) {
                     val byDay = filtered.groupBy { it.epochDay }
                     val movedByDay = moved.groupBy { it.transfer.epochDay }
-                    (byDay.keys + movedByDay.keys).distinct().sortedDescending().map { day ->
-                        DayGroup(LocalDate.ofEpochDay(day), byDay[day].orEmpty(), transfers = movedByDay[day].orEmpty())
+                    val lentByDay = lent.groupBy { it.epochDay }
+                    (byDay.keys + movedByDay.keys + lentByDay.keys).distinct().sortedDescending().map { day ->
+                        DayGroup(LocalDate.ofEpochDay(day), byDay[day].orEmpty(), transfers = movedByDay[day].orEmpty(), loans = lentByDay[day].orEmpty())
                     }
                 } else {
                     // By amount: one list. A split bill counts as its whole amount and keeps its parts under it.
@@ -335,6 +365,8 @@ class HistoryViewModel(
                 categories = all.distinctBy { it.categoryId }.sortedBy { it.categoryName }
                     .map { FilterOption(it.categoryId, it.categoryName, it.categoryEmoji, it.categoryColor) },
                 tags = all.allTags(),
+                bags = all.allBags(),
+                bagTotals = all.allBags().associateWith { all.bagTotals(it) },
                 oneBill = oneBill,
                 shares = debts.filter { it.splitOf != null && !it.repayment && !it.unpaid }.groupBy { it.splitOf!! },
                 unpaid = debts.filter { it.unpaid && !it.settled && it.splitOf != null }.associateBy { it.splitOf!! },
@@ -367,6 +399,8 @@ fun HistoryScreen(
     onEditTransfer: (Long) -> Unit = {},
     onAddForDay: (LocalDate) -> Unit,
     onOpenSubscriptions: (income: Boolean) -> Unit = {},
+    /** Money owed, where a loan is changed or settled. */
+    onOpenDebts: () -> Unit = {},
     /** Opens on this month with this filter (e.g. from Home's Spent or Income); null when not asked. */
     requestedFilter: ActivityRequest? = null,
     onRequestHandled: () -> Unit = {},
@@ -391,13 +425,19 @@ fun HistoryScreen(
     var filterSheet by rememberSaveable { mutableStateOf(false) }
     // Tapping an entry opens a card about it; Edit there opens the full editor.
     val peek = rememberTransactionPeek()
-    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer)
+    TransactionPeekCard(peek, onEdit = onOpenTransaction, onEditTransfer = onEditTransfer, onOpenBag = { bag ->
+        mode = ActivityView.LIST
+        viewModel.setFilters(state.filters.copy(bag = bag))
+    })
+    // Holding an entry picks it; then a tap picks more, to group, delete or change them together (#102).
+    val picking = rememberPicking()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(requestedFilter) {
         requestedFilter?.let {
             mode = ActivityView.LIST
             searchOpen = false
             search("")
-            viewModel.setFilters(ActivityFilters(accountIds = setOfNotNull(it.accountId), tag = it.tag))
+            viewModel.setFilters(ActivityFilters(accountIds = setOfNotNull(it.accountId), tag = it.tag, bag = it.bag))
             viewModel.setMonth(com.leftovers.app.data.BudgetMonths.of(LocalDate.now(), state.startDay))
             viewModel.setFilter(it.filter)
             onRequestHandled()
@@ -437,6 +477,7 @@ fun HistoryScreen(
             }
         },
     ) { padding ->
+      Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = DockClearance),
@@ -454,7 +495,7 @@ fun HistoryScreen(
                             Text(understood, style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                         }
                     }
-                } else if (state.filters.tag == null || mode == ActivityView.CALENDAR) {
+                } else if (!state.filters.grouped || mode == ActivityView.CALENDAR) {
                     // One month at a time, or everything (on the list; the calendar is always one month).
                     if (mode == ActivityView.LIST) {
                         SegmentedToggle(
@@ -474,7 +515,7 @@ fun HistoryScreen(
                     }
                 }
                 if (state.filters.active && mode == ActivityView.LIST) {
-                    ActiveFilters(state, onChange = viewModel::setFilters, modifier = Modifier.padding(top = if (searchOpen || state.filters.tag == null) 10.dp else 0.dp))
+                    ActiveFilters(state, onChange = viewModel::setFilters, modifier = Modifier.padding(top = if (searchOpen || !state.filters.grouped) 10.dp else 0.dp))
                 }
                 Spacer(Modifier.height(14.dp))
                 }
@@ -508,6 +549,7 @@ fun HistoryScreen(
                         Text(
                             when {
                                 state.query.isNotBlank() -> "$what in results"
+                                state.filters.bag != null -> "$what in ${state.filters.bag}"
                                 state.filters.tag != null -> "$what on #${state.filters.tag} · all time"
                                 state.filters.allTime -> "$what · all time" + if (state.filters.narrows) " · filtered" else ""
                                 state.filters.narrows -> "$what this month · filtered"
@@ -538,6 +580,10 @@ fun HistoryScreen(
                                 Text("+${money.format(state.income)} income", style = MaterialTheme.typography.bodySmall, color = c.positive)
                             }
                         }
+                    }
+                    // Looking in a bag: its mark on the card.
+                    if (state.filters.bag != null) {
+                        com.leftovers.app.ui.components.IconTile(Lucide.Layers, c.accent, size = 44.dp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp))
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -592,10 +638,16 @@ fun HistoryScreen(
                                 // No swipe actions: they fired by accident. A tap opens the entry, where it can be edited or deleted.
                                 TransactionRow(
                                     line.item,
-                                    onClick = { peek.show(line.item) },
+                                    onClick = { if (picking.active) picking.toggle(line.item.id) else peek.show(line.item) },
                                     modifier = Modifier.peekSource(peek, line.item.id),
                                     subtitle = billSubtitle(if (group.label != null) line.item.date.friendlyLabel() else line.item.timeLabel(), line),
                                     wholeMinor = line.whole(),
+                                    onLongClick = {
+                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        picking.toggle(line.item.id)
+                                    },
+                                    selected = line.item.id in picking.ids,
+                                    showBag = state.filters.bag == null,
                                 )
                                 if (bill && i == 0) {
                                     BillBreakdown(
@@ -623,6 +675,22 @@ fun HistoryScreen(
                         }
                     }
                 }
+                // Money lent, borrowed or paid back that day, on a card of its own after those.
+                group.loans.forEachIndexed { i, debt ->
+                    item(key = "loan-${debt.id}") {
+                        CardSlice(
+                            first = i == 0,
+                            last = i == group.loans.lastIndex,
+                            modifier = Modifier
+                                .animateItem(fadeInSpec = tween(220), placementSpec = listMotion, fadeOutSpec = tween(160))
+                                .padding(top = if (i == 0 && (cards.isNotEmpty() || group.transfers.isNotEmpty())) 10.dp else 0.dp)
+                                .appear(groupIndex + 1),
+                        ) {
+                            if (i > 0) RowDivider(inset = 74.dp)
+                            LoanRow(debt, accountName = state.accounts.firstOrNull { it.id == debt.accountId }?.name, onClick = onOpenDebts)
+                        }
+                    }
+                }
             }
             // Near the end of what's drawn: the next page. The list composes this just before it scrolls into view.
             if (paged !== state.groups) {
@@ -632,10 +700,187 @@ fun HistoryScreen(
                 }
             }
         }
+        PickedActions(
+            picking,
+            shown = state.groups.flatMap { it.items },
+            modifier = Modifier.align(Alignment.BottomCenter),
+            onGrouped = { group ->
+                // Straight to the group, to see them together and what they came to.
+                mode = ActivityView.LIST
+                viewModel.setFilters(state.filters.copy(bag = group))
+            },
+            onGroupUndone = { viewModel.setFilters(state.filters.copy(bag = null)) },
+        )
+      }
     }
 
     if (filterSheet) {
         FilterSheet(state, onChange = viewModel::setFilters, onDismiss = { filterSheet = false })
+    }
+}
+
+/** Picked entries into a bag: a new one by name, or one already there. The entries float over the bag and drop in. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: Map<String, com.leftovers.app.data.BagTotals>, onPut: (String) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    val chosen = com.leftovers.app.data.bagName(name, bags)
+    // A split bill's parts go in with it, but float as one entry.
+    val shown = remember(items) { items.filter { it.splitOf == null || items.none { p -> p.id == it.splitOf } } }
+    val floating = shown.take(5)
+    val enter = remember(floating.size) { List(floating.size) { androidx.compose.animation.core.Animatable(0f) } }
+    val drop = remember { androidx.compose.animation.core.Animatable(0f) }
+    val bagScale = remember { androidx.compose.animation.core.Animatable(0.6f) }
+    var dropping by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        launch { bagScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 380f)) }
+        enter.forEachIndexed { i, a ->
+            launch {
+                kotlinx.coroutines.delay(140L + 70L * i)
+                a.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 260f))
+            }
+        }
+    }
+    fun put(bag: String) {
+        if (dropping) return
+        dropping = true
+        scope.launch {
+            drop.animateTo(1f, androidx.compose.animation.core.tween(460, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            bagScale.animateTo(1.16f, spring(stiffness = 900f))
+            bagScale.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+            onPut(bag)
+        }
+    }
+    val spent = items.totalOf(TxType.EXPENSE)
+    val received = items.totalOf(TxType.INCOME)
+
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // The bag, with what's going in it floating over it.
+            Box(Modifier.fillMaxWidth().height(176.dp)) {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                Box(
+                    Modifier.align(Alignment.BottomCenter).size(190.dp, 120.dp).drawBehind {
+                        drawCircle(
+                            androidx.compose.ui.graphics.Brush.radialGradient(listOf(c.accent.copy(alpha = 0.32f), Color.Transparent), center = center.copy(y = size.height * 0.62f), radius = size.width * 0.5f),
+                            radius = size.width * 0.5f, center = center.copy(y = size.height * 0.62f),
+                        )
+                    },
+                )
+                Box(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(88.dp)
+                        .graphicsLayer { scaleX = bagScale.value; scaleY = bagScale.value }
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.accent, c.accent.copy(alpha = 0.78f)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Lucide.Layers, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(40.dp))
+                }
+                // How many, on the bag's corner.
+                Box(
+                    Modifier.align(Alignment.BottomCenter).offset(x = 40.dp, y = (-80).dp)
+                        .graphicsLayer { scaleX = bagScale.value; scaleY = bagScale.value }
+                        .clip(androidx.compose.foundation.shape.CircleShape).background(c.textPrimary)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
+                    Text("${shown.size}", style = MaterialTheme.typography.labelLarge, color = c.background)
+                }
+                val mid = (floating.size - 1) / 2f
+                floating.forEachIndexed { i, item ->
+                    val spread = i - mid
+                    val restX = with(density) { (spread * 50).dp.toPx() }
+                    val restY = with(density) { (-44 + kotlin.math.abs(spread) * 12).dp.toPx() }
+                    val bagY = with(density) { 46.dp.toPx() }
+                    val lift = with(density) { 36.dp.toPx() }
+                    Box(
+                        Modifier.align(Alignment.Center).graphicsLayer {
+                            val e = enter[i].value
+                            // Each lets go a moment after the one before.
+                            val d = ((drop.value * 1.3f) - i * 0.06f).coerceIn(0f, 1f)
+                            translationX = restX * (1 - d)
+                            translationY = (restY - (1 - e) * lift) * (1 - d) + bagY * d
+                            rotationZ = spread * 9f * (1 - d)
+                            val s = 1f - 0.62f * d
+                            scaleX = s; scaleY = s
+                            alpha = e.coerceIn(0f, 1f) * (1f - d * d)
+                        },
+                    ) {
+                        com.leftovers.app.ui.components.CategoryIcon(item.categoryEmoji, item.categoryColor, size = 44.dp)
+                    }
+                }
+            }
+            // What they come to.
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    if (spent > 0 || received == 0L) money.format(spent) else "+" + money.format(received),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = if (spent > 0 || received == 0L) c.textPrimary else c.positive,
+                )
+                Text(
+                    listOfNotNull(
+                        if (shown.size == 1) "1 entry going in" else "${shown.size} entries going in",
+                        received.takeIf { it > 0 && spent > 0 }?.let { "+${money.format(it)} in" },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                )
+            }
+            GlassTextField(
+                name, { name = it }, placeholder = "Name the group",
+                textStyle = MaterialTheme.typography.titleLarge,
+                onDone = { chosen?.let(::put) },
+            )
+            // A few names to start from, until something's typed.
+            val ideas = listOf("Trip", "Party", "Wedding", "Moving house", "Festival").filter { idea -> bags.none { it.equals(idea, ignoreCase = true) } }.take(4)
+            androidx.compose.animation.AnimatedVisibility(name.isBlank() && ideas.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ideas.forEach { idea -> Chip(idea, { name = idea }) }
+                }
+            }
+            PrimaryButton(chosen?.let { "Group as $it" } ?: "Group them", { chosen?.let(::put) }, Modifier.fillMaxWidth(), icon = Lucide.Layers, enabled = chosen != null && !dropping)
+            // Bags already there, with what's in them: a tap adds these.
+            if (bags.isNotEmpty()) {
+                com.leftovers.app.ui.components.FormLabel("Or add to a group you have")
+                Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+                    Column {
+                        bags.forEachIndexed { i, b ->
+                            if (i > 0) RowDivider(inset = 66.dp)
+                            val t = totals[b]
+                            Row(
+                                Modifier.fillMaxWidth().pressable({ put(b) }, pressedScale = 0.98f).padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                com.leftovers.app.ui.components.IconTile(Lucide.Layers, c.accent, size = 38.dp)
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(b, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (t != null) {
+                                        Text(
+                                            listOfNotNull(
+                                                if (t.count == 1) "1 entry" else "${t.count} entries",
+                                                t.spent.takeIf { it > 0 }?.let { money.format(it) },
+                                                t.received.takeIf { it > 0 }?.let { "+${money.format(it)}" },
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.textSecondary,
+                                        )
+                                    }
+                                }
+                                Icon(Lucide.Plus, contentDescription = "Add to $b", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -648,6 +893,7 @@ private fun ActiveFilters(state: HistoryUiState, onChange: (ActivityFilters) -> 
         state.accounts.filter { it.id in f.accountIds }.forEach { a -> Chip(a.name, { onChange(f.copy(accountIds = f.accountIds - a.id)) }, icon = Lucide.X, selected = true) }
         state.categories.filter { it.id in f.categoryIds }.forEach { cat -> Chip(cat.name, { onChange(f.copy(categoryIds = f.categoryIds - cat.id)) }, icon = Lucide.X, selected = true) }
         f.tag?.let { Chip("#$it", { onChange(f.copy(tag = null)) }, icon = Lucide.X, selected = true) }
+        f.bag?.let { Chip(it, { onChange(f.copy(bag = null)) }, icon = Lucide.X, selected = true) }
         if (f.sort != ActivitySort.NEWEST) Chip(f.sort.label, { onChange(f.copy(sort = ActivitySort.NEWEST)) }, icon = Lucide.X, selected = true)
     }
 }
@@ -697,6 +943,14 @@ private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Un
                 )
             } else {
                 com.leftovers.app.ui.components.ChoiceRail(listOf<String?>(null) + state.tags, f.tag, { it?.let { t -> "#$t" } ?: "All" }, { onChange(f.copy(tag = it)) })
+            }
+            // Bags (#102), once there are any: entries put together by holding them.
+            if (state.bags.isNotEmpty()) {
+                com.leftovers.app.ui.components.FormLabel("Group")
+                com.leftovers.app.ui.components.ChoiceRail(
+                    listOf<String?>(null) + state.bags, f.bag, { it ?: "All" }, { onChange(f.copy(bag = it)) },
+                    icon = { if (it == null) Lucide.LayoutGrid else Lucide.Layers },
+                )
             }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -894,6 +1148,26 @@ private data class Books(
     val transfers: List<com.leftovers.app.data.Transfer>,
     val startDay: Int,
 )
+
+/**
+ * Money lent, borrowed or paid back, in Activity and Home's Recent: neither spending nor income, so it's shown in a
+ * quiet colour like a transfer, with − when it left you and + when it came to you. Opens Money owed.
+ */
+@Composable
+fun LoanRow(debt: com.leftovers.app.data.Debt, accountName: String?, onClick: () -> Unit, modifier: Modifier = Modifier, date: String? = null) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    com.leftovers.app.ui.components.ListRow(
+        title = debt.movedTitle,
+        modifier = modifier,
+        onClick = onClick,
+        subtitle = listOfNotNull(date, "Money owed", accountName, debt.note.takeIf { it.isNotBlank() && it != "Paid back" }).joinToString(" · "),
+        leading = { com.leftovers.app.ui.components.IconTile(Lucide.HandCoins, c.textSecondary, size = 42.dp) },
+        trailing = {
+            Text((if (debt.cameIn) "+" else "−") + money.format(kotlin.math.abs(debt.amountMinor)), style = MaterialTheme.typography.titleSmall, color = c.textSecondary)
+        },
+    )
+}
 
 /** A transfer in Activity: neutral, neither spending nor income; signed only when one account is shown. */
 @Composable

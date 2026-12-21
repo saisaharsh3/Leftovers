@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -220,8 +221,9 @@ fun Modifier.glassSurface(shape: Shape, strong: Boolean = false, tint: Color? = 
     }
 }
 
-/** Click handling with a springy press-down scale instead of a ripple. */
-fun Modifier.pressable(onClick: () -> Unit, pressedScale: Float = 0.97f, enabled: Boolean = true): Modifier = composed {
+/** Click handling with a springy press-down scale instead of a ripple; [onLongClick], when given, on a long press. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.pressable(onClick: () -> Unit, pressedScale: Float = 0.97f, enabled: Boolean = true, onLongClick: (() -> Unit)? = null): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -232,10 +234,19 @@ fun Modifier.pressable(onClick: () -> Unit, pressedScale: Float = 0.97f, enabled
     graphicsLayer {
         scaleX = scale
         scaleY = scale
-    }.clickable(interactionSource = interaction, indication = null, enabled = enabled) {
-        com.leftovers.app.ui.components.Sounds.tap()
-        onClick()
-    }
+    }.then(
+        if (onLongClick == null) {
+            Modifier.clickable(interactionSource = interaction, indication = null, enabled = enabled) {
+                com.leftovers.app.ui.components.Sounds.tap()
+                onClick()
+            }
+        } else {
+            Modifier.combinedClickable(interactionSource = interaction, indication = null, enabled = enabled, onLongClick = onLongClick) {
+                com.leftovers.app.ui.components.Sounds.tap()
+                onClick()
+            }
+        },
+    )
 }
 
 /** Fades and lifts an item into place the first time it appears, staggered by [index]. */

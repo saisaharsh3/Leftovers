@@ -110,6 +110,12 @@ fun TransactionRow(
     modifier: Modifier = Modifier,
     /** A split bill's whole amount, shown small under this entry's share of it. */
     wholeMinor: Long? = null,
+    /** Holding it picks it, to put in a bag (#102). */
+    onLongClick: (() -> Unit)? = null,
+    /** Picked: a tick in place of its icon. */
+    selected: Boolean = false,
+    /** A small bag when it's in one; off inside the bag itself. */
+    showBag: Boolean = true,
 ) {
     val money = LocalMoney.current
     val c = LocalAppColors.current
@@ -124,7 +130,17 @@ fun TransactionRow(
         modifier = modifier,
         subtitle = listOfNotNull(item.categoryName.takeIf { hasNote }, subtitle, tags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" })
             .joinToString(" · "),
-        leading = { CategoryIcon(item.categoryEmoji, item.categoryColor, size = 42.dp) },
+        leading = {
+            androidx.compose.animation.Crossfade(selected, label = "picked") { on ->
+                if (on) {
+                    Box(Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                        Icon(com.leftovers.app.ui.icons.Lucide.Check, contentDescription = "Picked", tint = c.onAccent, modifier = Modifier.size(22.dp))
+                    }
+                } else {
+                    CategoryIcon(item.categoryEmoji, item.categoryColor, size = 42.dp)
+                }
+            }
+        },
         trailing = {
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -136,8 +152,10 @@ fun TransactionRow(
                 val foreign = item.foreignMinor
                 val code = item.foreignCurrency
                 val photo = item.receiptPath != null
-                if ((foreign != null && code != null) || photo || wholeMinor != null) {
+                val bagged = showBag && item.bag != null
+                if ((foreign != null && code != null) || photo || wholeMinor != null || bagged) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (bagged) Icon(com.leftovers.app.ui.icons.Lucide.Layers, contentDescription = "In ${item.bag}", tint = c.textTertiary, modifier = Modifier.padding(end = if (photo || (foreign != null && code != null) || wholeMinor != null) 4.dp else 0.dp).size(13.dp))
                         if (photo) Icon(com.leftovers.app.ui.icons.Lucide.Camera, contentDescription = "Has a photo", tint = c.textTertiary, modifier = Modifier.size(13.dp))
                         if (foreign != null && code != null) {
                             if (photo) Spacer(Modifier.width(5.dp))
@@ -151,6 +169,7 @@ fun TransactionRow(
             }
         },
         onClick = onClick,
+        onLongClick = onLongClick,
     )
 }
 
@@ -956,6 +975,38 @@ internal fun billSubtitle(whenText: String, line: BillLine.Entry): String = when
 
 /** Whether [line] sits under a split bill: one of its parts, or a person's share. */
 internal fun BillLine.under(): Boolean = this is BillLine.Share || (this is BillLine.Entry && part)
+
+/** A run of Home's Recent: entries on a card, or money lent, borrowed or paid back on one of its own. */
+sealed interface RecentPiece {
+    data class Bills(val lines: List<BillLine>) : RecentPiece
+    data class Loans(val debts: List<com.leftovers.app.data.Debt>) : RecentPiece
+}
+
+/**
+ * [cards] with [loans] (newest first) put in among them by day and when they were added, so Recent reads newest first:
+ * a card of single entries is cut where a loan falls between two of them; a split bill stays whole.
+ */
+internal fun withLoans(cards: List<List<BillLine>>, loans: List<com.leftovers.app.data.Debt>): List<RecentPiece> {
+    val left = ArrayDeque(loans)
+    val pieces = mutableListOf<RecentPiece>()
+    fun newer(d: com.leftovers.app.data.Debt, t: TransactionItem) = d.epochDay > t.epochDay || (d.epochDay == t.epochDay && d.createdAt > t.createdAt)
+    for (card in cards) {
+        var run = mutableListOf<BillLine>()
+        for (line in card) {
+            if (line is BillLine.Entry && !line.under()) {
+                val before = buildList { while (left.isNotEmpty() && newer(left.first(), line.item)) add(left.removeFirst()) }
+                if (before.isNotEmpty()) {
+                    if (run.isNotEmpty()) { pieces += RecentPiece.Bills(run); run = mutableListOf() }
+                    pieces += RecentPiece.Loans(before)
+                }
+            }
+            run += line
+        }
+        if (run.isNotEmpty()) pieces += RecentPiece.Bills(run)
+    }
+    if (left.isNotEmpty()) pieces += RecentPiece.Loans(left.toList())
+    return pieces
+}
 
 /** Split parts' colours: apart from each other, from green (owed) and from the accent. */
 private val BillPartColors = listOf(

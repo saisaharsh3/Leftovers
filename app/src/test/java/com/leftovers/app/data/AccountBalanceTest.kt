@@ -150,6 +150,58 @@ class AccountBalanceTest {
         assertEquals(4, accounts.postDueTransfers(java.time.LocalDate.of(2026, 12, 31))) // Jan, Apr, Jul, Oct
     }
 
+    // --- Transfers set for a later day, once (#97) ---
+
+    @Test fun anFdMaturingMovesAllOfItOnceOnItsDay() = runBlocking {
+        db.accountDao().upsert(Account(4, "FD", "landmark", 0, openingMinor = 1_00_000_00, kind = AccountKind.INVEST))
+        // Set up today with All of it (₹1,00,000), maturing on 15 Mar.
+        accounts.saveRepeating(RepeatingTransfer(fromAccountId = 4, toAccountId = 1, amountMinor = 1_00_000_00, dayOfMonth = 15, startMonth = "2027-03", once = true, whole = true))
+        // Interest added before then counts: what moves is what's in it on the day.
+        earn(7_250_00, 4, day = java.time.LocalDate.of(2027, 3, 1).toEpochDay())
+        val before = total()
+        assertEquals(0, accounts.postDueTransfers(java.time.LocalDate.of(2027, 3, 14)))
+        assertEquals(1, db.transferDao().getRepeating().size)
+        assertEquals(1, accounts.postDueTransfers(java.time.LocalDate.of(2027, 3, 15)))
+        assertEquals(0L, balance(4))
+        assertEquals(50_000_00L + 1_07_250_00, balance(1))
+        assertEquals(before, total())
+        assertEquals(java.time.LocalDate.of(2027, 3, 15).toEpochDay(), db.transferDao().getAll().single().epochDay)
+        // Done: it's gone, and never moves money again.
+        assertEquals(0, db.transferDao().getRepeating().size)
+        assertEquals(0, accounts.postDueTransfers(java.time.LocalDate.of(2027, 6, 15)))
+        assertEquals(1, db.transferDao().getAll().size)
+    }
+
+    @Test fun aOnceTransferOpenedLateStillMovesOnItsOwnDay() = runBlocking {
+        accounts.saveRepeating(RepeatingTransfer(fromAccountId = 1, toAccountId = 2, amountMinor = 3_000_00, dayOfMonth = 31, startMonth = "2027-02", once = true))
+        // Not opened until April: it moves once, dated 28 Feb, not every month since.
+        assertEquals(1, accounts.postDueTransfers(java.time.LocalDate.of(2027, 4, 10)))
+        assertEquals(3_000_00L, balance(2))
+        assertEquals(java.time.LocalDate.of(2027, 2, 28).toEpochDay(), db.transferDao().getAll().single().epochDay)
+        assertEquals(0, db.transferDao().getRepeating().size)
+    }
+
+    @Test fun allOfAnEmptyAccountMovesNothing() = runBlocking {
+        accounts.saveRepeating(RepeatingTransfer(fromAccountId = 2, toAccountId = 1, amountMinor = 500_00, dayOfMonth = 1, startMonth = "2027-01", once = true, whole = true))
+        assertEquals(0, accounts.postDueTransfers(java.time.LocalDate.of(2027, 1, 1)))
+        assertEquals(50_000_00L, balance(1))
+        assertEquals(0, db.transferDao().getAll().size)
+        assertEquals(0, db.transferDao().getRepeating().size)
+    }
+
+    @Test fun allOfItEveryMonthSweepsWhatCameIn() = runBlocking {
+        accounts.saveRepeating(RepeatingTransfer(fromAccountId = 2, toAccountId = 1, amountMinor = 0, dayOfMonth = 28, startMonth = "2027-01", whole = true))
+        earn(1_200_00, 2, day = java.time.LocalDate.of(2027, 1, 10).toEpochDay())
+        assertEquals(1, accounts.postDueTransfers(java.time.LocalDate.of(2027, 1, 28)))
+        earn(800_50, 2, day = java.time.LocalDate.of(2027, 2, 10).toEpochDay())
+        assertEquals(1, accounts.postDueTransfers(java.time.LocalDate.of(2027, 2, 28)))
+        assertEquals(0L, balance(2))
+        assertEquals(50_000_00L + 1_200_00 + 800_50, balance(1))
+        assertEquals(listOf(1_200_00L, 800_50L), db.transferDao().getAll().sortedBy { it.epochDay }.map { it.amountMinor })
+        // Still set for next month.
+        assertEquals(1, db.transferDao().getRepeating().size)
+    }
+
     // --- Accounts in another currency ---
 
     @Test fun aTransferIntoADollarAccountCountsWhatTheBankGave() = runBlocking {

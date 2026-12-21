@@ -1,6 +1,7 @@
 package com.leftovers.app.ui.screens
 
 import com.leftovers.app.data.matchFor
+import com.leftovers.app.data.allBags
 import com.leftovers.app.data.openBalances
 import com.leftovers.app.ui.components.LocalUndo
 import com.leftovers.app.ui.components.Haptics
@@ -293,6 +294,60 @@ class EditorViewModel(
         private set
     var categoryId by mutableStateOf<Long?>(null)
         private set
+    /**
+     * A category the app chose (remembered for this payee, read from a message or speech, or the entry's own): shown
+     * first in the row, so it's in view. Tapping a chip doesn't move anything.
+     */
+    var pinnedCategory by mutableStateOf<Long?>(null)
+        private set
+    private fun pick(id: Long?) {
+        categoryId = id
+        pinnedCategory = id
+    }
+
+    /** Opened from Speak it, on the add button's long press (#98): listens once, as the screen opens. */
+    val speakFirst: Boolean = savedState.get<Boolean>("speak") == true
+
+    /** Opened from the add button's Photo (#98): the camera first, for the receipt. */
+    val photoFirst: Boolean = savedState.get<Boolean>("photo") == true
+
+    /** What was said, as an entry to check: its amount, what it was, the day, and the category named or remembered. */
+    fun fillFromSpeech(text: String) = viewModelScope.launch {
+        val all = repository.categories.first().filter { !it.hidden }
+        val heard = com.leftovers.app.util.VoiceEntry.read(text, all.map { it.name }, LocalDate.now())
+        if (heard.amountMinor == null && heard.note.isBlank()) {
+            messageHint = "Didn't catch that. Try something like \"250 coffee yesterday\"."
+            return@launch
+        }
+        val named = heard.category?.let { n -> all.filter { it.name == n }.let { same -> same.firstOrNull { (it.type == TxType.INCOME) == heard.isIncome } ?: same.firstOrNull() } }
+        onTypeChange(named?.type ?: if (heard.isIncome) TxType.INCOME else TxType.EXPENSE)
+        heard.amountMinor?.let {
+            sumPrefix = ""
+            sumSuffix = ""
+            amountText = AmountInput.fromMinor(it)
+            cursor = null
+        }
+        if (heard.note.isNotBlank()) note = heard.note
+        heard.date?.let { date = it }
+        if (named != null) pick(named.id)
+        else if (note.isNotBlank()) {
+            val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
+            val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
+                .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
+            com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { pick(it) }
+        }
+        messageHint = if (heard.amountMinor == null) "Didn't catch an amount: type it in." else null
+    }
+
+    /** Speech closed without words: nothing to fill in. */
+    fun heardNothing() {
+        messageHint = "Didn't hear anything. Type it in, or hold + and try again."
+    }
+
+    /** No speech input on this phone. */
+    fun noSpeech() {
+        messageHint = "This phone has no speech input. Type it in instead."
+    }
     /** New entries can start on a specific day, e.g. when adding from the calendar. */
     var date by mutableStateOf(savedState.get<Long>("day")?.takeIf { it >= 0 }?.let(LocalDate::ofEpochDay) ?: LocalDate.now())
     var note by mutableStateOf(savedState.get<String>("note").orEmpty())
@@ -324,7 +379,7 @@ class EditorViewModel(
             val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
             val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
                 .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
-            com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { categoryId = it }
+            com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { pick(it) }
         }
         return null
     }
@@ -348,6 +403,11 @@ class EditorViewModel(
     }
     var receiptPath by mutableStateOf<String?>(null)
         private set
+    /** The bag it goes in (#102): kept when it's changed, or picked here. */
+    var bag by mutableStateOf<String?>(null)
+    /** The bags entries are in, the fullest first, to pick from. */
+    val bags: StateFlow<List<String>> = repository.allTransactions.map { it.allBags() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     /** When on, saving also creates a subscription that repeats on this day every month. */
     var repeatMonthly by mutableStateOf(false)
     /** Other categories that take part of the amount; saved as separate entries. */
@@ -585,104 +645,6 @@ class EditorViewModel(
         .map { debts -> debts.sortedByDescending { it.createdAt }.map { it.person.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    init {
-        viewModelScope.launch {
-            if (isEditing) {
-                repository.getTransaction(id)?.let { tx ->
-                    editedEntry = tx
-                    amountText = AmountInput.fromMinor(tx.amountMinor)
-                    val foreign = tx.foreignMinor
-                    if (tx.foreignCurrency != null && foreign != null && foreign > 0) {
-                        foreignCurrency = tx.foreignCurrency
-                        amountText = AmountInput.fromMinor(foreign)
-                        rateText = java.math.BigDecimal.valueOf(tx.amountMinor)
-                            .divide(java.math.BigDecimal.valueOf(foreign), 4, java.math.RoundingMode.HALF_UP)
-                            .stripTrailingZeros().toPlainString()
-                    }
-                    type = tx.type
-                    categoryId = tx.categoryId
-                    date = LocalDate.ofEpochDay(tx.epochDay)
-                    note = tx.note
-                    details = tx.details
-                    createdAt = tx.createdAt
-                    accountId = tx.accountId
-                    receiptPath = tx.receiptPath
-                    originalReceipt = tx.receiptPath
-                    val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
-                    val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
-                    val shares = linked.filterNot { it.unpaid }
-                    linked.firstOrNull { it.unpaid }?.let { d ->
-                        savedUnpaid = d
-                        later = true
-                        laterParty = d.person
-                    }
-                    if (parts.isNotEmpty() || shares.isNotEmpty()) {
-                        savedParts = parts
-                        savedShares = shares
-                        // The whole bill: your share, the parts and everyone else's share.
-                        amountText = AmountInput.fromMinor(tx.amountMinor + parts.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })
-                        // A part that only repeats the bill's note shows none of its own.
-                        parts.forEach { p -> splits += SplitPart(p.categoryId, p.amountMinor, if (p.note == tx.note) "" else p.note, p.id) }
-                        // The people it was split with, as they were: evenly, or each with their own amount.
-                        shares.forEach { people += it.person }
-                        if (shares.isNotEmpty() && shares.any { it.amountMinor != personShare }) {
-                            equalSplit = false
-                            shares.forEach { customShares[it.person] = AmountInput.fromMinor(it.amountMinor) }
-                        }
-                    }
-                }
-                loaded = true
-            }
-            if (accountId == null) {
-                // The account Home is showing, if one is picked there; otherwise the default account.
-                val s = settings.settings.first()
-                val known = accountRepository.accounts.first().map { it.id }
-                // A payment from a bank SMS goes to the account whose last digits it names.
-                val fromSms = if (smsId > 0) sms.digitsFor(smsId) else null
-                // Money coming in ("credited", "received") opens as income.
-                if (smsId > 0 && sms.isIncome(smsId)) onTypeChange(TxType.INCOME)
-                // The account the message matched when it arrived (digits or name); older ones by digits only.
-                val matched = (if (smsId > 0) sms.accountIdFor(smsId)?.takeIf { it in known } else null)
-                    ?: fromSms?.let { d -> accountRepository.accounts.first().firstOrNull { it.matchesDigits(d) }?.id }
-                accountId = matched ?: s.homeAccountId?.takeIf { it in known } ?: s.defaultAccountId.takeIf { it in known } ?: known.firstOrNull()
-                // An account in its own currency opens the amount in that currency, at its rate (#30).
-                accountRepository.accounts.first().firstOrNull { it.id == accountId }?.currency?.let { code ->
-                    if (foreignCurrency == null) useForeign(code, lastRate(code))
-                }
-            }
-            // A payment detected in another currency ("USD 12.99 spent") opens in it, at the rate last used for it.
-            if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
-            // From an account's Transfer button: the Transfer page, with that account filled in.
-            savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
-            // A saved transfer, to change or delete.
-            savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
-            // A detected payment to somewhere filed before opens under the same category again.
-            if (smsId > 0 && categoryId == null && note.isNotBlank()) {
-                val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
-                val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
-                    .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
-                com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { remembered ->
-                    if (categoryId == null) categoryId = remembered
-                }
-                // Somewhere new: the phone's own AI, where there is one, picks from the categories.
-                if (categoryId == null) {
-                    val options = repository.categories.first().filter { it.type == type && !it.hidden }
-                    com.leftovers.app.ai.OnDevice.pickCategory(note, options.map { it.name })?.let { name ->
-                        if (categoryId == null) categoryId = options.firstOrNull { it.name == name }?.id
-                    }
-                }
-            }
-            // Opened with a message shared from another app (#76): read it now the account and the rest are set.
-            if (sharedText.isNotBlank() && !isEditing) {
-                messageHint = fillFromMessage(sharedText)?.let { "Couldn't read that message. $it" }
-            }
-            // Back after Android closed the app in the background: the screen as it was left, not a fresh one.
-            savedState.get<String>(DRAFT)?.let { restoreDraft(it) }
-            // From now on, what's on the screen is kept as it changes, for that.
-            androidx.compose.runtime.snapshotFlow { draft() }.collect { savedState[DRAFT] = it }
-        }
-    }
-
     /** Everything typed and picked on this screen, to put back if Android closes the app in the background. */
     private fun draft(): String = org.json.JSONObject()
         .put("kind", kind.name)
@@ -696,12 +658,15 @@ class EditorViewModel(
         .put("category", categoryId ?: -1L)
         .put("repeat", repeatMonthly)
         .put("repeatTransfer", repeatTransfer)
+        .put("transferEvery", transferEvery)
+        .put("transferEndsOn", transferEndsOn ?: "")
         .put("arrives", arrivesText)
         .put("currency", foreignCurrency ?: "")
         .put("rate", rateText)
         .put("lent", lent)
         .put("people", org.json.JSONArray(owedPeople.toList()))
         .put("receipt", receiptPath ?: "")
+        .put("bag", bag ?: "")
         .toString()
 
     private fun restoreDraft(raw: String) {
@@ -719,13 +684,16 @@ class EditorViewModel(
         sumSuffix = d.optString("sumAfter")
         note = d.optString("note")
         date = LocalDate.ofEpochDay(d.optLong("day", date.toEpochDay()))
-        categoryId = id("category") ?: categoryId
+        (id("category") ?: categoryId)?.let { pick(it) }
         repeatMonthly = d.optBoolean("repeat")
         repeatTransfer = d.optBoolean("repeatTransfer")
+        transferEvery = d.optInt("transferEvery", 1).takeIf { it in listOf(1, 3, 6, 12) } ?: 1
+        transferEndsOn = d.optString("transferEndsOn").takeIf { it.isNotEmpty() }
         arrivesText = d.optString("arrives")
         lent = d.optBoolean("lent", true)
         d.optJSONArray("people")?.let { a -> owedPeople.clear(); for (i in 0 until a.length()) owedPeople += a.getString(i) }
         d.optString("receipt").takeIf { it.isNotEmpty() && java.io.File(it).exists() }?.let { receiptPath = it }
+        bag = d.optString("bag").takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -919,6 +887,12 @@ class EditorViewModel(
 
     /** The transfer happens again every month on its day, like savings on payday. */
     var repeatTransfer by mutableStateOf(false)
+
+    /** How often a repeating transfer goes, in months (#83): 1, 3, 6 or 12. */
+    var transferEvery by mutableStateOf(1)
+
+    /** A repeating transfer's last day (#97), as "yyyy-MM-dd"; null for no end. */
+    var transferEndsOn by mutableStateOf<String?>(null)
     /** What arrives in a To account that has its own currency ("119.50"), as the bank did it; empty = today's rate. */
     var arrivesText by mutableStateOf("")
     val rates: StateFlow<Map<String, String>> = settings.settings.map { it.foreignRates }
@@ -929,6 +903,12 @@ class EditorViewModel(
         // The rate set for [code], or the one last used for it on this screen.
         val r = (rates.value[code] ?: rateText.takeIf { foreignCurrency == code })?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: return null
         return java.math.BigDecimal.valueOf(appMinor).divide(r, 0, java.math.RoundingMode.HALF_UP).toLong()
+    }
+
+    /** Whether the amount is All of it: everything in account [from], in the app's currency. */
+    fun allOfIt(from: Long?): Boolean {
+        val a = accounts.value.firstOrNull { it.id == from } ?: return false
+        return a.currency == null && foreignCurrency == null && a.balanceMinor > 0 && totalMinor == a.balanceMinor
     }
 
     /** A transfer needs two different accounts and an amount. */
@@ -955,26 +935,32 @@ class EditorViewModel(
         val editing = editingTransfer
         // An entry made into a transfer is one that happened: it doesn't start repeating.
         val repeat = repeatTransfer && editing == null && !isEditing
-        // A one-off transfer moves both balances on the day it's saved, so not one that hasn't happened yet; one
-        // that repeats can start on a later day.
-        if (!repeat && day > LocalDate.now()) {
-            messageHint = "A transfer can't be in the future. Pick today or earlier, or turn on Repeat to start it then."
+        // A new one on a later day (an FD maturing) is set to go once, on that day (#97). A saved transfer
+        // already happened, so it can't move to a later day.
+        val later = !repeat && editing == null && !isEditing && day > LocalDate.now()
+        if (!repeat && !later && day > LocalDate.now()) {
+            messageHint = "A saved transfer can't move to a later day. Pick today or earlier."
             return false
         }
+        // All of it, for one that waits: everything the From account holds on the day, interest and all.
+        val whole = (repeat || later) && allOfIt(from)
         val text = note.trim()
         viewModelScope.launch {
             val names = accounts.value.associate { it.id to it.name }
             val moved = "${describe(amount)} from ${names[from].orEmpty()} to ${names[to].orEmpty()}"
-            if (repeat) {
-                // Every month on its day from this one: this month's goes now if its day has come.
+            if (repeat || later) {
+                // Every month on its day from this one (this month's goes now if its day has come), or once on it.
                 accountRepository.saveRepeating(
                     com.leftovers.app.data.RepeatingTransfer(
                         fromAccountId = from, toAccountId = to, amountMinor = amount, dayOfMonth = day.dayOfMonth,
-                        startMonth = java.time.YearMonth.from(day).toString(), note = text,
+                        startMonth = java.time.YearMonth.from(day).toString(), note = text, once = later, whole = whole,
+                        everyMonths = if (repeat) transferEvery else 1, endsOn = if (repeat) transferEndsOn else null,
                     ),
                 )
                 accountRepository.postDueTransfers()
-                onDone("$moved every month on the ${day.dayOfMonth.ordinalText()}")
+                val what = if (whole) "All of ${names[from].orEmpty()} to ${names[to].orEmpty()}" else moved
+                val until = transferEndsOn?.takeIf { repeat }?.let { " until ${untilText(LocalDate.parse(it))}" }.orEmpty()
+                onDone(if (later) "$what on ${day.friendlyLabel()}" else "$what ${everyText(transferEvery)} on the ${day.dayOfMonth.ordinalText()}$until")
             } else if (editing != null) {
                 accountRepository.saveTransfer(
                     editing.copy(
@@ -1140,7 +1126,7 @@ class EditorViewModel(
 
     /** Categories of the current type: favourites first in the user's order (#93), then the most used. */
     fun sortedCategories(all: List<Category>, items: List<TransactionItem>): List<Category> =
-        com.leftovers.app.data.CategoryOrder.forAdding(all, items, type, categoryId, LocalDate.now())
+        com.leftovers.app.data.CategoryOrder.forAdding(all, items, type, categoryId, LocalDate.now(), first = pinnedCategory)
 
     /**
      * Saves and reports a short confirmation message. Returns false (and flags the category row)
@@ -1220,6 +1206,7 @@ class EditorViewModel(
                     receiptPath = receiptPath,
                     foreignMinor = if (abroad != null) abroadMinor else null,
                     foreignCurrency = abroad,
+                    bag = bag,
                 ),
             )
             val kept = parts.map { it.id }.toSet()
@@ -1237,6 +1224,7 @@ class EditorViewModel(
                         accountId = account,
                         // Shown under the entry it was split from (#36).
                         splitOf = mainId,
+                        bag = bag,
                     ),
                 )
                 if (savedType == TxType.EXPENSE) budgetAlerts.checkAfterExpense(savedDate, part.categoryId)
@@ -1323,6 +1311,107 @@ class EditorViewModel(
             onDone()
         }
     }
+
+    // Last in the class, so every field below is set up before it runs: with nothing to wait for it runs at once,
+    // inside the constructor, and reading a field declared after it crashed the editor (1.11.0).
+    init {
+        viewModelScope.launch {
+            if (isEditing) {
+                repository.getTransaction(id)?.let { tx ->
+                    editedEntry = tx
+                    amountText = AmountInput.fromMinor(tx.amountMinor)
+                    val foreign = tx.foreignMinor
+                    if (tx.foreignCurrency != null && foreign != null && foreign > 0) {
+                        foreignCurrency = tx.foreignCurrency
+                        amountText = AmountInput.fromMinor(foreign)
+                        rateText = java.math.BigDecimal.valueOf(tx.amountMinor)
+                            .divide(java.math.BigDecimal.valueOf(foreign), 4, java.math.RoundingMode.HALF_UP)
+                            .stripTrailingZeros().toPlainString()
+                    }
+                    type = tx.type
+                    pick(tx.categoryId)
+                    date = LocalDate.ofEpochDay(tx.epochDay)
+                    note = tx.note
+                    details = tx.details
+                    createdAt = tx.createdAt
+                    accountId = tx.accountId
+                    receiptPath = tx.receiptPath
+                    originalReceipt = tx.receiptPath
+                    bag = tx.bag
+                    val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
+                    val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
+                    val shares = linked.filterNot { it.unpaid }
+                    linked.firstOrNull { it.unpaid }?.let { d ->
+                        savedUnpaid = d
+                        later = true
+                        laterParty = d.person
+                    }
+                    if (parts.isNotEmpty() || shares.isNotEmpty()) {
+                        savedParts = parts
+                        savedShares = shares
+                        // The whole bill: your share, the parts and everyone else's share.
+                        amountText = AmountInput.fromMinor(tx.amountMinor + parts.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })
+                        // A part that only repeats the bill's note shows none of its own.
+                        parts.forEach { p -> splits += SplitPart(p.categoryId, p.amountMinor, if (p.note == tx.note) "" else p.note, p.id) }
+                        // The people it was split with, as they were: evenly, or each with their own amount.
+                        shares.forEach { people += it.person }
+                        if (shares.isNotEmpty() && shares.any { it.amountMinor != personShare }) {
+                            equalSplit = false
+                            shares.forEach { customShares[it.person] = AmountInput.fromMinor(it.amountMinor) }
+                        }
+                    }
+                }
+                loaded = true
+            }
+            if (accountId == null) {
+                // The account Home is showing, if one is picked there; otherwise the default account.
+                val s = settings.settings.first()
+                val known = accountRepository.accounts.first().map { it.id }
+                // A payment from a bank SMS goes to the account whose last digits it names.
+                val fromSms = if (smsId > 0) sms.digitsFor(smsId) else null
+                // Money coming in ("credited", "received") opens as income.
+                if (smsId > 0 && sms.isIncome(smsId)) onTypeChange(TxType.INCOME)
+                // The account the message matched when it arrived (digits or name); older ones by digits only.
+                val matched = (if (smsId > 0) sms.accountIdFor(smsId)?.takeIf { it in known } else null)
+                    ?: fromSms?.let { d -> accountRepository.accounts.first().firstOrNull { it.matchesDigits(d) }?.id }
+                accountId = matched ?: s.homeAccountId?.takeIf { it in known } ?: s.defaultAccountId.takeIf { it in known } ?: known.firstOrNull()
+                // An account in its own currency opens the amount in that currency, at its rate (#30).
+                accountRepository.accounts.first().firstOrNull { it.id == accountId }?.currency?.let { code ->
+                    if (foreignCurrency == null) useForeign(code, lastRate(code))
+                }
+            }
+            // A payment detected in another currency ("USD 12.99 spent") opens in it, at the rate last used for it.
+            if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
+            // From an account's Transfer button: the Transfer page, with that account filled in.
+            savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
+            // A saved transfer, to change or delete.
+            savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
+            // A detected payment to somewhere filed before opens under the same category again.
+            if (smsId > 0 && categoryId == null && note.isNotBlank()) {
+                val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
+                val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
+                    .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
+                com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { remembered ->
+                    if (categoryId == null) pick(remembered)
+                }
+                // Somewhere new: the phone's own AI, where there is one, picks from the categories.
+                if (categoryId == null) {
+                    val options = repository.categories.first().filter { it.type == type && !it.hidden }
+                    com.leftovers.app.ai.OnDevice.pickCategory(note, options.map { it.name })?.let { name ->
+                        if (categoryId == null) options.firstOrNull { it.name == name }?.id?.let { pick(it) }
+                    }
+                }
+            }
+            // Opened with a message shared from another app (#76): read it now the account and the rest are set.
+            if (sharedText.isNotBlank() && !isEditing) {
+                messageHint = fillFromMessage(sharedText)?.let { "Couldn't read that message. $it" }
+            }
+            // Back after Android closed the app in the background: the screen as it was left, not a fresh one.
+            savedState.get<String>(DRAFT)?.let { restoreDraft(it) }
+            // From now on, what's on the screen is kept as it changes, for that.
+            androidx.compose.runtime.snapshotFlow { draft() }.collect { savedState[DRAFT] = it }
+        }
+    }
 }
 
 private val stripDay = DateTimeFormatter.ofPattern("EEE")
@@ -1359,6 +1448,9 @@ fun EditorScreen(
     val knownPeople by viewModel.knownPeople.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var receiptMenu by rememberSaveable { mutableStateOf(false) }
+    var pickingCycle by rememberSaveable { mutableStateOf(false) }
+    var pickingTransferEnd by rememberSaveable { mutableStateOf(false) }
+    var pickingEndDay by rememberSaveable { mutableStateOf(false) }
     var viewReceipt by rememberSaveable { mutableStateOf(false) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
@@ -1412,12 +1504,37 @@ fun EditorScreen(
         alpha = (1f - abs(swipe.value) / (swipeIn * 4)).coerceIn(0.4f, 1f)
     }
 
+    // Speak it (#98): the phone's own speech input, once, as the screen opens. What's said fills the entry in to check.
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val said = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (said.isNullOrBlank()) viewModel.heardNothing() else viewModel.fillFromSpeech(said)
+    }
+    var listened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (viewModel.speakFirst && !listened) {
+            listened = true
+            val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say it, like \u201c250 coffee yesterday\u201d")
+            runCatching { listen.launch(ask) }.onFailure { viewModel.noSpeech() }
+        }
+    }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.attachReceipt(uri)
     }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val file = cameraFile
         if (ok && file != null) viewModel.attachReceipt(Uri.fromFile(file)) { file.delete() } else file?.delete()
+    }
+    // From the add button's Photo: straight to the camera, once; the photo is attached as the receipt.
+    var snapped by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (viewModel.photoFirst && !snapped) {
+            snapped = true
+            val (uri, file) = ReceiptStore.newCameraUri(context)
+            cameraFile = file
+            runCatching { takePhoto.launch(uri) }.onFailure { file.delete() }
+        }
     }
 
     val keypad: @Composable (Modifier) -> Unit = { keypadModifier ->
@@ -1682,6 +1799,22 @@ fun EditorScreen(
                     selected = on,
                 )
             }
+            // Its bag (#102): a trip or a party it belongs to, picked here as it's added.
+            if (!viewModel.owed && !viewModel.transfer) {
+                var pickingBag by remember { mutableStateOf(false) }
+                val bagList by viewModel.bags.collectAsStateWithLifecycle()
+                Spacer(Modifier.height(10.dp))
+                Chip(
+                    viewModel.bag?.let { "In $it" } ?: "Group",
+                    onClick = { pickingBag = true },
+                    icon = Lucide.Layers,
+                    iconTint = if (viewModel.bag != null) null else c.textSecondary,
+                    selected = viewModel.bag != null,
+                )
+                if (pickingBag) {
+                    BagPicker(viewModel.bag, bagList, onPick = { viewModel.bag = it; pickingBag = false }, onDismiss = { pickingBag = false })
+                }
+            }
             Spacer(Modifier.height(10.dp))
             val buttonsScroll = rememberScrollState()
             if (viewModel.transfer) {
@@ -1830,14 +1963,35 @@ fun EditorScreen(
                     }
                     noteChips.take(if (payOff != null || all != null) 1 else 2).forEach { n -> Chip(n, onClick = { viewModel.note = n }) }
                 }
-                if (viewModel.repeatTransfer) {
+                // When it goes, for one that waits; with All of it, what's in the account then, not now.
+                val waits = viewModel.editingTransfer == null && !viewModel.isEditing && viewModel.date > LocalDate.now()
+                if (viewModel.repeatTransfer || waits) {
+                    val whole = if (viewModel.allOfIt(viewModel.accountId)) " · all that's in ${from?.name.orEmpty()} then" else ""
                     Text(
-                        "Every month on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}",
+                        if (viewModel.repeatTransfer) {
+                            "${everyText(viewModel.transferEvery).replaceFirstChar { it.uppercase() }} on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}$whole" +
+                                (viewModel.transferEndsOn?.let { " · until ${untilText(LocalDate.parse(it))}" } ?: "")
+                        } else "Once, on ${viewModel.date.friendlyLabel()}$whole",
                         style = MaterialTheme.typography.labelMedium,
                         color = c.textSecondary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
+                    // How often (#83) and until when (#97): an RD's instalments stop on their own.
+                    if (viewModel.repeatTransfer) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Chip(everyText(viewModel.transferEvery).replaceFirstChar { it.uppercase() }, onClick = { pickingCycle = true }, icon = Lucide.Repeat)
+                            Chip(
+                                viewModel.transferEndsOn?.let { "Until ${untilText(LocalDate.parse(it))}" } ?: "No end",
+                                onClick = { pickingTransferEnd = true },
+                                icon = Lucide.Calendar,
+                                selected = viewModel.transferEndsOn != null,
+                            )
+                        }
+                    }
                 }
             } else
             // Top-aligned outside lent or borrowed, so the account chip lines up with the buttons, their names below.
@@ -2088,7 +2242,7 @@ fun EditorScreen(
                 modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
             )
         }
-        val sorted = remember(categories, history, viewModel.type) { viewModel.sortedCategories(categories, history) }
+        val sorted = remember(categories, history, viewModel.type, viewModel.pinnedCategory) { viewModel.sortedCategories(categories, history) }
         // 50/30/20, when chosen: Needs, Wants or Savings first, then only that group's categories (#39).
         val byBucket by viewModel.pickByBucket.collectAsStateWithLifecycle()
         val grouped = byBucket && viewModel.type == TxType.EXPENSE
@@ -2107,7 +2261,11 @@ fun EditorScreen(
                 showAll = false
             }
         }
+        // A category the app chose goes first: brought into view, not left off the edge where the row was.
+        val categoryRow = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(viewModel.pinnedCategory) { if (viewModel.pinnedCategory != null) categoryRow.scrollToItem(0) }
         LazyRow(
+            state = categoryRow,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = sliding,
@@ -2220,6 +2378,57 @@ fun EditorScreen(
                 showForeign = false
             },
             onDismiss = { showForeign = false },
+        )
+    }
+
+    if (pickingCycle) {
+        GlassSheet(onDismiss = { pickingCycle = false }) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Repeat", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                listOf(1, 3, 6, 12).forEach { months ->
+                    val on = viewModel.transferEvery == months
+                    Glass(Modifier.fillMaxWidth(), onClick = { viewModel.transferEvery = months; pickingCycle = false }) {
+                        com.leftovers.app.ui.components.ListRow(
+                            everyText(months).replaceFirstChar { it.uppercase() },
+                            subtitle = when (months) { 1 -> null; 12 -> "Once a year"; else -> "${12 / months} times a year" },
+                            trailing = { if (on) Icon(Lucide.Check, null, tint = c.accent) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (pickingTransferEnd) {
+        GlassSheet(onDismiss = { pickingTransferEnd = false }) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Ends", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                Text(
+                    "For a recurring deposit, pick its last instalment's day. Nothing moves after it, and it's done.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                )
+                Glass(Modifier.fillMaxWidth(), onClick = { viewModel.transferEndsOn = null; pickingTransferEnd = false }) {
+                    com.leftovers.app.ui.components.ListRow("No end", trailing = { if (viewModel.transferEndsOn == null) Icon(Lucide.Check, null, tint = c.accent) })
+                }
+                Glass(Modifier.fillMaxWidth(), onClick = { pickingEndDay = true }) {
+                    com.leftovers.app.ui.components.ListRow(
+                        "On a day",
+                        subtitle = viewModel.transferEndsOn?.let { untilText(LocalDate.parse(it)) },
+                        leading = { Icon(Lucide.Calendar, null, tint = c.textPrimary) },
+                        trailing = { if (viewModel.transferEndsOn != null) Icon(Lucide.Check, null, tint = c.accent) },
+                    )
+                }
+            }
+        }
+    }
+    if (pickingEndDay) {
+        DayPickerDialog(
+            viewModel.transferEndsOn?.let { LocalDate.parse(it) } ?: viewModel.date.plusYears(1),
+            "Last day",
+            onPick = { d -> viewModel.transferEndsOn = maxOf(d, viewModel.date).toString(); pickingTransferEnd = false },
+            onDismiss = { pickingEndDay = false },
+            latest = null,
         )
     }
 
@@ -3162,4 +3371,40 @@ internal fun Int.ordinalText(): String = toString() + when {
     this % 10 == 2 -> "nd"
     this % 10 == 3 -> "rd"
     else -> "th"
+}
+
+/** Which bag an entry goes in (#102): one already there, a new one by name, or none. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BagPicker(current: String?, bags: List<String>, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    var name by remember { mutableStateOf("") }
+    val chosen = com.leftovers.app.data.bagName(name, bags)
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.Layers, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Add to a group", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    Text("With the rest of a trip or a party, to see what it all came to.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                }
+            }
+            if (bags.isNotEmpty()) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bags.forEach { b ->
+                        Chip(b, { onPick(b) }, icon = if (b == current) Lucide.Check else Lucide.Layers, selected = b == current)
+                    }
+                }
+            }
+            GlassTextField(name, { name = it }, placeholder = if (bags.isEmpty()) "Name the group, like Goa trip" else "Or a new one", onDone = { chosen?.let(onPick) })
+            PrimaryButton(chosen?.let { "Add to $it" } ?: "Add to the group", { chosen?.let(onPick) }, Modifier.fillMaxWidth(), icon = Lucide.Layers, enabled = chosen != null)
+            if (current != null) SecondaryButton("Not in a group", { onPick(null) }, Modifier.fillMaxWidth())
+        }
+    }
 }

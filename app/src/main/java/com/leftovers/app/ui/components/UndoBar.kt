@@ -26,7 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** One undoable action: what happened, and how to take it back. */
-class UndoRequest(val message: String, val undo: suspend () -> Unit)
+class UndoRequest(val message: String, val undo: suspend () -> Unit, val icon: androidx.compose.ui.graphics.vector.ImageVector = Lucide.Trash2)
 
 /**
  * App-wide Undo. It lives above the screens, so the message stays for its full time even when the user
@@ -41,6 +41,11 @@ class UndoState(private val scope: CoroutineScope) {
 
     fun show(message: String, undo: suspend () -> Unit) {
         current = UndoRequest(message, undo)
+    }
+
+    /** With its own icon, for something other than a deletion. */
+    fun show(message: String, icon: androidx.compose.ui.graphics.vector.ImageVector, undo: suspend () -> Unit) {
+        current = UndoRequest(message, undo, icon)
     }
 
     fun undo(request: UndoRequest) {
@@ -66,7 +71,7 @@ fun UndoBar(request: UndoRequest, onUndo: () -> Unit, onDismiss: () -> Unit, mod
     // Clip before blurring so the frost follows the pill shape instead of filling a rectangle.
     Glass(shape = CircleShape, strong = true, modifier = modifier.widthIn(max = 420.dp).clip(CircleShape).frosted()) {
         Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Lucide.Trash2, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
+            Icon(request.icon, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 request.message,

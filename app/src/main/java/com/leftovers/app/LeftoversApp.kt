@@ -79,7 +79,7 @@ class AppContainer(private val context: Context) {
         settings.settings.map { it.plan }.distinctUntilChanged(),
         database.debtDao(),
     )
-    val planning = PlanningRepository(database)
+    val planning = PlanningRepository(database, settings.settings.map { it.foreignRates }.distinctUntilChanged())
     val shopping = ShoppingRepository(database.shoppingDao(), repository)
     val accounts = AccountRepository(
         database.accountDao(), database.transferDao(), database.transactionDao(), database.debtDao(),

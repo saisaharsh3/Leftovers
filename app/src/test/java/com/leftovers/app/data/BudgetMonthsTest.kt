@@ -101,6 +101,10 @@ class BudgetMonthsTest {
         // Use from long ago doesn't count.
         val old = listOf(tx(100, today.minusDays(200), category = 3))
         assertEquals(listOf(2L, 4L, 1L, 3L), CategoryOrder.forAdding(all, old, TxType.EXPENSE, null, today).map { it.id })
+        // One the app chose for this entry comes first, ahead of the favourites; the rest keep their order.
+        assertEquals(listOf(1L, 2L, 4L, 3L), CategoryOrder.forAdding(all, used, TxType.EXPENSE, null, today, first = 1).map { it.id })
+        // Not one of this type (or not there): no change.
+        assertEquals(listOf(2L, 4L, 3L, 1L), CategoryOrder.forAdding(all, used, TxType.EXPENSE, null, today, first = 6).map { it.id })
     }
 
     @Test fun needsAndWantsCanBeChosenOnTheirOwn() {

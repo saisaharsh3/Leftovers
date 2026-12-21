@@ -70,6 +70,8 @@ data class AppSettings(
     val hapticLevel: Int = 1,
     /** Activity shows every entry rather than one month's: the last choice, kept (#41). */
     val activityAllTime: Boolean = false,
+    /** How long Insights showed last, kept for next time (#100): see [com.leftovers.app.data.rangeKey]; empty for the month. */
+    val insightsRange: String = "",
     val defaultAccountId: Long,
     val reminderEnabled: Boolean,
     /** Minutes after midnight for the daily reminder. */
@@ -214,6 +216,7 @@ class SettingsRepository(context: Context) {
             haptics = p[HAPTICS] ?: true,
             hapticLevel = (p[HAPTIC_LEVEL] ?: 1).coerceIn(0, 2),
             activityAllTime = p[ACTIVITY_ALL_TIME] ?: false,
+            insightsRange = p[INSIGHTS_RANGE].orEmpty(),
             defaultAccountId = p[DEFAULT_ACCOUNT] ?: 1L,
             reminderEnabled = p[REMINDER] ?: false,
             reminderMinutes = p[REMINDER_TIME] ?: (21 * 60),
@@ -360,6 +363,7 @@ class SettingsRepository(context: Context) {
         it[BANK_BALANCES] = BankFigure.encode(all)
     }
     suspend fun setActivityAllTime(allTime: Boolean) = store.edit { it[ACTIVITY_ALL_TIME] = allTime }
+    suspend fun setInsightsRange(key: String) = store.edit { it[INSIGHTS_RANGE] = key }
     suspend fun setDefaultAccount(id: Long) = store.edit { it[DEFAULT_ACCOUNT] = id }
     suspend fun setReminder(enabled: Boolean, minutes: Int) = store.edit {
         it[REMINDER] = enabled
@@ -512,6 +516,7 @@ class SettingsRepository(context: Context) {
         val HAPTIC_LEVEL = intPreferencesKey("haptic_level")
         val BANK_BALANCES = stringPreferencesKey("bank_balances")
         val ACTIVITY_ALL_TIME = booleanPreferencesKey("activity_all_time")
+        val INSIGHTS_RANGE = stringPreferencesKey("insights_range")
         val SENT_ALERTS = stringSetPreferencesKey("sent_alerts")
         val DISMISSED_SUGGESTIONS = stringSetPreferencesKey("dismissed_suggestions")
         val DELETED_KEEP_DAYS = intPreferencesKey("deleted_keep_days")

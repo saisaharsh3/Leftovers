@@ -110,17 +110,17 @@ class MonthBudgetWidget : GlanceAppWidget() {
         val muted = ColorProvider(look.muted)
         val short = androidx.glance.LocalSize.current.height < TALL_SIZE.height
         // In the middle, however tall the widget is made.
+        // Glass, dark or light, as chosen in Settings.
+        WidgetSurface(look) {
         Column(
             GlanceModifier
                 .fillMaxSize()
-                .cornerRadius(28.dp)
-                // Glass, dark or light, as chosen in Settings.
-                .background(androidx.glance.ImageProvider(look.background))
                 .padding(horizontal = 18.dp, vertical = if (short) 8.dp else 18.dp)
                 .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
             verticalAlignment = androidx.glance.layout.Alignment.CenterVertically,
         ) {
             if (state.groups.isNotEmpty()) Groups(state, look, white, muted, short) else OneBudget(state, look, white, muted, short)
+        }
         }
     }
 }

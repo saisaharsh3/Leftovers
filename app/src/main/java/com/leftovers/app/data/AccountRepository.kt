@@ -2,6 +2,8 @@ package com.leftovers.app.data
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 
 class AccountRepository(
     private val accountDao: AccountDao,
@@ -18,7 +20,12 @@ class AccountRepository(
                 val code = a.currency ?: return@map a
                 a.copy(nativeMinor = nativeBalance(a.openingNative, byId[a.id], rateMap[code]))
             }
-        }
+        }.onEach { lastAccounts = it }
+
+    /** The accounts as last loaded (Home shows them), for a page's first frame; empty before they are. */
+    @Volatile
+    var lastAccounts: List<AccountWithBalance> = emptyList()
+        private set
     val transfers: Flow<List<Transfer>> = transferDao.observeAll()
     val repeatingTransfers: Flow<List<RepeatingTransfer>> = transferDao.observeRepeating()
 
@@ -27,19 +34,31 @@ class AccountRepository(
 
     /**
      * Logs every repeating transfer whose day has come, catching up on months the app wasn't opened, as ordinary
-     * transfers. Returns how many it logged.
+     * transfers. One set to move [RepeatingTransfer.whole] moves what the From account holds then (nothing when
+     * it's empty); one set for [RepeatingTransfer.once] goes away after its day, and one with an end after its last. Returns how many it logged.
      */
     suspend fun postDueTransfers(today: java.time.LocalDate = java.time.LocalDate.now()): Int {
         var logged = 0
         transferDao.getRepeating().forEach { r ->
-            r.dueDates(today).forEach { (month, date) ->
-                transferDao.upsert(Transfer(fromAccountId = r.fromAccountId, toAccountId = r.toAccountId, amountMinor = r.amountMinor, epochDay = date.toEpochDay(), note = r.note))
+            val due = r.dueDates(today)
+            due.forEach { (month, date) ->
+                val amount = if (r.whole) wholeOf(r.fromAccountId) ?: r.amountMinor else r.amountMinor
+                if (amount > 0) {
+                    transferDao.upsert(Transfer(fromAccountId = r.fromAccountId, toAccountId = r.toAccountId, amountMinor = amount, epochDay = date.toEpochDay(), note = r.note))
+                    logged++
+                }
                 transferDao.setRepeatingPosted(r.id, month.toString())
-                logged++
             }
+            if (r.once && due.isNotEmpty()) transferDao.deleteRepeating(r)
+            // Past its last day (#97), every transfer up to it made: it's done; the transfers it made stay.
+            else if ((due.lastOrNull()?.let { r.copy(lastPostedMonth = it.first.toString()) } ?: r).isOver) transferDao.deleteRepeating(r)
         }
         return logged
     }
+
+    /** All an account holds now, for a transfer that moves all of it; null for one in its own currency. */
+    private suspend fun wholeOf(accountId: Long): Long? =
+        accountDao.observeWithBalance().first().firstOrNull { it.id == accountId }?.takeIf { it.currency == null }?.balanceMinor
 
     /** A new account goes at the end of the list. */
     suspend fun saveAccount(account: Account): Long = accountDao.upsert(

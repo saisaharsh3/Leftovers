@@ -75,3 +75,36 @@ fun List<Debt>.openBalances(): List<PersonBalance> =
             PersonBalance(newest.first().person.trim(), list.sumOf { it.amountMinor }, newest)
         }
         .sortedByDescending { kotlin.math.abs(it.netMinor) }
+
+/**
+ * Money that really changed hands with someone, for Activity and Home's Recent: lent, borrowed, or paid back either
+ * way. Not a share of a split bill (that bill is the entry), a bill or income that isn't paid yet, or an amount not
+ * known yet. Like a transfer, it's never spending or income.
+ */
+val Debt.movedMoney: Boolean get() = splitOf == null && !unpaid && !isPending && amountMinor != 0L
+
+/** It came to you (borrowing, or them paying you back), rather than leaving you (lending, or you paying back). */
+val Debt.cameIn: Boolean get() = amountMinor < 0
+
+/** "Lent to Ravi", "Borrowed from Ravi", "Ravi paid you back", "Paid Ravi back". */
+val Debt.movedTitle: String
+    get() {
+        val who = person.trim()
+        return when {
+            repayment && cameIn -> "$who paid you back"
+            repayment -> "Paid $who back"
+            cameIn -> "Borrowed from $who"
+            else -> "Lent to $who"
+        }
+    }
+
+/**
+ * The ones that [movedMoney], newest first: by day, then when they were added. Paying someone whose only entries are
+ * bills (or income) not paid yet is paying that bill, which its entry already shows, so it's left out too; older
+ * versions didn't mark such payments as [Debt.unpaid].
+ */
+fun List<Debt>.moves(): List<Debt> {
+    val billsOnly = filter { !it.repayment }.groupBy { it.person.trim().lowercase() }.filterValues { l -> l.all { it.unpaid } }.keys
+    return filter { it.movedMoney && !(it.repayment && it.person.trim().lowercase() in billsOnly) }
+        .sortedWith(compareByDescending<Debt> { it.epochDay }.thenByDescending { it.createdAt })
+}

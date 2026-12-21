@@ -30,6 +30,8 @@ data class ShoppingItem(
     val createdAt: Long = System.currentTimeMillis(),
     /** When it was bought (added to spending): kept off the list, for Buy again and last time's price. */
     val boughtAt: Long? = null,
+    /** The currency [rateMinor] is in, when it isn't the app's (#101): an album priced in dollars stays in dollars. */
+    val currency: String? = null,
 ) {
     /** What this line comes to: quantity × rate, rounded to the cent; null without a rate. */
     val totalMinor: Long?
@@ -96,8 +98,11 @@ class ShoppingRepository(private val dao: ShoppingDao, private val transactions:
      * Adds [bought] to spending as [Shopping.entries] says, then takes them off the list. Returns how to put it
      * all back, for Undo.
      */
-    suspend fun addToSpending(bought: List<ShoppingItem>, oneEntry: Boolean, title: String, categoryId: Long, accountId: Long?, epochDay: Long, format: (Long) -> String): suspend () -> Unit {
-        val made = Shopping.entries(bought, oneEntry, title, categoryId, accountId, epochDay, format)
+    suspend fun addToSpending(
+        bought: List<ShoppingItem>, oneEntry: Boolean, title: String, categoryId: Long, accountId: Long?, epochDay: Long,
+        rates: Map<String, String>, format: (Long, String?) -> String,
+    ): suspend () -> Unit {
+        val made = Shopping.entries(bought, oneEntry, title, categoryId, accountId, epochDay, rates, format)
         val ids = made.map { transactions.saveTransaction(it) }
         // Off the list, but remembered: Buy again, and what things cost last time.
         dao.markBought(bought.map { it.id }, System.currentTimeMillis())
@@ -112,28 +117,58 @@ class ShoppingRepository(private val dao: ShoppingDao, private val transactions:
 
 /** The sums and the entries for a shopping list, kept apart from the screen so they can be checked. */
 object Shopping {
-    /** The list's total, of the items with a rate; and how many have none. */
+    /** The list's total in the app's currency, of the items with a rate; and how many have none. */
     data class Sum(val totalMinor: Long, val unpriced: Int)
 
-    fun sum(items: List<ShoppingItem>) = Sum(items.sumOf { it.totalMinor ?: 0L }, items.count { it.rateMinor == null })
+    /**
+     * What [item] comes to in the app's currency: as it is, or for one priced in another currency (#101) at its rate
+     * in [rates] (code to one unit in the app's currency). Null without a price, or without a rate for its currency.
+     */
+    fun homeTotal(item: ShoppingItem, rates: Map<String, String>): Long? {
+        val total = item.totalMinor ?: return null
+        val code = item.currency ?: return total
+        return toAppCurrency(total, rates[code]).takeIf { it > 0 }
+    }
+
+    /** Items in another currency count at their rate; one with no rate for its currency counts as unpriced. */
+    fun sum(items: List<ShoppingItem>, rates: Map<String, String> = emptyMap()) =
+        Sum(items.sumOf { homeTotal(it, rates) ?: 0L }, items.count { homeTotal(it, rates) == null })
 
     /**
      * Entries for what was bought: one for the whole shop ([title], with each item in its details), or one per
      * item. Items without a price can't be an entry of their own; in one entry they're listed but add nothing.
+     * Things priced in another currency (#101) are added in the app's at [rates], with what they cost in theirs kept
+     * on the entry, as for spending abroad; [format] writes an amount in a currency (null for the app's).
      */
-    fun entries(bought: List<ShoppingItem>, oneEntry: Boolean, title: String, categoryId: Long, accountId: Long?, epochDay: Long, format: (Long) -> String): List<Transaction> {
+    fun entries(
+        bought: List<ShoppingItem>, oneEntry: Boolean, title: String, categoryId: Long, accountId: Long?, epochDay: Long,
+        rates: Map<String, String>, format: (Long, String?) -> String,
+    ): List<Transaction> {
         fun line(i: ShoppingItem): String = listOfNotNull(
             i.name.trim(),
             i.amountText.takeIf { it.isNotEmpty() },
-            i.rateMinor?.let { r -> if (i.quantity != 1.0 || i.unit.isNotBlank()) "× ${format(r)}" + (if (i.unit.isNotBlank()) "/${i.unit.trim()}" else "") + " = ${format(i.totalMinor!!)}" else format(r) },
+            i.rateMinor?.let { r -> if (i.quantity != 1.0 || i.unit.isNotBlank()) "× ${format(r, i.currency)}" + (if (i.unit.isNotBlank()) "/${i.unit.trim()}" else "") + " = ${format(i.totalMinor!!, i.currency)}" else format(r, i.currency) },
         ).joinToString(" ")
         return if (oneEntry) {
-            val total = bought.sumOf { it.totalMinor ?: 0L }
+            val total = bought.sumOf { homeTotal(it, rates) ?: 0L }
+            // All in one other currency: the shop's total in it is kept too.
+            val counted = bought.filter { homeTotal(it, rates) != null }
+            val abroad = counted.map { it.currency }.distinct().singleOrNull()
             if (total <= 0) emptyList()
-            else listOf(Transaction(amountMinor = total, type = TxType.EXPENSE, categoryId = categoryId, epochDay = epochDay, note = title.trim().ifBlank { "Shopping" }, accountId = accountId, details = bought.joinToString("\n") { line(it) }))
+            else listOf(
+                Transaction(
+                    amountMinor = total, type = TxType.EXPENSE, categoryId = categoryId, epochDay = epochDay, note = title.trim().ifBlank { "Shopping" },
+                    accountId = accountId, details = bought.joinToString("\n") { line(it) },
+                    foreignMinor = abroad?.let { counted.sumOf { it.totalMinor!! } }, foreignCurrency = abroad,
+                ),
+            )
         } else {
-            bought.filter { (it.totalMinor ?: 0L) > 0 }.map { i ->
-                Transaction(amountMinor = i.totalMinor!!, type = TxType.EXPENSE, categoryId = categoryId, epochDay = epochDay, note = i.name.trim(), accountId = accountId, details = line(i).removePrefix(i.name.trim()).trim())
+            bought.mapNotNull { i -> homeTotal(i, rates)?.let { i to it } }.map { (i, home) ->
+                Transaction(
+                    amountMinor = home, type = TxType.EXPENSE, categoryId = categoryId, epochDay = epochDay, note = i.name.trim(), accountId = accountId,
+                    details = line(i).removePrefix(i.name.trim()).trim(),
+                    foreignMinor = i.currency?.let { i.totalMinor }, foreignCurrency = i.currency,
+                )
             }
         }
     }
@@ -187,7 +222,7 @@ object Shopping {
         bought.filter { it.rateMinor != null && it.name.trim().equals(name.trim(), ignoreCase = true) }.maxByOrNull { it.boughtAt ?: 0 }
 
     /** A new item from one bought before: same name, amount, unit and rate, back on the list. */
-    fun again(old: ShoppingItem) = ShoppingItem(name = old.name, quantity = old.quantity, unit = old.unit, rateMinor = old.rateMinor, link = old.link)
+    fun again(old: ShoppingItem) = ShoppingItem(name = old.name, quantity = old.quantity, unit = old.unit, rateMinor = old.rateMinor, link = old.link, currency = old.currency)
 
     /** The list as text to send: what's still to buy, by aisle. */
     fun shareText(items: List<ShoppingItem>): String = buildString {
@@ -260,6 +295,8 @@ object Shopping {
             quantity = if (item.unit.isBlank() && item.quantity == 1.0) last.quantity else item.quantity,
             rateMinor = item.rateMinor ?: last.rateMinor?.takeIf { sameUnit },
             link = item.link ?: last.link,
+            // Last time's rate is in last time's currency; a price typed now is in the app's.
+            currency = if (item.rateMinor == null && sameUnit) last.currency else null,
         )
     }
 }

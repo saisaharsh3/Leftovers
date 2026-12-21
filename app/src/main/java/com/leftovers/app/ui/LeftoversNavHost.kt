@@ -1,6 +1,8 @@
 package com.leftovers.app.ui
 
 import com.leftovers.app.ui.components.Haptics
+import com.leftovers.app.ui.components.AddButton
+import com.leftovers.app.ui.components.AddChoice
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import com.leftovers.app.ui.components.LocalUndo
@@ -115,6 +117,7 @@ import com.leftovers.app.ui.screens.SubscriptionsScreen
 import com.leftovers.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
 
 private object Routes {
     const val HOME = "home"
@@ -123,7 +126,7 @@ private object Routes {
     const val PLAN = "plan"
     const val DEBTS = "debts"
     const val DELETED = "deleted"
-    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}"
+    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}&speak={speak}&photo={photo}"
     const val EDIT = "edit/{id}"
     const val BUDGET = "budget"
     const val BUDGET_PLAN = "budget/plan"
@@ -150,8 +153,8 @@ private object Routes {
     fun assistant(ask: String = "") = "assistant?ask=" + android.net.Uri.encode(ask)
 
     /** [transfer]: opens on the Transfer page, from (or to) that account; 0 for no account in particular. */
-    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L) =
-        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer"
+    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L, speak: Boolean = false, photo: Boolean = false) =
+        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer&speak=$speak&photo=$photo"
 
     /** A saved transfer, opened on the Transfer page to change or delete it. */
     fun editTransfer(id: Long) = add(editTransfer = id)
@@ -382,6 +385,10 @@ fun LeftoversNavHost(
                                 activityRequest = ActivityRequest(filter, accountId)
                                 nav.switchTab(Routes.ACTIVITY)
                             },
+                            onOpenBag = {
+                                activityRequest = ActivityRequest(TypeFilter.ALL, bag = it)
+                                nav.switchTab(Routes.ACTIVITY)
+                            },
                             onOpenSubscriptions = { income -> nav.navigate(Routes.subscriptions(income)) },
                             onOpenGoal = { nav.navigate(Routes.goal(it)) },
                             onOpenGoals = { nav.navigate(Routes.GOALS) },
@@ -444,6 +451,7 @@ fun LeftoversNavHost(
                             onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
                             onAddForDay = { nav.navigate(Routes.add(day = it.toEpochDay())) },
                             onOpenSubscriptions = { income -> nav.navigate(Routes.subscriptions(income)) },
+                            onOpenDebts = { nav.navigate(Routes.DEBTS) },
                             requestedFilter = activityRequest,
                             onRequestHandled = { activityRequest = null },
                         )
@@ -455,6 +463,10 @@ fun LeftoversNavHost(
                             onOpenYear = { nav.navigate(Routes.recap(it.toString())) },
                             onOpenTransaction = { nav.navigate(Routes.edit(it)) },
                             onEditTransfer = { nav.navigate(Routes.editTransfer(it)) },
+                            onOpenBag = {
+                                activityRequest = ActivityRequest(TypeFilter.ALL, bag = it)
+                                nav.switchTab(Routes.ACTIVITY)
+                            },
                             onAskAi = { nav.navigate(Routes.assistant(it)) },
                         )
                     }
@@ -486,6 +498,9 @@ fun LeftoversNavHost(
                             navArgument("income") { type = NavType.BoolType; defaultValue = false },
                             navArgument("transfer") { type = NavType.LongType; defaultValue = -1L },
                             navArgument("editTransfer") { type = NavType.LongType; defaultValue = -1L },
+                            // Speak it, from a long press on the add button (#98).
+                            navArgument("speak") { type = NavType.BoolType; defaultValue = false },
+                            navArgument("photo") { type = NavType.BoolType; defaultValue = false },
                         ),
                     ) {
                         EditorScreen(
@@ -615,11 +630,19 @@ fun LeftoversNavHost(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     CompositionLocalProvider(LocalNavAnimatedScope provides this) {
+                        // Once a few entries are in, Home points out that + can be held, once (#98).
+                        val container = (appContext as com.leftovers.app.LeftoversApp).container
+                        val entryCount by remember { container.repository.allTransactions.map { it.size } }.collectAsStateWithLifecycle(0)
+                        val holdTip = currentRoute == Routes.HOME &&
+                            appSettings?.let { com.leftovers.app.data.Tips.showHoldAdd(it.tipsSeen, entryCount) } == true
                         FloatingDock(
                             backdrop = if (liquid) backdrop else null,
                             current = currentRoute,
                             onTab = { nav.switchTab(it) },
                             onAdd = { nav.navigate(Routes.add()) },
+                            onAddAs = { nav.navigate(it) },
+                            holdTip = holdTip,
+                            onHoldTipSeen = { appScope.launch { container.settings.tipSeen(com.leftovers.app.data.Tips.HOLD_ADD) } },
                         )
                     }
                 }
@@ -727,7 +750,15 @@ private fun NavHostController.switchTab(route: String) {
 
 /** Floating frosted tab bar with the add button in the middle; the active tab shows its name. */
 @Composable
-private fun FloatingDock(backdrop: LayerBackdrop?, current: String?, onTab: (String) -> Unit, onAdd: () -> Unit) {
+private fun FloatingDock(
+    backdrop: LayerBackdrop?,
+    current: String?,
+    onTab: (String) -> Unit,
+    onAdd: () -> Unit,
+    onAddAs: (String) -> Unit = {},
+    holdTip: Boolean = false,
+    onHoldTipSeen: () -> Unit = {},
+) {
     val c = LocalAppColors.current
     // On narrow phones the selected tab's name is dropped and items sit closer, so every tab fits.
     val compact = LocalConfiguration.current.screenWidthDp < 400
@@ -764,17 +795,19 @@ private fun FloatingDock(backdrop: LayerBackdrop?, current: String?, onTab: (Str
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         tabs.take(2).forEach { DockItem(it, current == it.route, compact) { onTab(it.route) } }
-        Box(
-            Modifier
-                .padding(horizontal = if (compact) 4.dp else 6.dp)
-                .size(54.dp)
-                .pressable(onAdd, pressedScale = 0.88f)
-                .clip(CircleShape)
-                .background(c.accent),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Lucide.Plus, contentDescription = "Add entry", tint = c.onAccent, modifier = Modifier.size(26.dp))
-        }
+        // Tapped, it adds; held, the ways to add fan out above it to glide onto (#98).
+        AddButton(
+            onAdd = onAdd,
+            choices = listOf(
+                AddChoice(Lucide.Mic, "Speak it") { onAddAs(Routes.add(speak = true)) },
+                AddChoice(Lucide.Camera, "Photo") { onAddAs(Routes.add(photo = true)) },
+                AddChoice(Lucide.ArrowDownLeft, "Income") { onAddAs(Routes.add(income = true)) },
+                AddChoice(Lucide.ArrowRightLeft, "Transfer") { onAddAs(Routes.add(transfer = 0)) },
+            ),
+            modifier = Modifier.padding(horizontal = if (compact) 4.dp else 6.dp),
+            tip = holdTip,
+            onTipSeen = onHoldTipSeen,
+        )
         tabs.drop(2).forEach { DockItem(it, current == it.route, compact) { onTab(it.route) } }
     }
 }

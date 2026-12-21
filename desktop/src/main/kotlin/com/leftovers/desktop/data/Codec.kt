@@ -97,6 +97,7 @@ object Codec {
                     .put("foreignAmount", t.foreignMinor.orNull()).put("foreignCurrency", t.foreignCurrency.orNull())
                     .put("splitOf", t.splitOf.orNull())
                     .apply { if (t.details.isNotEmpty()) put("details", t.details) }
+                    .apply { if (t.bag != null) put("bag", t.bag) }
             }))
             put("transfers", JSONArray(book.transfers.map { t ->
                 JSONObject().put("id", t.id).put("from", t.fromAccountId).put("to", t.toAccountId).put("amount", t.amountMinor)
@@ -109,12 +110,13 @@ object Codec {
                     .put("every", r.everyMonths).put("account", r.accountId.orNull())
                     .put("rate", r.ratePercent.orNull())
                     .apply { if (r.manual) put("manual", true) }
+                    .apply { r.endsOn?.let { put("endsOn", it) } }
             }))
             put("goals", JSONArray(book.goals.map { g ->
                 JSONObject().put("id", g.id).put("name", g.name).put("icon", g.emoji).put("color", g.color)
                     .put("target", g.targetMinor).put("targetMonth", g.targetMonth).put("createdAt", g.createdAt)
                     .put("link", g.link.orNull()).put("linkPrice", g.linkPriceMinor.orNull())
-                    .put("linkCheckedAt", g.linkCheckedAt.orNull()).put("moreLinks", g.moreLinks.orNull())
+                    .put("linkCheckedAt", g.linkCheckedAt.orNull()).put("moreLinks", g.moreLinks.orNull()).put("currency", g.currency.orNull())
             }))
             put("deposits", JSONArray(book.deposits.map { d ->
                 JSONObject().put("id", d.id).put("goalId", d.goalId).put("amount", d.amountMinor)
@@ -136,7 +138,7 @@ object Codec {
                         .put("day", d.epochDay).put("note", d.note).put("createdAt", d.createdAt).put("accountId", d.accountId.orNull())
                         .put("receipt", d.receiptPath.orNull()).put("deletedAt", d.deletedAt)
                         .put("foreignAmount", d.foreignMinor.orNull()).put("foreignCurrency", d.foreignCurrency.orNull())
-                        .put("splitOf", d.splitOf.orNull()).put("details", d.details)
+                        .put("splitOf", d.splitOf.orNull()).put("details", d.details).put("bag", d.bag.orNull())
                 }))
                 put("prefs", encodePrefs(book.prefs))
             }
@@ -195,7 +197,7 @@ object Codec {
                 it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"),
                 it.getLong("day"), it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), restorePhoto(it.stringOrNull("receipt")),
                 it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"),
-                it.optString("details"),
+                it.optString("details"), it.stringOrNull("bag"),
             )
         }
         val transfers = json.optJSONArray("transfers")?.objects().orEmpty().map {
@@ -206,14 +208,14 @@ object Codec {
                 it.getLong("id"), it.getString("name"), it.getLong("amount"), TxType.valueOf(it.getString("type")),
                 it.getLong("categoryId"), it.getInt("day"), it.getString("start"), it.stringOrNull("lastPosted"), it.getBoolean("active"),
                 it.optInt("every", 1), it.longOrNull("account"),
-                ratePercent = it.stringOrNull("rate"), manual = it.optBoolean("manual"),
+                ratePercent = it.stringOrNull("rate"), manual = it.optBoolean("manual"), endsOn = it.stringOrNull("endsOn"),
             )
         }
         val goals = json.optJSONArray("goals")?.objects().orEmpty().map {
             Goal(
                 it.getLong("id"), it.getString("name"), it.getString("icon"), it.getLong("color"), it.getLong("target"), it.getString("targetMonth"), it.getLong("createdAt"),
                 link = it.stringOrNull("link"), linkPriceMinor = it.longOrNull("linkPrice"), linkCheckedAt = it.longOrNull("linkCheckedAt"),
-                moreLinks = it.stringOrNull("moreLinks"),
+                moreLinks = it.stringOrNull("moreLinks"), currency = it.stringOrNull("currency"),
             )
         }
         val deposits = json.optJSONArray("deposits")?.objects().orEmpty().map {
@@ -237,7 +239,7 @@ object Codec {
             DeletedTransaction(
                 it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"), it.getLong("day"),
                 it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), it.stringOrNull("receipt"), it.getLong("deletedAt"),
-                it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"), it.optString("details"),
+                it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"), it.optString("details"), it.stringOrNull("bag"),
             )
         }
         val icons = json.optJSONObject("icons")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } }.orEmpty()

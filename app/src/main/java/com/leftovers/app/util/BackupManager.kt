@@ -126,6 +126,7 @@ class BackupManager(
                         .put("foreignAmount", t.foreignMinor ?: JSONObject.NULL).put("foreignCurrency", t.foreignCurrency ?: JSONObject.NULL)
                         .put("splitOf", t.splitOf ?: JSONObject.NULL)
                         .apply { if (t.details.isNotEmpty()) put("details", t.details) }
+                        .apply { if (t.bag != null) put("bag", t.bag) }
                 }))
                 put("transfers", JSONArray(dao.transfers().map { t ->
                     JSONObject().put("id", t.id).put("from", t.fromAccountId).put("to", t.toAccountId).put("amount", t.amountMinor)
@@ -136,6 +137,8 @@ class BackupManager(
                     JSONObject().put("id", r.id).put("from", r.fromAccountId).put("to", r.toAccountId).put("amount", r.amountMinor)
                         .put("day", r.dayOfMonth).put("start", r.startMonth).put("lastPosted", r.lastPostedMonth ?: JSONObject.NULL)
                         .put("every", r.everyMonths).put("note", r.note).put("createdAt", r.createdAt)
+                        .put("once", r.once).put("whole", r.whole)
+                        .apply { r.endsOn?.let { put("endsOn", it) } }
                 }))
                 put("recurring", JSONArray(dao.recurring().map { r ->
                     JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amountMinor).put("type", r.type.name)
@@ -146,13 +149,15 @@ class BackupManager(
                         .apply { if (r.manual) put("manual", true) }
                         // Every so many days (#89); left out when by the month, so older versions read it as before.
                         .apply { if (r.everyDays > 0) put("everyDays", r.everyDays) }
+                        // Its last day (#97), when it has one.
+                        .apply { r.endsOn?.let { put("endsOn", it) } }
                 }))
                 put("goals", JSONArray(dao.goals().map { g ->
                     JSONObject().put("id", g.id).put("name", g.name).put("icon", g.emoji).put("color", g.color)
                         .put("target", g.targetMinor).put("targetMonth", g.targetMonth).put("createdAt", g.createdAt)
                         .put("link", g.link ?: JSONObject.NULL).put("linkPrice", g.linkPriceMinor ?: JSONObject.NULL)
                         .put("linkCheckedAt", g.linkCheckedAt ?: JSONObject.NULL)
-                        .put("moreLinks", g.moreLinks ?: JSONObject.NULL)
+                        .put("moreLinks", g.moreLinks ?: JSONObject.NULL).put("currency", g.currency ?: JSONObject.NULL)
                 }))
                 put("deposits", JSONArray(dao.deposits().map { d ->
                     JSONObject().put("id", d.id).put("goalId", d.goalId).put("amount", d.amountMinor)
@@ -257,7 +262,7 @@ class BackupManager(
                     it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"),
                     it.getLong("day"), it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), restorePhoto(it.optString("receipt")),
                     it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"),
-                    it.optString("details"),
+                    it.optString("details"), it.stringOrNull("bag"),
                 )
             }
             val transfers = json.optJSONArray("transfers")?.objects().orEmpty().map {
@@ -270,6 +275,7 @@ class BackupManager(
                 RepeatingTransfer(
                     it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getInt("day"), it.getString("start"),
                     it.stringOrNull("lastPosted"), it.optInt("every", 1), it.optString("note"), it.optLong("createdAt", System.currentTimeMillis()),
+                    once = it.optBoolean("once"), whole = it.optBoolean("whole"), endsOn = it.stringOrNull("endsOn"),
                 )
             }
             val recurring = json.optJSONArray("recurring")?.objects().orEmpty().map {
@@ -281,13 +287,14 @@ class BackupManager(
                     ratePercent = it.stringOrNull("rate"),
                     manual = it.optBoolean("manual"),
                     everyDays = it.optInt("everyDays", 0).coerceAtLeast(0),
+                    endsOn = it.stringOrNull("endsOn"),
                 )
             }
             val goals = json.optJSONArray("goals")?.objects().orEmpty().map {
                 Goal(
                     it.getLong("id"), it.getString("name"), it.getString("icon"), it.getLong("color"), it.getLong("target"), it.getString("targetMonth"), it.getLong("createdAt"),
                     link = it.stringOrNull("link"), linkPriceMinor = it.longOrNull("linkPrice"), linkCheckedAt = it.longOrNull("linkCheckedAt"),
-                    moreLinks = it.stringOrNull("moreLinks"),
+                    moreLinks = it.stringOrNull("moreLinks"), currency = it.stringOrNull("currency"),
                 )
             }
             val deposits = json.optJSONArray("deposits")?.objects().orEmpty().map {

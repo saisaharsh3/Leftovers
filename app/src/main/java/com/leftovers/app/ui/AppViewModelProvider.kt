@@ -27,6 +27,7 @@ import com.leftovers.app.ui.screens.SettingsViewModel
 import com.leftovers.app.ui.screens.StatsViewModel
 import com.leftovers.app.ui.screens.SubscriptionsViewModel
 import com.leftovers.app.ui.screens.TransactionPeekViewModel
+import com.leftovers.app.ui.screens.PickedViewModel
 
 object AppViewModelProvider {
     val Factory = viewModelFactory {
@@ -37,6 +38,7 @@ object AppViewModelProvider {
         }
         initializer { AccountsViewModel(container().accounts, container().settings, container().repository, container().planning) }
         initializer { RecapViewModel(createSavedStateHandle(), container().repository, container().planning, container().settings) }
+        initializer { PickedViewModel(container().repository, container().accounts, container().planning) }
         initializer { HistoryViewModel(container().repository, container().accounts, container().planning, container().settings) }
         initializer { StatsViewModel(container().repository, container().settings, container().planning, container().accounts) }
         initializer { PlanViewModel(container().repository, container().settings, container().planning, container().accounts) }
