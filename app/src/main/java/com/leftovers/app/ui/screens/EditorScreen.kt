@@ -645,105 +645,6 @@ class EditorViewModel(
         .map { debts -> debts.sortedByDescending { it.createdAt }.map { it.person.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    init {
-        viewModelScope.launch {
-            if (isEditing) {
-                repository.getTransaction(id)?.let { tx ->
-                    editedEntry = tx
-                    amountText = AmountInput.fromMinor(tx.amountMinor)
-                    val foreign = tx.foreignMinor
-                    if (tx.foreignCurrency != null && foreign != null && foreign > 0) {
-                        foreignCurrency = tx.foreignCurrency
-                        amountText = AmountInput.fromMinor(foreign)
-                        rateText = java.math.BigDecimal.valueOf(tx.amountMinor)
-                            .divide(java.math.BigDecimal.valueOf(foreign), 4, java.math.RoundingMode.HALF_UP)
-                            .stripTrailingZeros().toPlainString()
-                    }
-                    type = tx.type
-                    pick(tx.categoryId)
-                    date = LocalDate.ofEpochDay(tx.epochDay)
-                    note = tx.note
-                    details = tx.details
-                    createdAt = tx.createdAt
-                    accountId = tx.accountId
-                    receiptPath = tx.receiptPath
-                    originalReceipt = tx.receiptPath
-                    bag = tx.bag
-                    val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
-                    val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
-                    val shares = linked.filterNot { it.unpaid }
-                    linked.firstOrNull { it.unpaid }?.let { d ->
-                        savedUnpaid = d
-                        later = true
-                        laterParty = d.person
-                    }
-                    if (parts.isNotEmpty() || shares.isNotEmpty()) {
-                        savedParts = parts
-                        savedShares = shares
-                        // The whole bill: your share, the parts and everyone else's share.
-                        amountText = AmountInput.fromMinor(tx.amountMinor + parts.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })
-                        // A part that only repeats the bill's note shows none of its own.
-                        parts.forEach { p -> splits += SplitPart(p.categoryId, p.amountMinor, if (p.note == tx.note) "" else p.note, p.id) }
-                        // The people it was split with, as they were: evenly, or each with their own amount.
-                        shares.forEach { people += it.person }
-                        if (shares.isNotEmpty() && shares.any { it.amountMinor != personShare }) {
-                            equalSplit = false
-                            shares.forEach { customShares[it.person] = AmountInput.fromMinor(it.amountMinor) }
-                        }
-                    }
-                }
-                loaded = true
-            }
-            if (accountId == null) {
-                // The account Home is showing, if one is picked there; otherwise the default account.
-                val s = settings.settings.first()
-                val known = accountRepository.accounts.first().map { it.id }
-                // A payment from a bank SMS goes to the account whose last digits it names.
-                val fromSms = if (smsId > 0) sms.digitsFor(smsId) else null
-                // Money coming in ("credited", "received") opens as income.
-                if (smsId > 0 && sms.isIncome(smsId)) onTypeChange(TxType.INCOME)
-                // The account the message matched when it arrived (digits or name); older ones by digits only.
-                val matched = (if (smsId > 0) sms.accountIdFor(smsId)?.takeIf { it in known } else null)
-                    ?: fromSms?.let { d -> accountRepository.accounts.first().firstOrNull { it.matchesDigits(d) }?.id }
-                accountId = matched ?: s.homeAccountId?.takeIf { it in known } ?: s.defaultAccountId.takeIf { it in known } ?: known.firstOrNull()
-                // An account in its own currency opens the amount in that currency, at its rate (#30).
-                accountRepository.accounts.first().firstOrNull { it.id == accountId }?.currency?.let { code ->
-                    if (foreignCurrency == null) useForeign(code, lastRate(code))
-                }
-            }
-            // A payment detected in another currency ("USD 12.99 spent") opens in it, at the rate last used for it.
-            if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
-            // From an account's Transfer button: the Transfer page, with that account filled in.
-            savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
-            // A saved transfer, to change or delete.
-            savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
-            // A detected payment to somewhere filed before opens under the same category again.
-            if (smsId > 0 && categoryId == null && note.isNotBlank()) {
-                val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
-                val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
-                    .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
-                com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { remembered ->
-                    if (categoryId == null) pick(remembered)
-                }
-                // Somewhere new: the phone's own AI, where there is one, picks from the categories.
-                if (categoryId == null) {
-                    val options = repository.categories.first().filter { it.type == type && !it.hidden }
-                    com.leftovers.app.ai.OnDevice.pickCategory(note, options.map { it.name })?.let { name ->
-                        if (categoryId == null) options.firstOrNull { it.name == name }?.id?.let { pick(it) }
-                    }
-                }
-            }
-            // Opened with a message shared from another app (#76): read it now the account and the rest are set.
-            if (sharedText.isNotBlank() && !isEditing) {
-                messageHint = fillFromMessage(sharedText)?.let { "Couldn't read that message. $it" }
-            }
-            // Back after Android closed the app in the background: the screen as it was left, not a fresh one.
-            savedState.get<String>(DRAFT)?.let { restoreDraft(it) }
-            // From now on, what's on the screen is kept as it changes, for that.
-            androidx.compose.runtime.snapshotFlow { draft() }.collect { savedState[DRAFT] = it }
-        }
-    }
-
     /** Everything typed and picked on this screen, to put back if Android closes the app in the background. */
     private fun draft(): String = org.json.JSONObject()
         .put("kind", kind.name)
@@ -1408,6 +1309,107 @@ class EditorViewModel(
             savedUnpaid?.let { planning.deleteDebt(it) }
             stopRepeating?.let { planning.deleteRecurring(it.toRecurring()) }
             onDone()
+        }
+    }
+
+    // Last in the class, so every field below is set up before it runs: with nothing to wait for it runs at once,
+    // inside the constructor, and reading a field declared after it crashed the editor (1.11.0).
+    init {
+        viewModelScope.launch {
+            if (isEditing) {
+                repository.getTransaction(id)?.let { tx ->
+                    editedEntry = tx
+                    amountText = AmountInput.fromMinor(tx.amountMinor)
+                    val foreign = tx.foreignMinor
+                    if (tx.foreignCurrency != null && foreign != null && foreign > 0) {
+                        foreignCurrency = tx.foreignCurrency
+                        amountText = AmountInput.fromMinor(foreign)
+                        rateText = java.math.BigDecimal.valueOf(tx.amountMinor)
+                            .divide(java.math.BigDecimal.valueOf(foreign), 4, java.math.RoundingMode.HALF_UP)
+                            .stripTrailingZeros().toPlainString()
+                    }
+                    type = tx.type
+                    pick(tx.categoryId)
+                    date = LocalDate.ofEpochDay(tx.epochDay)
+                    note = tx.note
+                    details = tx.details
+                    createdAt = tx.createdAt
+                    accountId = tx.accountId
+                    receiptPath = tx.receiptPath
+                    originalReceipt = tx.receiptPath
+                    bag = tx.bag
+                    val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
+                    val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
+                    val shares = linked.filterNot { it.unpaid }
+                    linked.firstOrNull { it.unpaid }?.let { d ->
+                        savedUnpaid = d
+                        later = true
+                        laterParty = d.person
+                    }
+                    if (parts.isNotEmpty() || shares.isNotEmpty()) {
+                        savedParts = parts
+                        savedShares = shares
+                        // The whole bill: your share, the parts and everyone else's share.
+                        amountText = AmountInput.fromMinor(tx.amountMinor + parts.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })
+                        // A part that only repeats the bill's note shows none of its own.
+                        parts.forEach { p -> splits += SplitPart(p.categoryId, p.amountMinor, if (p.note == tx.note) "" else p.note, p.id) }
+                        // The people it was split with, as they were: evenly, or each with their own amount.
+                        shares.forEach { people += it.person }
+                        if (shares.isNotEmpty() && shares.any { it.amountMinor != personShare }) {
+                            equalSplit = false
+                            shares.forEach { customShares[it.person] = AmountInput.fromMinor(it.amountMinor) }
+                        }
+                    }
+                }
+                loaded = true
+            }
+            if (accountId == null) {
+                // The account Home is showing, if one is picked there; otherwise the default account.
+                val s = settings.settings.first()
+                val known = accountRepository.accounts.first().map { it.id }
+                // A payment from a bank SMS goes to the account whose last digits it names.
+                val fromSms = if (smsId > 0) sms.digitsFor(smsId) else null
+                // Money coming in ("credited", "received") opens as income.
+                if (smsId > 0 && sms.isIncome(smsId)) onTypeChange(TxType.INCOME)
+                // The account the message matched when it arrived (digits or name); older ones by digits only.
+                val matched = (if (smsId > 0) sms.accountIdFor(smsId)?.takeIf { it in known } else null)
+                    ?: fromSms?.let { d -> accountRepository.accounts.first().firstOrNull { it.matchesDigits(d) }?.id }
+                accountId = matched ?: s.homeAccountId?.takeIf { it in known } ?: s.defaultAccountId.takeIf { it in known } ?: known.firstOrNull()
+                // An account in its own currency opens the amount in that currency, at its rate (#30).
+                accountRepository.accounts.first().firstOrNull { it.id == accountId }?.currency?.let { code ->
+                    if (foreignCurrency == null) useForeign(code, lastRate(code))
+                }
+            }
+            // A payment detected in another currency ("USD 12.99 spent") opens in it, at the rate last used for it.
+            if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
+            // From an account's Transfer button: the Transfer page, with that account filled in.
+            savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
+            // A saved transfer, to change or delete.
+            savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
+            // A detected payment to somewhere filed before opens under the same category again.
+            if (smsId > 0 && categoryId == null && note.isNotBlank()) {
+                val hidden = repository.categories.first().filter { it.hidden }.map { it.id }.toSet()
+                val past = repository.getAllTransactions().filter { it.categoryId !in hidden }
+                    .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
+                com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { remembered ->
+                    if (categoryId == null) pick(remembered)
+                }
+                // Somewhere new: the phone's own AI, where there is one, picks from the categories.
+                if (categoryId == null) {
+                    val options = repository.categories.first().filter { it.type == type && !it.hidden }
+                    com.leftovers.app.ai.OnDevice.pickCategory(note, options.map { it.name })?.let { name ->
+                        if (categoryId == null) options.firstOrNull { it.name == name }?.id?.let { pick(it) }
+                    }
+                }
+            }
+            // Opened with a message shared from another app (#76): read it now the account and the rest are set.
+            if (sharedText.isNotBlank() && !isEditing) {
+                messageHint = fillFromMessage(sharedText)?.let { "Couldn't read that message. $it" }
+            }
+            // Back after Android closed the app in the background: the screen as it was left, not a fresh one.
+            savedState.get<String>(DRAFT)?.let { restoreDraft(it) }
+            // From now on, what's on the screen is kept as it changes, for that.
+            androidx.compose.runtime.snapshotFlow { draft() }.collect { savedState[DRAFT] = it }
         }
     }
 }
