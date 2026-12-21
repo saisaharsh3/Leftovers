@@ -5,6 +5,22 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.11.1
+
+A smaller update to 1.11.0, mostly things you asked for. It installs over 1.11.0 and keeps your data.
+
+- **Pick several entries** (#102): hold one in Activity or on Home, pick more, then group them (a trip, a party), delete them with Undo, share them, or change their category, account or day together
+- **Hold + for more** (#98): Speak it ("spent 250 on coffee yesterday"), Photo of a receipt, Income or Transfer, fanned out over the button
+- **Repeats can end** (#97): a subscription, bill or income can have a last day, and a repeating transfer can go every 1, 3, 6 or 12 months and stop, like an RD. A transfer can also be set for one later day, like an FD maturing
+- **A currency for each goal and shopping item** (#101): a target or price stays in what it's sold in and counts at your rate, with Get today's rate when you ask
+- **Money lent, borrowed and paid back** shows in Activity and Home's Recent on its day, in no total, like a transfer
+- **Months follow the budget's start day** (#96) in Insights and Activity, and **Insights opens on the range picked last time** (#100)
+- **Categories can be starred and put in your own order** (#93), and Needs, Wants or Savings alone is enough to save (#92)
+- **Detected payments** keep a foreign amount in its currency, and ATM cash, a card's bill and money to your own account become transfers
+- **Samsung One UI 7+:** the Glass widgets blur what's behind them (#99)
+- Sound levels you can tell apart, haptics that rise from Low to High on every phone, and a goal's long amount stays inside its ring
+- Fixed: opening an entry to change it could close the app on some phones
+
 ## 1.11.0
 
 Transfers, Insights, own and owe, and a dial for every amount. It installs over 1.10.1 or any 1.11.0 pre-release and keeps your data. Thank you to everyone who tested the pre-releases ([#90](https://github.com/saisaharsh3/Leftovers/issues/90)).
