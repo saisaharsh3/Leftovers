@@ -31,6 +31,8 @@ private suspend fun autoAdd(
     body: String,
     suggestionId: Long,
 ): Boolean {
+    // Money between your own accounts, or in another currency, waits on Home for a look.
+    if (parsed.move != null || (parsed.currency != null && parsed.currency != s.currencyCode)) return false
     val owed = container.planning.debts.first().openBalances().filter { it.netMinor != 0L }
     if (!AutoAdd.allowed(s.smsAutoAdd, s.smsAutoMaxMinor, parsed.amountMinor, parsed.isIncome, parsed.merchant, owed)) return false
     val today = LocalDate.now().toEpochDay()
@@ -89,12 +91,13 @@ class SmsReceiver : BroadcastReceiver() {
                     }
                 }
                 // The user's own keywords count too, for banks the built-in words miss.
-                val check = SmsParser.check(body, s.detectionKeywords)
+                val check = SmsParser.check(body, s.detectionKeywords, s.currencyCode)
                 // One the rules couldn't read (not an OTP or offer they skipped): the phone's own AI tries, where there is
                 // one. Android lets it answer only while Leftovers is open.
                 val byAi = if (check.parsed == null && !check.reason.startsWith("Skipped")) com.leftovers.app.ai.OnDevice.readPayment(body) else null
                 val parsed = check.parsed ?: byAi
                 if (parsed != null) {
+                    val accounts = container.accounts.accounts.first()
                     val suggestionId = container.sms.addReturningId(
                         SmsSuggestion(
                             amountMinor = parsed.amountMinor,
@@ -104,17 +107,20 @@ class SmsReceiver : BroadcastReceiver() {
                             // Keep only a fingerprint for de-duplication, never the message itself
                             // (bank SMS carry account digits and balances).
                             body = fingerprint(body),
-                            // Just the last digits, to pick the matching account.
-                            accountDigits = SmsParser.accountDigits(body),
+                            // Just the last digits, to pick the matching account; for a move, the one it left.
+                            accountDigits = if (parsed.move != null) parsed.fromDigits else SmsParser.accountDigits(body),
                             isIncome = parsed.isIncome,
-                            // By its last digits or its name ("your HBL A/C"); only the id is kept.
-                            accountId = container.accounts.accounts.first().matchFor(body)?.id,
+                            // By its last digits or its name ("your HBL A/C"); only the id is kept. Not the card a bill paid.
+                            accountId = accounts.matchFor(body)?.takeIf { parsed.move == null || !it.matchesDigits(parsed.toDigits) }?.id,
+                            currency = parsed.currency?.takeIf { it != s.currencyCode },
+                            move = parsed.move?.name,
+                            toDigits = parsed.toDigits,
                         ),
                     )
                     val added = suggestionId != null
                     // Switched on: small spending is added now instead of waiting on Home to be checked.
                     val auto = added && autoAdd(container, s, parsed, body, suggestionId!!)
-                    val amount = (if (parsed.isIncome) "income " else "") + Money(s.currencyCode).format(parsed.amountMinor)
+                    val amount = (if (parsed.isIncome) "income " else "") + Money(parsed.currency ?: s.currencyCode).format(parsed.amountMinor)
                     val how = if (byAi != null) " (read by this phone's AI)" else ""
                     DetectionLog.add(context, "SMS", sender, if (auto) "Added $amount automatically$how" else if (added) "Suggested $amount$how" else "$amount was already logged or suggested")
                 } else if (MoneyText.find(body) != null) {

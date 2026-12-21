@@ -13,6 +13,25 @@ data class BudgetCycle(val month: YearMonth, val start: LocalDate, val end: Loca
 }
 
 /**
+ * Months that start on [startDay] (1 to 28), like the budget's (#96): with the 10th, December runs 10 Dec to 9 Jan.
+ * With the 1st, they're calendar months.
+ */
+object BudgetMonths {
+    fun day(startDay: Int) = startDay.coerceIn(1, 28)
+
+    /** The month [date] counts in: the one whose start day it's on or after. */
+    fun of(date: LocalDate, startDay: Int): YearMonth =
+        if (date.dayOfMonth >= day(startDay)) YearMonth.from(date) else YearMonth.from(date).minusMonths(1)
+
+    fun start(month: YearMonth, startDay: Int): LocalDate = month.atDay(day(startDay))
+    fun end(month: YearMonth, startDay: Int): LocalDate = month.plusMonths(1).atDay(day(startDay)).minusDays(1)
+
+    /** The start day Insights and Activity use: the budget's, for a budget by the month or year; otherwise the 1st. */
+    fun startDayOf(plan: BudgetPlan): Int =
+        if (plan.mode == BudgetMode.MONTHLY || plan.mode == BudgetMode.YEARLY) day(plan.startDay) else 1
+}
+
+/**
  * [RANGE]: one amount for dates the user picks, like two weeks or a trip (#34). [PERIOD]: one amount for every so many
  * days, starting on a payday, for people paid weekly or every two weeks (#45).
  */
@@ -183,6 +202,13 @@ data class BudgetPlan(
      */
     fun coversCalendarMonth(month: YearMonth): Boolean =
         isSet && (mode == BudgetMode.MONTHLY || mode == BudgetMode.YEARLY) && cycle(month).start == month.atDay(1)
+
+    /**
+     * [month]'s budget for figures over months that start on [startDay] (#96): the budget month's, when its months
+     * start that day too; 0 when they don't, or it isn't a budget by the month or year.
+     */
+    fun budgetForMonthFrom(month: YearMonth, startDay: Int, items: List<TransactionItem>): Long =
+        if (isSet && (mode == BudgetMode.MONTHLY || mode == BudgetMode.YEARLY) && startDay.coerceIn(1, 28) == firstDay) budgetFor(month, items) else 0
 
     /** [month]'s budget for a calendar month's figures, or 0 when it isn't one ([coversCalendarMonth]). */
     fun calendarMonthBudget(month: YearMonth, items: List<TransactionItem>): Long =

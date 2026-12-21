@@ -1270,7 +1270,14 @@ fun SettingsScreen(
                                     listOf(0, 1, 2),
                                     s.soundLevel,
                                     { listOf("Quiet", "Normal", "Loud")[it] },
-                                    viewModel::setSoundLevel,
+                                    { level ->
+                                        viewModel.setSoundLevel(level)
+                                        // A moment later, the save's chime at the new level, so the choice can be heard.
+                                        com.leftovers.app.ui.components.Sounds.level = level
+                                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                            com.leftovers.app.ui.components.Sounds.play(com.leftovers.app.ui.components.Sounds.Kind.CONFIRM)
+                                        }, 220)
+                                    },
                                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                                 )
                             }

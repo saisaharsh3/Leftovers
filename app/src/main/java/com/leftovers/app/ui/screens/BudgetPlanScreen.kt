@@ -489,7 +489,7 @@ fun BudgetPlanScreen(
                                     Text("Pick Needs, Wants or Savings first", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        "When adding an expense, choose the group, then one of its categories.",
+                                        "When adding an expense, choose the group. A category in it is optional.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                     )

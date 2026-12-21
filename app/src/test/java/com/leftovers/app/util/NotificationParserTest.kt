@@ -6,15 +6,15 @@ import org.junit.Test
 
 class NotificationParserTest {
     @Test fun paymentsGoingOut() {
-        assertEquals(SmsParser.Parsed(250_00, "Swiggy"), NotificationParser.parse("₹250 paid to Swiggy", "Payment successful"))
-        assertEquals(SmsParser.Parsed(1_200_00, "Arjun Kumar"), NotificationParser.parse("Payment successful", "Paid ₹1,200 to Arjun Kumar"))
-        assertEquals(SmsParser.Parsed(99_50, "Blinkit"), NotificationParser.parse("FamApp", "You paid ₹99.50 to Blinkit using FamApp"))
+        assertEquals(SmsParser.Parsed(250_00, "Swiggy", currency = "INR"), NotificationParser.parse("₹250 paid to Swiggy", "Payment successful"))
+        assertEquals(SmsParser.Parsed(1_200_00, "Arjun Kumar", currency = "INR"), NotificationParser.parse("Payment successful", "Paid ₹1,200 to Arjun Kumar"))
+        assertEquals(SmsParser.Parsed(99_50, "Blinkit", currency = "INR"), NotificationParser.parse("FamApp", "You paid ₹99.50 to Blinkit using FamApp"))
     }
 
     @Test fun moneyComingIn() {
-        assertEquals(SmsParser.Parsed(500_00, "Priya", isIncome = true), NotificationParser.parse("Priya sent you ₹500", "Tap to view"))
-        assertEquals(SmsParser.Parsed(300_00, "Rahul S", isIncome = true), NotificationParser.parse("Money received", "Rahul S paid you ₹300"))
-        assertEquals(SmsParser.Parsed(2_000_00, "Nick", isIncome = true), NotificationParser.parse("Received ₹2,000", "from Nick on UPI"))
+        assertEquals(SmsParser.Parsed(500_00, "Priya", isIncome = true, currency = "INR"), NotificationParser.parse("Priya sent you ₹500", "Tap to view"))
+        assertEquals(SmsParser.Parsed(300_00, "Rahul S", isIncome = true, currency = "INR"), NotificationParser.parse("Money received", "Rahul S paid you ₹300"))
+        assertEquals(SmsParser.Parsed(2_000_00, "Nick", isIncome = true, currency = "INR"), NotificationParser.parse("Received ₹2,000", "from Nick on UPI"))
     }
 
     @Test fun offersRemindersAndRequestsAreSkipped() {

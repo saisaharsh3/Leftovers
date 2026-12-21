@@ -247,6 +247,12 @@ data class SmsSuggestion(
     @ColumnInfo(defaultValue = "0") val isIncome: Boolean = false,
     /** The account the message matched, by its last digits or its name (see [matchFor]). */
     val accountId: Long? = null,
+    /** The currency the amount is in, when it isn't the app's ("USD 12.99 spent"): [amountMinor] is in it. */
+    val currency: String? = null,
+    /** Money between your own accounts ([com.leftovers.app.util.SmsParser.Move]'s name): offered as a transfer. */
+    val move: String? = null,
+    /** For a [move], the last digits of the account or card it went to. */
+    val toDigits: String? = null,
 ) {
     companion object {
         const val SOURCE_SMS = "sms"

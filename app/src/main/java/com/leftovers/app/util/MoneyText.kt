@@ -30,8 +30,36 @@ object MoneyText {
     private const val NUMBER = """([0-9][0-9,. ' ]*[0-9]|[0-9])"""
 
     /** Currency before the number ("USD 12.50"), or after it ("12.50 USD"). Marks made of letters need word edges. */
-    private val before = Regex("""(?<![A-Za-z])(?:$markPattern)\s?$NUMBER""", RegexOption.IGNORE_CASE)
-    private val after = Regex("""$NUMBER\s?(?:$markPattern)(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+    private val before = Regex("""(?<![A-Za-z])($markPattern)\s?$NUMBER""", RegexOption.IGNORE_CASE)
+    private val after = Regex("""$NUMBER\s?($markPattern)(?![A-Za-z])""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Symbols that name one currency. "$", "Rs", "¥" and "kr" are written for several, so they name none: an
+     * amount written that way is taken to be in the app's own currency, as before.
+     */
+    private val symbolCodes = mapOf(
+        "₹" to "INR", "€" to "EUR", "euro" to "EUR", "euros" to "EUR", "£" to "GBP", "us$" to "USD", "s$" to "SGD", "a$" to "AUD",
+        "c$" to "CAD", "hk$" to "HKD", "nt$" to "TWD", "r$" to "BRL", "₩" to "KRW", "₱" to "PHP", "฿" to "THB", "₫" to "VND",
+        "₦" to "NGN", "₺" to "TRY", "₽" to "RUB", "₴" to "UAH", "₪" to "ILS", "zł" to "PLN", "kč" to "CZK", "₸" to "KZT",
+        "₾" to "GEL", "₼" to "AZN", "₵" to "GHS", "৳" to "BDT", "tk" to "BDT", "tk." to "BDT", "rm" to "MYR", "rp" to "IDR",
+        "ksh" to "KES", "rmb" to "CNY", "dh" to "AED", "dhs" to "AED",
+    )
+    private val codeSet = codes.toSet()
+
+    /** The ISO code a currency mark names, or null when it doesn't name just one. */
+    internal fun codeOf(mark: String): String? {
+        val m = mark.lowercase()
+        return symbolCodes[m] ?: m.takeIf { it in codeSet }?.uppercase()
+    }
+
+    /** An amount and the currency it was written in; null [currency] when the message doesn't say which. */
+    data class Amount(val minor: Long, val currency: String?)
+
+    /** Every amount with its place in [text] and its mark. */
+    private fun found(text: String): List<Triple<Int, String, String>> =
+        (before.findAll(text).map { Triple(it.range.first, it.groupValues[1], it.groupValues[2]) } +
+            after.findAll(text).map { Triple(it.range.first, it.groupValues[2], it.groupValues[1]) })
+            .sortedBy { it.first }.toList()
 
     /** The first amount in [text], in minor units (e.g. paise or cents), or null. */
     fun find(text: String): Long? = all(text).firstOrNull()
@@ -43,25 +71,30 @@ object MoneyText {
      * The amount paid in a bank message: the first one not labelled as a balance or limit, so "Avl Bal Rs.12,000
      * after debit of Rs.500" is 500. When every amount is labelled so, the first one.
      */
-    fun paid(text: String): Long? {
-        val found = (before.findAll(text).map { it.range.first to it.groupValues[1] } + after.findAll(text).map { it.range.first to it.groupValues[1] })
-            .sortedBy { it.first }.toList()
-        val first = found.firstOrNull { (at, _) -> !balanceLabel.containsMatchIn(text.substring((at - 24).coerceAtLeast(0), at)) } ?: found.firstOrNull()
-        return first?.let { toMinor(it.second) }
+    fun paid(text: String): Long? = paidAmount(text)?.minor
+
+    /**
+     * As [paid], with the currency it was written in. A card used abroad often names both ("USD 12.99 spent ...
+     * INR 1,085.20 charged"): then the amount in [home], the app's currency, is what left the account.
+     */
+    fun paidAmount(text: String, home: String? = null): Amount? {
+        val paid = found(text).filter { (at, _, _) -> !balanceLabel.containsMatchIn(text.substring((at - 24).coerceAtLeast(0), at)) }
+            .ifEmpty { found(text).take(1) }
+            .mapNotNull { (_, mark, n) -> toMinor(n)?.let { Amount(it, codeOf(mark)) } }
+        val first = paid.firstOrNull() ?: return null
+        if (home != null && first.currency != null && first.currency != home) paid.firstOrNull { it.currency == home }?.let { return it }
+        return first
     }
 
     /** Every amount in [text], in the order they appear. */
-    fun all(text: String): List<Long> =
-        (before.findAll(text).map { it.range.first to it.groupValues[1] } + after.findAll(text).map { it.range.first to it.groupValues[1] })
-            .sortedBy { it.first }
-            .mapNotNull { (_, n) -> toMinor(n) }
-            .toList()
+    fun all(text: String): List<Long> = found(text).mapNotNull { (_, _, n) -> toMinor(n) }
 
-    /** Amount right after a total-like word, e.g. "Order total: $12.50", or null. */
-    fun after(label: Regex, text: String): Long? {
+    /** Amount right after a total-like word, with its currency, e.g. "Order total: $12.50", or null. */
+    fun amountAfter(label: Regex, text: String): Amount? {
         val m = label.find(text) ?: return null
-        return find(text.substring(m.range.last + 1).take(40))
+        return paidAmount(text.substring(m.range.last + 1).take(40))
     }
+
 
     /** "1,250.50" → 125050; "1.250,50" (comma decimals) → 125050; "50.000" (dot thousands) → 5000000. */
     fun toMinor(raw: String): Long? {
