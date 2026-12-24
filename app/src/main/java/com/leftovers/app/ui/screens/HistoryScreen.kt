@@ -479,9 +479,9 @@ fun HistoryScreen(
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     renaming?.let { group ->
         val undo = com.leftovers.app.ui.components.LocalUndo.current
-        RenameGroupSheet(group, state.bags, onDismiss = { renaming = null }, onRename = { to ->
+        RenameGroupSheet(group, state.bags, state.bagTotals, onDismiss = { renaming = null }, onRename = { to ->
             renaming = null
-            viewModel.renameGroup(group, to) { back -> undo.show("$group is now $to", back) }
+            viewModel.renameGroup(group, to) { back -> undo.show("$group is now $to", Lucide.Pencil, back) }
         })
     }
     // A correction to a balance, opened to change or delete (#104).
