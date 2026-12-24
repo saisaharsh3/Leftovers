@@ -17,6 +17,17 @@ class NotificationParserTest {
         assertEquals(SmsParser.Parsed(2_000_00, "Nick", isIncome = true, currency = "INR"), NotificationParser.parse("Received ₹2,000", "from Nick on UPI"))
     }
 
+    @Test fun ownKeywordsWorkForPaymentAppsToo() {
+        // A Brazilian Pix notification: nothing in it says "paid" in English, until "Pix" is added as a keyword (#103).
+        val title = "Pix enviado"
+        val text = "R$ 50,00 para Joao Silva"
+        assertNull(NotificationParser.parse(title, text))
+        val p = NotificationParser.parse(title, text, listOf("Pix"), "BRL")
+        assertEquals(50_00L, p?.amountMinor)
+        // Keywords don't let offers through.
+        assertNull(NotificationParser.parse("Pix: ganhe R$ 10 cashback", "Offer for you", listOf("Pix"), "BRL"))
+    }
+
     @Test fun offersRemindersAndRequestsAreSkipped() {
         assertNull(NotificationParser.parse("Get ₹100 cashback!", "On your first payment with Paytm"))
         assertNull(NotificationParser.parse("Your electricity bill of ₹1,240 is due", "Pay now to avoid late fees"))
