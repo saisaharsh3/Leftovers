@@ -75,6 +75,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET bag = :bag WHERE id IN (:ids) OR splitOf IN (:ids)")
     suspend fun setBag(ids: List<Long>, bag: String?)
 
+    @Query("SELECT id FROM transactions WHERE bag = :bag")
+    suspend fun idsInBag(bag: String): List<Long>
+
     @Query("SELECT receiptPath FROM transactions WHERE receiptPath IS NOT NULL")
     suspend fun receiptPaths(): List<String>
 }

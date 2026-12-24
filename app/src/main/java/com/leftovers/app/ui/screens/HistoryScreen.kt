@@ -409,6 +409,18 @@ class HistoryViewModel(
         viewModelScope.launch { accountRepository.deleteCorrection(k) }
     }
 
+    /** Renames the group being looked at (#102) and keeps looking at it; [done] gets the Undo. */
+    fun renameGroup(from: String, to: String, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            val undo = repository.renameBag(from, to)
+            filters.value = filters.value.copy(bag = to)
+            done {
+                undo()
+                filters.value = filters.value.copy(bag = from)
+            }
+        }
+    }
+
     fun setFilters(value: ActivityFilters) {
         if (value.allTime != filters.value.allTime) viewModelScope.launch { settingsRepository.setActivityAllTime(value.allTime) }
         filters.value = value
@@ -463,6 +475,15 @@ fun HistoryScreen(
     })
     // Holding an entry picks it; then a tap picks more, to group, delete or change them together (#102).
     val picking = rememberPicking()
+    // The group being looked at, to rename (#102).
+    var renaming by rememberSaveable { mutableStateOf<String?>(null) }
+    renaming?.let { group ->
+        val undo = com.leftovers.app.ui.components.LocalUndo.current
+        RenameGroupSheet(group, state.bags, onDismiss = { renaming = null }, onRename = { to ->
+            renaming = null
+            viewModel.renameGroup(group, to) { back -> undo.show("$group is now $to", back) }
+        })
+    }
     // A correction to a balance, opened to change or delete (#104).
     var correctionOpen by remember { mutableStateOf<com.leftovers.app.data.BalanceCorrection?>(null) }
     val fullAccounts by viewModel.fullAccounts.collectAsStateWithLifecycle()
@@ -598,7 +619,18 @@ fun HistoryScreen(
                         // On the Income tab the card leads with income instead of spending.
                         val incomeView = state.filter == TypeFilter.INCOME
                         val what = if (incomeView) "Income" else "Spent"
-                        Text(
+                        val label = @Composable { text: String ->
+                            Text(text, style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                        }
+                        // Looking in a group: its name can be changed from here (#102).
+                        if (state.filters.bag != null && state.query.isBlank()) Row(
+                            Modifier.pressable({ renaming = state.filters.bag }, pressedScale = 0.97f).padding(end = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            label("$what in ${state.filters.bag}")
+                            Spacer(Modifier.width(6.dp))
+                            androidx.compose.material3.Icon(Lucide.Pencil, contentDescription = "Rename the group", tint = c.textTertiary, modifier = Modifier.size(14.dp))
+                        } else Text(
                             when {
                                 state.query.isNotBlank() -> "$what in results"
                                 state.filters.bag != null -> "$what in ${state.filters.bag}"
