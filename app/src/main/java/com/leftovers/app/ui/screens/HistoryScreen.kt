@@ -150,6 +150,8 @@ data class DayGroup(
     val date: LocalDate, val items: List<TransactionItem>, val label: String? = null, val transfers: List<TransferLine> = emptyList(),
     /** Money lent, borrowed or paid back that day: like transfers, never spending or income. */
     val loans: List<com.leftovers.app.data.Debt> = emptyList(),
+    /** Corrections to a balance that day (#104): they move a balance, and are in no total either. */
+    val corrections: List<com.leftovers.app.data.BalanceCorrection> = emptyList(),
 )
 
 /** Entries drawn at a time in Activity's list. */
@@ -165,7 +167,7 @@ internal fun firstEntries(groups: List<DayGroup>, limit: Int): List<DayGroup> {
     for (g in groups) {
         if (count >= limit) break
         val room = limit - count
-        val size = g.items.size + g.transfers.size + g.loans.size
+        val size = g.items.size + g.transfers.size + g.loans.size + g.corrections.size
         if (size <= room || groups.size > 1) {
             kept += g
             count += size
@@ -251,7 +253,7 @@ data class HistoryUiState(
 
 class HistoryViewModel(
     private val repository: TransactionRepository,
-    accountRepository: AccountRepository,
+    private val accountRepository: AccountRepository,
     planning: PlanningRepository,
     private val settingsRepository: com.leftovers.app.data.SettingsRepository,
 ) : ViewModel() {
@@ -277,9 +279,13 @@ class HistoryViewModel(
 
     val state: StateFlow<HistoryUiState> =
         combine(
-            combine(repository.allTransactions, accountRepository.accounts, settings.settings.map { it.splitsAsOneBill to com.leftovers.app.data.BudgetMonths.startDayOf(it.plan) }.distinctUntilChanged(), planning.debts, accountRepository.transfers) { a, b, c, d, e -> Books(a, b, c.first, d, e, c.second) },
+            combine(
+                repository.allTransactions, accountRepository.accounts,
+                settings.settings.map { it.splitsAsOneBill to com.leftovers.app.data.BudgetMonths.startDayOf(it.plan) }.distinctUntilChanged(),
+                planning.debts, combine(accountRepository.transfers, accountRepository.corrections) { t, k -> t to k },
+            ) { a, b, c, d, e -> Books(a, b, c.first, d, e.first, c.second, e.second) },
             month, filter, query, filters,
-        ) { (all, accountList, oneBill, debts, transfers, sd), asked, f, q, fl ->
+        ) { (all, accountList, oneBill, debts, transfers, sd, corrections), asked, f, q, fl ->
             // Months run from the budget's start day (#96); before it, "this month" is still last month's.
             val m = minOf(asked, com.leftovers.app.data.BudgetMonths.of(LocalDate.now(), sd))
             val monthItems = all.filter { com.leftovers.app.data.BudgetMonths.of(it.date, sd) == m }
@@ -330,6 +336,13 @@ class HistoryViewModel(
                 .filter { fl.accountIds.isEmpty() || it.accountId in fl.accountIds }
                 .filter { d -> words.all { w -> "money owed lent borrowed paid back ${d.movedTitle} ${d.note}".lowercase().contains(w) } }
                 .filter { d -> q.isBlank() || parsed.allows(kotlin.math.abs(d.amountMinor), LocalDate.ofEpochDay(d.epochDay)) }
+            // Corrections to a balance (#104), on their day, the same way.
+            val fixed = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.grouped) emptyList()
+            else corrections
+                .filter { if (q.isNotBlank() || fl.allTime) true else com.leftovers.app.data.BudgetMonths.of(LocalDate.ofEpochDay(it.epochDay), sd) == m }
+                .filter { fl.accountIds.isEmpty() || it.accountId in fl.accountIds }
+                .filter { k -> words.all { w -> "correction corrected balance ${names[k.accountId].orEmpty()} ${k.note}".lowercase().contains(w) } }
+                .filter { k -> q.isBlank() || parsed.allows(kotlin.math.abs(k.amountMinor), LocalDate.ofEpochDay(k.epochDay)) }
             HistoryUiState(
                 month = m,
                 startDay = sd,
@@ -340,8 +353,9 @@ class HistoryViewModel(
                     val byDay = filtered.groupBy { it.epochDay }
                     val movedByDay = moved.groupBy { it.transfer.epochDay }
                     val lentByDay = lent.groupBy { it.epochDay }
-                    (byDay.keys + movedByDay.keys + lentByDay.keys).distinct().sortedDescending().map { day ->
-                        DayGroup(LocalDate.ofEpochDay(day), byDay[day].orEmpty(), transfers = movedByDay[day].orEmpty(), loans = lentByDay[day].orEmpty())
+                    val fixedByDay = fixed.groupBy { it.epochDay }
+                    (byDay.keys + movedByDay.keys + lentByDay.keys + fixedByDay.keys).distinct().sortedDescending().map { day ->
+                        DayGroup(LocalDate.ofEpochDay(day), byDay[day].orEmpty(), transfers = movedByDay[day].orEmpty(), loans = lentByDay[day].orEmpty(), corrections = fixedByDay[day].orEmpty())
                     }
                 } else {
                     // By amount: one list. A split bill counts as its whole amount and keeps its parts under it.
@@ -377,6 +391,24 @@ class HistoryViewModel(
     fun setMonth(value: YearMonth) { month.value = value }
     fun setFilter(value: TypeFilter) { filter.value = value }
     fun setQuery(value: String) { query.value = value }
+    private val rates: StateFlow<Map<String, String>> =
+        settings.settings.map { it.foreignRates }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** The accounts as they are, for corrections shown in their own currency. */
+    val fullAccounts: StateFlow<List<com.leftovers.app.data.AccountWithBalance>> =
+        accountRepository.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), accountRepository.lastAccounts)
+
+    /** The rate an account in [code] is counted at, for a correction changed in it. */
+    fun rateFor(code: String): String? = rates.value[code]
+
+    fun saveCorrection(k: com.leftovers.app.data.BalanceCorrection) {
+        viewModelScope.launch { accountRepository.saveCorrection(k) }
+    }
+
+    fun deleteCorrection(k: com.leftovers.app.data.BalanceCorrection) {
+        viewModelScope.launch { accountRepository.deleteCorrection(k) }
+    }
+
     fun setFilters(value: ActivityFilters) {
         if (value.allTime != filters.value.allTime) viewModelScope.launch { settingsRepository.setActivityAllTime(value.allTime) }
         filters.value = value
@@ -431,6 +463,26 @@ fun HistoryScreen(
     })
     // Holding an entry picks it; then a tap picks more, to group, delete or change them together (#102).
     val picking = rememberPicking()
+    // A correction to a balance, opened to change or delete (#104).
+    var correctionOpen by remember { mutableStateOf<com.leftovers.app.data.BalanceCorrection?>(null) }
+    val fullAccounts by viewModel.fullAccounts.collectAsStateWithLifecycle()
+    correctionOpen?.let { k ->
+        val undo = com.leftovers.app.ui.components.LocalUndo.current
+        val account = fullAccounts.firstOrNull { it.id == k.accountId }
+        val app = LocalMoney.current
+        CorrectionEditor(
+            k, account?.name ?: "Account",
+            money = account?.currency?.let { com.leftovers.app.util.Money(it, app.exact) } ?: app,
+            rate = account?.currency?.let { viewModel.rateFor(it) },
+            onDismiss = { correctionOpen = null },
+            onSave = { viewModel.saveCorrection(it); correctionOpen = null },
+            onDelete = {
+                correctionOpen = null
+                viewModel.deleteCorrection(k)
+                undo.show("Correction deleted") { viewModel.saveCorrection(k) }
+            },
+        )
+    }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(requestedFilter) {
         requestedFilter?.let {
@@ -696,6 +748,23 @@ fun HistoryScreen(
                                 },
                                 selected = debt.id in picking.loans,
                             )
+                        }
+                    }
+                }
+                // Corrections to a balance that day (#104), last: tapping one opens it to change or delete.
+                group.corrections.forEachIndexed { i, k ->
+                    item(key = "fix-${k.id}") {
+                        CardSlice(
+                            first = i == 0,
+                            last = i == group.corrections.lastIndex,
+                            modifier = Modifier
+                                .animateItem(fadeInSpec = tween(220), placementSpec = listMotion, fadeOutSpec = tween(160))
+                                .padding(top = if (i == 0 && (cards.isNotEmpty() || group.transfers.isNotEmpty() || group.loans.isNotEmpty())) 10.dp else 0.dp)
+                                .appear(groupIndex + 1),
+                        ) {
+                            if (i > 0) RowDivider(inset = 74.dp)
+                            val account = fullAccounts.firstOrNull { it.id == k.accountId }
+                            CorrectionRow(k, account, onClick = { if (!picking.active) correctionOpen = k })
                         }
                     }
                 }
@@ -1156,7 +1225,27 @@ private data class Books(
     val debts: List<com.leftovers.app.data.Debt>,
     val transfers: List<com.leftovers.app.data.Transfer>,
     val startDay: Int,
+    val corrections: List<com.leftovers.app.data.BalanceCorrection> = emptyList(),
 )
+
+/** A correction to an account's balance (#104): neutral like a transfer, with + or − for what it did to it. */
+@Composable
+fun CorrectionRow(correction: com.leftovers.app.data.BalanceCorrection, account: com.leftovers.app.data.AccountWithBalance?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    val app = LocalMoney.current
+    val money = account?.currency?.let { com.leftovers.app.util.Money(it, app.exact) } ?: app
+    val amount = correction.nativeMinor ?: correction.amountMinor
+    com.leftovers.app.ui.components.ListRow(
+        title = "${account?.name ?: "Balance"} corrected",
+        modifier = modifier,
+        onClick = onClick,
+        subtitle = listOf("Correction", correction.note).filter { it.isNotBlank() }.joinToString(" · "),
+        leading = { com.leftovers.app.ui.components.IconTile(Lucide.SlidersHorizontal, c.textSecondary, size = 42.dp) },
+        trailing = {
+            Text((if (amount < 0) "−" else "+") + money.format(kotlin.math.abs(amount)), style = MaterialTheme.typography.titleSmall, color = c.textSecondary)
+        },
+    )
+}
 
 /**
  * Money lent, borrowed or paid back, in Activity and Home's Recent: neither spending nor income, so it's shown in a

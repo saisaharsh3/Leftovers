@@ -61,6 +61,8 @@ data class Book(
     val goals: List<Goal> = emptyList(),
     val deposits: List<GoalDeposit> = emptyList(),
     val debts: List<Debt> = emptyList(),
+    /** Corrections to balances made on the phone (#104), kept so a backup saved here still has them. */
+    val corrections: List<com.leftovers.app.data.BalanceCorrection> = emptyList(),
     val deleted: List<DeletedTransaction> = emptyList(),
     /** Entries deleted or changed here, so Sync takes them off the other devices too. */
     val removed: List<SyncRemoved.Removed> = emptyList(),

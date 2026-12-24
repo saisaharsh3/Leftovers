@@ -192,17 +192,18 @@ class StatsViewModel(
     accounts: com.leftovers.app.data.AccountRepository,
 ) : ViewModel() {
     private val filter = MutableStateFlow(StatsFilter())
-    private val money = combine(accounts.accounts, accounts.transfers, planning.debts, planning.recurring) { a, t, d, r -> Books(a, t, d, r) }
+    private val money = combine(accounts.accounts, accounts.transfers, planning.debts, planning.recurring, accounts.corrections) { a, t, d, r, k -> Books(a, t, d, r, k) }
 
     private data class Books(
         val accounts: List<com.leftovers.app.data.AccountWithBalance>,
         val transfers: List<com.leftovers.app.data.Transfer>,
         val debts: List<com.leftovers.app.data.Debt>,
         val recurring: List<com.leftovers.app.data.RecurringItem>,
+        val corrections: List<com.leftovers.app.data.BalanceCorrection>,
     )
 
     val state: StateFlow<StatsUiState> =
-        combine(repository.allTransactions, settings.settings, filter, money) { everything, s, f, (accountList, transfers, debts, recurring) ->
+        combine(repository.allTransactions, settings.settings, filter, money) { everything, s, f, (accountList, transfers, debts, recurring, corrections) ->
             val today = LocalDate.now()
             // Months start on the budget's start day (#96), so Insights and Plan count the same days.
             val sd = com.leftovers.app.data.BudgetMonths.startDayOf(s.plan)
@@ -303,7 +304,7 @@ class StatsViewModel(
                 max = ofType.maxByOrNull { it.amountMinor },
                 items = ofType,
                 trends = if (p.kind == PeriodKind.MONTH && categoryIds.isEmpty()) spendingTrends(all, m, type, Money(s.currencyCode)::formatWhole, today, sd) else emptyList(),
-                balance = balanceHistory(counted, everything, transfers, debts, maxOf(start, oldest ?: start), end, today = today),
+                balance = balanceHistory(counted, everything, transfers, debts, maxOf(start, oldest ?: start), end, today = today, corrections = corrections),
                 inOut = monthlyInOut(all, firstMonth, lastMonth, msd),
                 categoryIds = categoryIds,
                 categoryOptions = options,

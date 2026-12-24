@@ -29,6 +29,17 @@ class StoreTest {
     }
 
     @Test
+    fun aCorrectionFromThePhoneMovesTheBalanceAndIsKeptInTheBackup() {
+        val s = tempStore().apply { demo() }
+        val fix = com.leftovers.app.data.BalanceCorrection(id = 7, accountId = 1, amountMinor = 4_250, epochDay = nov10, note = "Missed entries", createdAt = 5)
+        s.save(s.view.value.book.copy(corrections = listOf(fix)))
+        // Cash: −12.50 lunch, +50 transfer, −20 lent to Sam, +42.50 corrected.
+        assertEquals(-1250L + 5_000 - 2_000 + 4_250, s.view.value.account(1)!!.balanceMinor)
+        val back = Codec.decode(Codec.encode(s.view.value.book, withPhotos = false, forThisComputer = false), File("unused"))
+        assertEquals(listOf(fix), back.corrections)
+    }
+
+    @Test
     fun balancesFollowEntriesTransfersAndMoneyLent() {
         val s = tempStore().apply { demo() }
         val v = s.view.value

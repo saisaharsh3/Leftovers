@@ -159,6 +159,8 @@ fun balanceHistory(
     accountId: Long? = null,
     today: LocalDate = LocalDate.now(),
     maxPoints: Int = 120,
+    /** Corrections to balances (#104): they move the line on their day, like everything else. */
+    corrections: List<BalanceCorrection> = emptyList(),
 ): List<BalancePoint> {
     val ids = if (accountId != null) setOf(accountId) else current.keys
     val last = minOf(to, today)
@@ -172,6 +174,7 @@ fun balanceHistory(
         if (it.fromAccountId in ids) add(it.epochDay, -it.amountMinor)
     }
     debts.forEach { if (it.accountId in ids) add(it.epochDay, -it.amountMinor) }
+    corrections.forEach { if (it.accountId in ids) add(it.epochDay, it.amountMinor) }
     // Today's balance includes everything, even entries dated later; take back what came after the last day shown.
     var balance = ids.sumOf { current[it] ?: 0L } - change.filterKeys { it > last.toEpochDay() }.values.sum()
     val days = ChronoUnit.DAYS.between(from, last).toInt() + 1

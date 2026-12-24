@@ -133,6 +133,11 @@ class BackupManager(
                         .put("day", t.epochDay).put("note", t.note).put("createdAt", t.createdAt)
                         .put("fromNative", t.fromNativeMinor ?: JSONObject.NULL).put("toNative", t.toNativeMinor ?: JSONObject.NULL)
                 }))
+                // Corrections to balances (#104); older versions don't know them and leave them be.
+                put("corrections", JSONArray(dao.corrections().map { k ->
+                    JSONObject().put("id", k.id).put("account", k.accountId).put("amount", k.amountMinor).put("day", k.epochDay)
+                        .put("note", k.note).put("createdAt", k.createdAt).put("native", k.nativeMinor ?: JSONObject.NULL)
+                }))
                 put("repeatingTransfers", JSONArray(dao.repeatingTransfers().map { r ->
                     JSONObject().put("id", r.id).put("from", r.fromAccountId).put("to", r.toAccountId).put("amount", r.amountMinor)
                         .put("day", r.dayOfMonth).put("start", r.startMonth).put("lastPosted", r.lastPostedMonth ?: JSONObject.NULL)
@@ -271,6 +276,12 @@ class BackupManager(
                     fromNativeMinor = it.longOrNull("fromNative"), toNativeMinor = it.longOrNull("toNative"),
                 )
             }
+            val corrections = json.optJSONArray("corrections")?.objects().orEmpty().map {
+                com.leftovers.app.data.BalanceCorrection(
+                    it.getLong("id"), it.getLong("account"), it.getLong("amount"), it.getLong("day"), it.optString("note"),
+                    it.optLong("createdAt", System.currentTimeMillis()), nativeMinor = it.longOrNull("native"),
+                )
+            }
             val repeatingTransfers = json.optJSONArray("repeatingTransfers")?.objects().orEmpty().map {
                 RepeatingTransfer(
                     it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getInt("day"), it.getString("start"),
@@ -348,6 +359,8 @@ class BackupManager(
                         // Repeating transfers already here (the same id) are kept; their accounts must be here too.
                         val accountIds = dao.accounts().map { a -> a.id }.toSet()
                         dao.insertRepeatingTransfers(repeatingTransfers.filter { r -> r.fromAccountId in accountIds && r.toAccountId in accountIds })
+                        // Corrections already here (the same id) are kept, like repeating transfers.
+                        dao.insertCorrections(corrections.filter { k -> k.accountId in accountIds })
                         dao.insertGoals(this.goals)
                         dao.insertDeposits(this.deposits)
                         dao.insertDebts(this.debts)
@@ -367,6 +380,7 @@ class BackupManager(
                 dao.clearDeposits()
                 dao.clearGoals()
                 dao.clearRepeatingTransfers()
+                dao.clearCorrections()
                 dao.clearTransfers()
                 dao.clearTransactions()
                 dao.clearRecurring()
@@ -377,6 +391,7 @@ class BackupManager(
                 dao.insertTransactions(transactions)
                 dao.insertTransfers(transfers)
                 dao.insertRepeatingTransfers(repeatingTransfers)
+                dao.insertCorrections(corrections.filter { k -> accounts.any { it.id == k.accountId } })
                 dao.insertRecurring(recurring)
                 dao.insertGoals(goals)
                 dao.insertDeposits(deposits)

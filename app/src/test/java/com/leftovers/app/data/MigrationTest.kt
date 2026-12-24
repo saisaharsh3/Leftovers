@@ -186,4 +186,18 @@ class MigrationTest {
             assertTrue(it.isNull(1))
         }
     }
+
+    @Test fun version42KeepsBalancesAndAddsCorrections() {
+        helper.createDatabase(name, 41).apply {
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (1, 'Bank', 'landmark', 0, 500000, 0, NULL, NULL, NULL, 0, 0, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 42, true, *ALL_MIGRATIONS)
+        db.execSQL("INSERT INTO balance_corrections (accountId, amountMinor, epochDay, note, createdAt) VALUES (1, -14500, 20000, 'Missed', 0)")
+        db.query("SELECT openingMinor, (SELECT SUM(amountMinor) FROM balance_corrections WHERE accountId = 1) FROM accounts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(500000L, it.getLong(0))
+            assertEquals(-14500L, it.getLong(1))
+        }
+    }
 }

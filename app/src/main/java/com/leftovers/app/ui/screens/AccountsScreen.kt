@@ -108,16 +108,24 @@ data class BalanceBreakdown(
      * account evens out and isn't here.
      */
     val settled: Long = 0,
+    /** Corrections to the balance (#104): what they add, less than nothing when they take away. */
+    val corrected: Long = 0,
     val entries: Int,
     /** Entries dated before the account was added, whose effect the opening balance may already include. */
     val olderCount: Int,
     val olderNet: Long,
 ) {
-    val balance: Long get() = opening + income - spent + transfersIn - transfersOut - lent + borrowed - settled
+    val balance: Long get() = opening + income - spent + transfersIn - transfersOut - lent + borrowed - settled + corrected
 }
 
 /** Where [account]'s balance comes from: the same sums the balance itself is made of (see AccountDao). */
-fun balanceBreakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt>): BalanceBreakdown {
+fun balanceBreakdown(
+    account: Account,
+    items: List<TransactionItem>,
+    transferList: List<Transfer>,
+    debtList: List<com.leftovers.app.data.Debt>,
+    corrections: List<com.leftovers.app.data.BalanceCorrection> = emptyList(),
+): BalanceBreakdown {
     val mine = items.filter { it.accountId == account.id }
     val here = debtList.filter { it.accountId == account.id }
     // Still open with someone, as lent or borrowed; a part paid on a bill not paid yet is settling, not lending.
@@ -133,6 +141,7 @@ fun balanceBreakdown(account: Account, items: List<TransactionItem>, transferLis
         lent = open.filter { it.amountMinor > 0 }.sumOf { it.amountMinor },
         borrowed = open.filter { it.amountMinor < 0 }.sumOf { -it.amountMinor },
         settled = (here - open.toSet()).sumOf { it.amountMinor },
+        corrected = corrections.filter { it.accountId == account.id }.sumOf { it.amountMinor },
         entries = mine.size,
         olderCount = older.size,
         olderNet = older.sumOf { if (it.type == TxType.INCOME) it.amountMinor else -it.amountMinor },
@@ -162,7 +171,20 @@ class AccountsViewModel(
         transactions.allTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun breakdown(account: Account, items: List<TransactionItem>, transferList: List<Transfer>, debtList: List<com.leftovers.app.data.Debt> = debts.value): BalanceBreakdown =
-        balanceBreakdown(account, items, transferList, debtList)
+        balanceBreakdown(account, items, transferList, debtList, corrections.value)
+
+    /** Corrections to balances (#104). */
+    val corrections: StateFlow<List<com.leftovers.app.data.BalanceCorrection>> =
+        repository.corrections.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Keeps [correction]; [onDone] gets the Undo, which takes it back. */
+    fun correct(correction: com.leftovers.app.data.BalanceCorrection, onDone: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch {
+            val id = repository.saveCorrection(correction)
+            val saved = correction.copy(id = if (correction.id == 0L) id else correction.id)
+            onDone { repository.deleteCorrection(saved) }
+        }
+    }
 
     // Starts with the accounts Home already has, so the page's first frame is the real one, not an empty list.
     val accounts: StateFlow<List<AccountWithBalance>> =
@@ -209,15 +231,12 @@ class AccountsViewModel(
         settings.settings.map { it.bankBalances }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /**
-     * Sets [account]'s balance to what its bank said, by moving its opening balance by the difference (entries stay
-     * as they are). [onDone] gets the Undo.
+     * Sets [account]'s balance to what its bank said, with a correction for the difference (#104), so it's clear
+     * later why the balance changed; entries stay as they are. [onDone] gets the Undo.
      */
     fun matchBank(account: AccountWithBalance, bankMinor: Long, onDone: (suspend () -> Unit) -> Unit) {
-        val before = account.toAccount()
-        viewModelScope.launch {
-            repository.saveAccount(before.copy(openingMinor = before.openingMinor + (bankMinor - account.balanceMinor)))
-            onDone { repository.saveAccount(before) }
-        }
+        val fix = com.leftovers.app.data.correctionTo(account, bankMinor, java.time.LocalDate.now().toEpochDay(), "Matched the bank") ?: return
+        correct(fix, onDone)
     }
 
     val defaultAccountId: StateFlow<Long> =
@@ -410,6 +429,8 @@ fun AccountsScreen(
     var moving by remember { mutableStateOf<Account?>(null) }
     // Tapping an account opens a card with its balance and latest entries; Edit there opens the editor.
     var viewing by remember { mutableStateOf<Long?>(null) }
+    // The account whose balance is being corrected (#104).
+    var correcting by remember { mutableStateOf<Long?>(null) }
     // Moving accounts up and down instead of opening them (#47).
     var arranging by remember { mutableStateOf(false) }
     var hidden by remember { mutableStateOf<Long?>(null) }
@@ -683,7 +704,7 @@ fun AccountsScreen(
                     Text("About ${money.formatWhole(a.balanceMinor)} converted. In and out below are in ${money.symbol}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, modifier = Modifier.privateAmount())
                 }
                 Text(
-                    "In ${money.formatWhole(b.income + b.transfersIn + b.borrowed + maxOf(0, -b.settled))} · Out ${money.formatWhole(b.spent + b.transfersOut + b.lent + maxOf(0, b.settled))}",
+                    "In ${money.formatWhole(b.income + b.transfersIn + b.borrowed + maxOf(0, -b.settled) + maxOf(0, b.corrected))} · Out ${money.formatWhole(b.spent + b.transfersOut + b.lent + maxOf(0, b.settled) + maxOf(0, -b.corrected))}",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                     modifier = Modifier.padding(top = 2.dp),
@@ -742,6 +763,22 @@ fun AccountsScreen(
                 if (accounts.size >= 2) SecondaryButton("Transfer", { close { onTransfer(a.id) } }, Modifier.weight(1f), icon = Lucide.ArrowRightLeft)
                 PrimaryButton("Edit", { close { editing = a.toAccount() } }, Modifier.weight(1.4f), icon = Lucide.Pencil)
             }
+            // Off from the bank (#104): set it right without counting it as spending or income.
+            Text(
+                "Balance off? Correct it",
+                style = MaterialTheme.typography.labelLarge,
+                color = c.textSecondary,
+                modifier = Modifier.align(Alignment.CenterHorizontally).pressable({ close { correcting = a.id } }).padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+
+    accounts.firstOrNull { it.id == correcting }?.let { a ->
+        val undo = LocalUndo.current
+        val rates by viewModel.rates.collectAsStateWithLifecycle()
+        CorrectBalanceSheet(a, a.currency?.let { rates[it] }, onDismiss = { correcting = null }) { fix ->
+            correcting = null
+            viewModel.correct(fix) { restore -> undo.show("${a.name} corrected", Lucide.Check) { restore() } }
         }
     }
 
@@ -1179,6 +1216,8 @@ private fun BalanceBreakdownCard(b: BalanceBreakdown, createdAt: Long) {
             // Bills paid later, income that came in later, and money paid back into another account.
             if (b.settled > 0) line("Settled with people", b.settled, "− ")
             if (b.settled < 0) line("Settled with people", -b.settled, "+ ")
+            if (b.corrected > 0) line("Corrections", b.corrected, "+ ")
+            if (b.corrected < 0) line("Corrections", -b.corrected, "− ")
             RowDivider(inset = 0.dp)
             Spacer(Modifier.height(4.dp))
             line("Balance", b.balance, "")

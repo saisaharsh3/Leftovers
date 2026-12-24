@@ -175,7 +175,8 @@ interface AccountDao {
                         FROM transactions t WHERE t.accountId = a.id), 0)
             + COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE toAccountId = a.id), 0)
             - COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE fromAccountId = a.id), 0)
-            - COALESCE((SELECT SUM(amountMinor) FROM debts WHERE accountId = a.id), 0) AS balanceMinor
+            - COALESCE((SELECT SUM(amountMinor) FROM debts WHERE accountId = a.id), 0)
+            + COALESCE((SELECT SUM(amountMinor) FROM balance_corrections WHERE accountId = a.id), 0) AS balanceMinor
         FROM accounts a ORDER BY a.position, a.id
         """,
     )
@@ -191,12 +192,14 @@ interface AccountDao {
             COALESCE((SELECT SUM(CASE WHEN t.type = 'INCOME' THEN t.foreignMinor ELSE -t.foreignMinor END)
                       FROM transactions t WHERE t.accountId = a.id AND t.foreignCurrency = a.currency), 0)
             + COALESCE((SELECT SUM(toNativeMinor) FROM transfers WHERE toAccountId = a.id AND toNativeMinor IS NOT NULL), 0)
-            - COALESCE((SELECT SUM(fromNativeMinor) FROM transfers WHERE fromAccountId = a.id AND fromNativeMinor IS NOT NULL), 0) AS inCurrency,
+            - COALESCE((SELECT SUM(fromNativeMinor) FROM transfers WHERE fromAccountId = a.id AND fromNativeMinor IS NOT NULL), 0)
+            + COALESCE((SELECT SUM(nativeMinor) FROM balance_corrections WHERE accountId = a.id AND nativeMinor IS NOT NULL), 0) AS inCurrency,
             COALESCE((SELECT SUM(CASE WHEN t.type = 'INCOME' THEN t.amountMinor ELSE -t.amountMinor END)
                       FROM transactions t WHERE t.accountId = a.id AND (t.foreignCurrency IS NULL OR t.foreignCurrency <> a.currency)), 0)
             + COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE toAccountId = a.id AND toNativeMinor IS NULL), 0)
             - COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE fromAccountId = a.id AND fromNativeMinor IS NULL), 0)
-            - COALESCE((SELECT SUM(amountMinor) FROM debts WHERE accountId = a.id), 0) AS inAppCurrency
+            - COALESCE((SELECT SUM(amountMinor) FROM debts WHERE accountId = a.id), 0)
+            + COALESCE((SELECT SUM(amountMinor) FROM balance_corrections WHERE accountId = a.id AND nativeMinor IS NULL), 0) AS inAppCurrency
         FROM accounts a WHERE a.currency IS NOT NULL
         """,
     )
@@ -234,6 +237,18 @@ interface TransferDao {
 
     @Delete
     suspend fun delete(transfer: Transfer)
+
+    @Query("SELECT * FROM balance_corrections ORDER BY epochDay DESC, createdAt DESC")
+    fun observeCorrections(): Flow<List<BalanceCorrection>>
+
+    @Query("SELECT * FROM balance_corrections")
+    suspend fun getCorrections(): List<BalanceCorrection>
+
+    @Upsert
+    suspend fun upsertCorrection(correction: BalanceCorrection): Long
+
+    @Delete
+    suspend fun deleteCorrection(correction: BalanceCorrection)
 
     @Query("SELECT * FROM repeating_transfers ORDER BY dayOfMonth, id")
     fun observeRepeating(): Flow<List<RepeatingTransfer>>
@@ -373,6 +388,7 @@ interface BackupDao {
     @Query("SELECT * FROM transfers") suspend fun transfers(): List<Transfer>
     @Query("SELECT * FROM repeating_transfers") suspend fun repeatingTransfers(): List<RepeatingTransfer>
     @Query("SELECT * FROM debts") suspend fun debts(): List<Debt>
+    @Query("SELECT * FROM balance_corrections") suspend fun corrections(): List<BalanceCorrection>
     @Query("SELECT id FROM deleted_transactions") suspend fun deletedIds(): List<Long>
 
     @Query("DELETE FROM goal_deposits") suspend fun clearDeposits()
@@ -381,6 +397,7 @@ interface BackupDao {
     @Query("DELETE FROM goals") suspend fun clearGoals()
     @Query("DELETE FROM transfers") suspend fun clearTransfers()
     @Query("DELETE FROM repeating_transfers") suspend fun clearRepeatingTransfers()
+    @Query("DELETE FROM balance_corrections") suspend fun clearCorrections()
     @Query("DELETE FROM transactions") suspend fun clearTransactions()
     @Query("DELETE FROM recurring") suspend fun clearRecurring()
     @Query("DELETE FROM accounts") suspend fun clearAccounts()
@@ -395,6 +412,7 @@ interface BackupDao {
     @androidx.room.Insert suspend fun insertTransfers(items: List<Transfer>)
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun insertRepeatingTransfers(items: List<RepeatingTransfer>)
     @androidx.room.Insert suspend fun insertDebts(items: List<Debt>)
+    @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun insertCorrections(items: List<BalanceCorrection>)
 
     /** Sync between devices: entries another phone removed go to Deleted entries here. */
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE) suspend fun insertDeleted(item: DeletedTransaction)

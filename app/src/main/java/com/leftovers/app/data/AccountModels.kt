@@ -173,6 +173,50 @@ data class Transfer(
 )
 
 /**
+ * A correction to an account's balance (#104): it was off from what the bank says, from entries never logged, so
+ * it's set right. It moves the balance only: it's not spending or income, and stays out of budgets, Safe to spend,
+ * Insights' totals and the health score, like a transfer. It shows in Activity on its day and in how the balance
+ * adds up, so it's clear why the balance changed.
+ */
+@Entity(
+    tableName = "balance_corrections",
+    foreignKeys = [ForeignKey(entity = Account::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("accountId")],
+)
+data class BalanceCorrection(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    /** What it adds to the balance, in the app's currency: less than nothing takes away. */
+    val amountMinor: Long,
+    val epochDay: Long,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    /** For an account in its own currency: the correction in that currency, which its balance counts. */
+    val nativeMinor: Long? = null,
+)
+
+/** What [account] shows: in its own currency when it has one; for a card or loan, what's owed, as a positive amount. */
+fun shownAmount(account: AccountWithBalance): Long {
+    val held = if (account.currency != null) account.nativeMinor ?: 0L else account.balanceMinor
+    return if (AccountKind.owes(account.kind)) -held else held
+}
+
+/**
+ * The correction that makes [account] show [target] (#104), as [shownAmount] reads it: in the account's own
+ * currency for one that has it (counted at [rate]), what's owed for a card or loan. Null when it already does.
+ */
+fun correctionTo(account: AccountWithBalance, target: Long, epochDay: Long, note: String = "", rate: String? = null): BalanceCorrection? {
+    val owes = AccountKind.owes(account.kind)
+    val delta = (target - shownAmount(account)).let { if (owes) -it else it }
+    if (delta == 0L) return null
+    return if (account.currency != null) {
+        BalanceCorrection(accountId = account.id, amountMinor = toAppCurrency(delta, rate), epochDay = epochDay, note = note.trim(), nativeMinor = delta)
+    } else {
+        BalanceCorrection(accountId = account.id, amountMinor = delta, epochDay = epochDay, note = note.trim())
+    }
+}
+
+/**
  * A transfer that happens again every [everyMonths] months on [dayOfMonth] (the last day in a shorter month), such
  * as savings put aside on payday. Each time it's due it's logged as an ordinary [Transfer], from [startMonth] on.
  */

@@ -103,6 +103,10 @@ object Codec {
                 JSONObject().put("id", t.id).put("from", t.fromAccountId).put("to", t.toAccountId).put("amount", t.amountMinor)
                     .put("day", t.epochDay).put("note", t.note).put("createdAt", t.createdAt)
             }))
+            put("corrections", JSONArray(book.corrections.map { k ->
+                JSONObject().put("id", k.id).put("account", k.accountId).put("amount", k.amountMinor).put("day", k.epochDay)
+                    .put("note", k.note).put("createdAt", k.createdAt).put("native", k.nativeMinor.orNull())
+            }))
             put("recurring", JSONArray(book.recurring.map { r ->
                 JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amountMinor).put("type", r.type.name)
                     .put("categoryId", r.categoryId).put("day", r.dayOfMonth).put("start", r.startMonth)
@@ -203,6 +207,12 @@ object Codec {
         val transfers = json.optJSONArray("transfers")?.objects().orEmpty().map {
             Transfer(it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getLong("day"), it.getString("note"), it.getLong("createdAt"))
         }
+        val corrections = json.optJSONArray("corrections")?.objects().orEmpty().map {
+            com.leftovers.app.data.BalanceCorrection(
+                it.getLong("id"), it.getLong("account"), it.getLong("amount"), it.getLong("day"), it.optString("note"),
+                it.optLong("createdAt", System.currentTimeMillis()), nativeMinor = it.longOrNull("native"),
+            )
+        }
         val recurring = json.optJSONArray("recurring")?.objects().orEmpty().map {
             Recurring(
                 it.getLong("id"), it.getString("name"), it.getLong("amount"), TxType.valueOf(it.getString("type")),
@@ -255,6 +265,7 @@ object Codec {
             goals = goals,
             deposits = deposits,
             debts = debts,
+            corrections = corrections,
             deleted = deleted,
             removed = SyncRemoved.decode(json.optJSONArray("removed")),
             icons = icons,

@@ -1005,7 +1005,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             val counted = accounts.filter { account != null || !it.outOfTotal }.associate { it.id to it.balanceMinor }
             // From the first entry at the earliest, so there's no long flat line before anything was logged.
             val start = maxOf(from, all.minOfOrNull { it.date } ?: from)
-            val points = com.leftovers.app.data.balanceHistory(counted, all, container.accounts.transfers.first(), container.planning.debts.first(), start, to, account?.id)
+            val points = com.leftovers.app.data.balanceHistory(counted, all, container.accounts.transfers.first(), container.planning.debts.first(), start, to, account?.id, corrections = container.accounts.corrections.first())
             if (points.size < 2) throw IllegalArgumentException("Not enough days for a balance chart; pick a longer range")
             AssistantCharts.balance(points, title, subtitle)
         } else {
