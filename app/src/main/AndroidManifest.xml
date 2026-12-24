@@ -94,6 +94,18 @@
         </receiver>
 
         <receiver
+            android:name=".widget.SubscriptionsWidgetReceiver"
+            android:exported="true"
+            android:label="Subscriptions">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/subscriptions_widget" />
+        </receiver>
+
+        <receiver
             android:name=".widget.MonthBudgetWidgetReceiver"
             android:exported="true"
             android:label="Left this month">

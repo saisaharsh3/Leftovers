@@ -284,6 +284,7 @@ fun LeftoversNavHost(
         when (shortcutScreen) {
             com.leftovers.app.util.AppShortcuts.SCREEN_INCOME -> nav.navigate(Routes.add(income = true))
             com.leftovers.app.util.AppShortcuts.SCREEN_SHOPPING -> nav.navigate(Routes.SHOPPING)
+            com.leftovers.app.util.AppShortcuts.SCREEN_SUBSCRIPTIONS -> nav.navigate(Routes.subscriptions()) { launchSingleTop = true }
             // From the notification that a new version is out.
             com.leftovers.app.util.AppShortcuts.SCREEN_UPDATES -> nav.navigate(Routes.NOTICES) { launchSingleTop = true }
             else -> return@LaunchedEffect
