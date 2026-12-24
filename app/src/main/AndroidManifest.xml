@@ -8,7 +8,16 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Only used when the user turns on bank SMS detection. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- Only used by Speak it, on the add button's long press, and asked for the first time it's used. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- To find the phone's speech service, for Speak it. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <!-- Predictive back is off: a back swipe acts like the back button (one smooth animation after the
          swipe), instead of scrubbing two screens under the frosted blur frame by frame, which stuttered. -->

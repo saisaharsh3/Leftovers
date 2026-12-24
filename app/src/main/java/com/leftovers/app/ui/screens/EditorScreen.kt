@@ -1504,20 +1504,39 @@ fun EditorScreen(
         alpha = (1f - abs(swipe.value) / (swipeIn * 4)).coerceIn(0.4f, 1f)
     }
 
-    // Speak it (#98): the phone's own speech input, once, as the screen opens. What's said fills the entry in to check.
+    // Speak it (#98), once, as the screen opens: heard by the app on its own sheet (it asks for the mic the first
+    // time), or by the phone's speech pop-up when the mic isn't allowed or the app can't listen on this phone.
+    // What's said fills the entry in to check.
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val said = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (said.isNullOrBlank()) viewModel.heardNothing() else viewModel.fillFromSpeech(said)
     }
+    fun popUp() {
+        val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say it, like \u201c250 coffee yesterday\u201d")
+        runCatching { listen.launch(ask) }.onFailure { viewModel.noSpeech() }
+    }
+    var listening by rememberSaveable { mutableStateOf(false) }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) listening = true else popUp() }
     var listened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (viewModel.speakFirst && !listened) {
             listened = true
-            val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say it, like \u201c250 coffee yesterday\u201d")
-            runCatching { listen.launch(ask) }.onFailure { viewModel.noSpeech() }
+            when {
+                !canListenHere(context) -> popUp()
+                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED -> listening = true
+                else -> runCatching { mic.launch(android.Manifest.permission.RECORD_AUDIO) }.onFailure { popUp() }
+            }
         }
+    }
+    if (listening) {
+        ListeningSheet(
+            onHeard = { listening = false; viewModel.fillFromSpeech(it) },
+            onFallback = { listening = false; popUp() },
+            onDismiss = { listening = false },
+        )
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.attachReceipt(uri)
