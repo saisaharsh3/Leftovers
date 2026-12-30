@@ -200,4 +200,20 @@ class MigrationTest {
             assertEquals(-14500L, it.getLong(1))
         }
     }
+
+    @Test fun version43KeepsEntriesForJustTheirDay() {
+        helper.createDatabase(name, 42).apply {
+            execSQL("INSERT INTO categories (id, name, emoji, color, type, budgetMinor, addsToBudget, bucket, hidden) VALUES (1, 'Food', 'utensils', 1, 'EXPENSE', NULL, 0, NULL, 0)")
+            execSQL("INSERT INTO transactions (id, amountMinor, type, categoryId, epochDay, note, createdAt) VALUES (1, 210000, 'EXPENSE', 1, 20000, 'Groceries', 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 43, true, *ALL_MIGRATIONS)
+        db.query("SELECT amountMinor, lastsDays FROM transactions WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(210000L, it.getLong(0))
+            assertEquals(1, it.getInt(1))
+        }
+        db.execSQL("INSERT INTO deleted_transactions (id, amountMinor, type, categoryId, epochDay, note, createdAt, deletedAt, lastsDays) VALUES (2, 70000, 'EXPENSE', 1, 20000, '', 0, 0, 7)")
+        db.query("SELECT lastsDays FROM deleted_transactions WHERE id = 2").use { it.moveToFirst(); assertEquals(7, it.getInt(0)) }
+    }
 }

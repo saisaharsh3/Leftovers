@@ -79,6 +79,7 @@ import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.dailyBudget
+import com.leftovers.app.data.spentOn
 import com.leftovers.app.data.moves
 import com.leftovers.app.data.pendingExpenses
 import com.leftovers.app.data.totalOf
@@ -231,7 +232,8 @@ class HomeViewModel(
                 available = accountList.availableFor(s.plan, debts.billsToPay()),
             ),
             // Today's bills were set aside already, so they aren't counted against today (#74).
-            spentToday = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.epochDay == todayDate.toEpochDay() }.sumOf { it.amountMinor } -
+            // Something bought to last counts only today's share (#106), as in Safe to spend.
+            spentToday = budgetItems.filter { !it.outOfBudget }.spentOn(todayDate, cycle.end) -
                 (if (s.plan.isSet && !s.plan.envelope) items.billsOn(todayDate, recurring) else 0L),
             daysLeft = cycle.daysLeft(todayDate),
             monthSpent = shownMonth.totalOf(TxType.EXPENSE),

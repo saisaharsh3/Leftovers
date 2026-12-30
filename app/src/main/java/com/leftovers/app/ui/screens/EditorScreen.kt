@@ -405,6 +405,11 @@ class EditorViewModel(
         private set
     /** The bag it goes in (#102): kept when it's changed, or picked here. */
     var bag by mutableStateOf<String?>(null)
+    /** How many days it's bought to last (#106): Safe to spend takes a share of it each day. 1 for just today. */
+    var lastsDays by mutableStateOf(1)
+    /** The budget plan, for the month an entry's days can't run past (#106). */
+    val plan: StateFlow<com.leftovers.app.data.BudgetPlan?> = settings.settings.map { it.plan as com.leftovers.app.data.BudgetPlan? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     /** The bags entries are in, the fullest first, to pick from. */
     val bags: StateFlow<List<String>> = repository.allTransactions.map { it.allBags() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -667,6 +672,7 @@ class EditorViewModel(
         .put("people", org.json.JSONArray(owedPeople.toList()))
         .put("receipt", receiptPath ?: "")
         .put("bag", bag ?: "")
+        .put("lasts", lastsDays)
         .toString()
 
     private fun restoreDraft(raw: String) {
@@ -694,6 +700,7 @@ class EditorViewModel(
         d.optJSONArray("people")?.let { a -> owedPeople.clear(); for (i in 0 until a.length()) owedPeople += a.getString(i) }
         d.optString("receipt").takeIf { it.isNotEmpty() && java.io.File(it).exists() }?.let { receiptPath = it }
         bag = d.optString("bag").takeIf { it.isNotEmpty() }
+        lastsDays = d.optInt("lasts", 1).coerceIn(1, MAX_LASTS_DAYS)
     }
 
     /**
@@ -1207,6 +1214,7 @@ class EditorViewModel(
                     foreignMinor = if (abroad != null) abroadMinor else null,
                     foreignCurrency = abroad,
                     bag = bag,
+                    lastsDays = if (savedType == TxType.EXPENSE) lastsDays else 1,
                 ),
             )
             val kept = parts.map { it.id }.toSet()
@@ -1225,6 +1233,7 @@ class EditorViewModel(
                         // Shown under the entry it was split from (#36).
                         splitOf = mainId,
                         bag = bag,
+                        lastsDays = if (savedType == TxType.EXPENSE) lastsDays else 1,
                     ),
                 )
                 if (savedType == TxType.EXPENSE) budgetAlerts.checkAfterExpense(savedDate, part.categoryId)
@@ -1338,6 +1347,7 @@ class EditorViewModel(
                     receiptPath = tx.receiptPath
                     originalReceipt = tx.receiptPath
                     bag = tx.bag
+                    lastsDays = tx.lastsDays
                     val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
                     val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
                     val shares = linked.filterNot { it.unpaid }
@@ -1818,20 +1828,40 @@ fun EditorScreen(
                     selected = on,
                 )
             }
-            // Its bag (#102): a trip or a party it belongs to, picked here as it's added.
+            // Its bag (#102): a trip or a party it belongs to, picked here as it's added. Beside it, for spending, how
+            // long it's bought to last (#106), so a week's shopping doesn't take all of today's Safe to spend.
             if (!viewModel.owed && !viewModel.transfer) {
                 var pickingBag by remember { mutableStateOf(false) }
+                var pickingLasts by remember { mutableStateOf(false) }
                 val bagList by viewModel.bags.collectAsStateWithLifecycle()
                 Spacer(Modifier.height(10.dp))
-                Chip(
-                    viewModel.bag?.let { "In $it" } ?: "Group",
-                    onClick = { pickingBag = true },
-                    icon = Lucide.Layers,
-                    iconTint = if (viewModel.bag != null) null else c.textSecondary,
-                    selected = viewModel.bag != null,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(
+                        viewModel.bag?.let { "In $it" } ?: "Group",
+                        onClick = { pickingBag = true },
+                        icon = Lucide.Layers,
+                        iconTint = if (viewModel.bag != null) null else c.textSecondary,
+                        selected = viewModel.bag != null,
+                    )
+                    if (viewModel.type == TxType.EXPENSE) {
+                        val lasts = viewModel.lastsDays
+                        Chip(
+                            if (lasts > 1) "Lasts ${lastsLabel(lasts).lowercase()}" else "Lasts",
+                            onClick = { pickingLasts = true },
+                            icon = Lucide.CalendarClock,
+                            iconTint = if (lasts > 1) null else c.textSecondary,
+                            selected = lasts > 1,
+                        )
+                    }
+                }
                 if (pickingBag) {
                     BagPicker(viewModel.bag, bagList, onPick = { viewModel.bag = it; pickingBag = false }, onDismiss = { pickingBag = false })
+                }
+                if (pickingLasts) {
+                    val plan by viewModel.plan.collectAsStateWithLifecycle()
+                    // Its days stop at the budget month's end, as in Safe to spend, so the month counts all of it.
+                    val monthDays = plan?.cycleOf(viewModel.date)?.let { (it.end.toEpochDay() - viewModel.date.toEpochDay() + 1).toInt() } ?: MAX_LASTS_DAYS
+                    LastsPicker(viewModel.lastsDays, viewModel.amountMinor, monthDays, onPick = { viewModel.lastsDays = it; pickingLasts = false }, onDismiss = { pickingLasts = false })
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -3390,6 +3420,106 @@ internal fun Int.ordinalText(): String = toString() + when {
     this % 10 == 2 -> "nd"
     this % 10 == 3 -> "rd"
     else -> "th"
+}
+
+/** The longest an entry can be spread over (#106): a budget month. */
+internal const val MAX_LASTS_DAYS = 31
+
+/** How long it lasts, said as people say it: "A week", "2 weeks", "10 days". */
+internal fun lastsLabel(days: Int): String = when (days) {
+    1 -> "Just today"
+    7 -> "A week"
+    14 -> "2 weeks"
+    30 -> "A month"
+    else -> "$days days"
+}
+
+/**
+ * How long an entry is bought to last (#106), like a week of groceries: Safe to spend takes an even share of it on
+ * each of those days. The strip shows those days, filling as more are picked, with what each one takes.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    var days by remember { mutableStateOf(current) }
+    var custom by remember { mutableStateOf(if (current in listOf(1, 3, 7, 14, 30)) "" else current.toString()) }
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.CalendarClock, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("How long it lasts", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    Text("Safe to spend takes a share of it each day. Your spending still counts all of it today.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                }
+            }
+            val spread = days.coerceAtMost(monthDays.coerceAtLeast(1))
+            LastsStrip(days, spread)
+            val share = if (amountMinor > 0) amountMinor / spread else 0L
+            Text(
+                when {
+                    spread <= 1 && days > 1 -> "The budget month ends today, so all of it comes out of today"
+                    days <= 1 -> "All of it comes out of today"
+                    share > 0 && spread < days -> "${money.format(share)} a day for the $spread days left in this budget month"
+                    share > 0 -> "${money.format(share)} a day for $days days"
+                    else -> "A share a day for $spread days"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = c.textPrimary,
+            )
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 3, 7, 14, 30).forEach { d ->
+                    Chip(lastsLabel(d), { days = d; custom = "" }, icon = if (d == days) Lucide.Check else null, selected = d == days)
+                }
+            }
+            GlassTextField(
+                custom,
+                { t ->
+                    custom = t.filter { it.isDigit() }.take(2)
+                    custom.toIntOrNull()?.takeIf { it in 1..MAX_LASTS_DAYS }?.let { days = it }
+                },
+                placeholder = "Or a number of days, up to $MAX_LASTS_DAYS",
+                keyboardType = KeyboardType.Number,
+                onDone = { onPick(days) },
+            )
+            PrimaryButton(if (days > 1) "Lasts ${lastsLabel(days).lowercase()}" else "Just today", { onPick(days) }, Modifier.fillMaxWidth(), icon = Lucide.Check)
+        }
+    }
+}
+
+/** The days it's spread over, one bar each, lighting up from the left as they're picked; past the month's end, outlined only. */
+@Composable
+private fun LastsStrip(days: Int, spread: Int) {
+    val c = LocalAppColors.current
+    val shown = maxOf(days, 7).coerceAtMost(MAX_LASTS_DAYS)
+    Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(if (shown > 14) 2.dp else 4.dp)) {
+        repeat(shown) { i ->
+            val on = i < spread
+            val after = i in spread until days
+            val fill by androidx.compose.animation.core.animateFloatAsState(
+                if (on) 1f else 0f,
+                androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f),
+                label = "lastsDay",
+            )
+            Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                Box(
+                    Modifier.fillMaxWidth().fillMaxSize().clip(RoundedCornerShape(6.dp)).background(c.glass)
+                        .then(if (after) Modifier.border(1.dp, c.accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp)) else Modifier),
+                )
+                Box(
+                    Modifier.fillMaxWidth().fillMaxSize(0.35f + 0.65f * fill).clip(RoundedCornerShape(6.dp))
+                        .background(c.accent.copy(alpha = 0.25f + 0.75f * fill)),
+                )
+            }
+        }
+    }
 }
 
 /** Which bag an entry goes in (#102): one already there, a new one by name, or none. */

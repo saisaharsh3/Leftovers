@@ -287,6 +287,8 @@ fun TransactionPeekCard(
                     item.date.friendlyLabel() + " · " + item.timeLabel() +
                         (later.firstOrNull { it.splitOf == main.id && !it.settled }?.let { d -> if (d.amountMinor < 0) " · to pay ${d.person}" else " · ${d.person} to pay" } ?: ""),
                     if (foreign != null && code != null) "paid ${Money(code).format(foreign)}" else null,
+                    // Bought to last (#106): Safe to spend takes it a share a day.
+                    if (!income && item.lastsDays > 1) "lasts ${lastsLabel(item.lastsDays).lowercase()}" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,

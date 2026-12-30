@@ -26,12 +26,13 @@ data class DeletedTransaction(
     val splitOf: Long? = null,
     @androidx.room.ColumnInfo(defaultValue = "") val details: String = "",
     val bag: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "1") val lastsDays: Int = 1,
 ) {
-    fun toTransaction() = Transaction(id, amountMinor, type, categoryId, epochDay, note, createdAt, accountId, receiptPath, foreignMinor, foreignCurrency, splitOf, details, bag)
+    fun toTransaction() = Transaction(id, amountMinor, type, categoryId, epochDay, note, createdAt, accountId, receiptPath, foreignMinor, foreignCurrency, splitOf, details, bag, lastsDays)
 
     companion object {
         fun from(t: Transaction, deletedAt: Long = System.currentTimeMillis()) =
-            DeletedTransaction(t.id, t.amountMinor, t.type, t.categoryId, t.epochDay, t.note, t.createdAt, t.accountId, t.receiptPath, deletedAt, t.foreignMinor, t.foreignCurrency, t.splitOf, t.details, t.bag)
+            DeletedTransaction(t.id, t.amountMinor, t.type, t.categoryId, t.epochDay, t.note, t.createdAt, t.accountId, t.receiptPath, deletedAt, t.foreignMinor, t.foreignCurrency, t.splitOf, t.details, t.bag, t.lastsDays)
     }
 }
 
