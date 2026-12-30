@@ -3469,7 +3469,8 @@ private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick:
                     days <= 1 -> "All of it comes out of today"
                     share > 0 && spread < days -> "${money.format(share)} a day for the $spread days left in this budget month"
                     share > 0 -> "${money.format(share)} a day for $days days"
-                    else -> "A share a day for $spread days"
+                    spread < days -> "A share a day for the $spread days left in this budget month"
+                    else -> "A share a day for $days days"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = c.textPrimary,
@@ -3494,29 +3495,34 @@ private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick:
     }
 }
 
-/** The days it's spread over, one bar each, lighting up from the left as they're picked; past the month's end, outlined only. */
+/**
+ * The days it's spread over, one bar each. The days that take a share fill one after another from today; days
+ * picked past the budget month's end stay empty and faint, after a mark where the month ends, as they take nothing.
+ */
 @Composable
 private fun LastsStrip(days: Int, spread: Int) {
     val c = LocalAppColors.current
     val shown = maxOf(days, 7).coerceAtMost(MAX_LASTS_DAYS)
-    Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(if (shown > 14) 2.dp else 4.dp)) {
+    val gap = if (shown > 14) 2.dp else 4.dp
+    Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
         repeat(shown) { i ->
             val on = i < spread
-            val after = i in spread until days
+            val past = i in spread until days
+            if (past && i == spread) {
+                // Where the budget month ends.
+                Box(Modifier.width(2.dp).fillMaxHeight().clip(RoundedCornerShape(1.dp)).background(c.textSecondary))
+            }
+            // Each lit day follows the one before it, so a longer pick runs out from today.
             val fill by androidx.compose.animation.core.animateFloatAsState(
                 if (on) 1f else 0f,
-                androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f),
+                androidx.compose.animation.core.tween(durationMillis = 220, delayMillis = if (on) i * 18 else 0),
                 label = "lastsDay",
             )
-            Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                Box(
-                    Modifier.fillMaxWidth().fillMaxSize().clip(RoundedCornerShape(6.dp)).background(c.glass)
-                        .then(if (after) Modifier.border(1.dp, c.accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp)) else Modifier),
-                )
-                Box(
-                    Modifier.fillMaxWidth().fillMaxSize(0.35f + 0.65f * fill).clip(RoundedCornerShape(6.dp))
-                        .background(c.accent.copy(alpha = 0.25f + 0.75f * fill)),
-                )
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(if (past) c.glass.copy(alpha = c.glass.alpha * 0.45f) else c.glass))
+                if (fill > 0f) {
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(fill).clip(RoundedCornerShape(6.dp)).background(c.accent))
+                }
             }
         }
     }
