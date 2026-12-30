@@ -613,6 +613,7 @@ fun HistoryScreen(
             }
 
             item(key = "summary") {
+                val (renameTip, renameTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.RENAME_GROUP)
                 Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = listMotion)) {
                 Glass(Modifier.fillMaxWidth().appear(0), strong = true, shape = RoundedCornerShape(30.dp)) {
                     Column(Modifier.padding(22.dp)) {
@@ -624,7 +625,7 @@ fun HistoryScreen(
                         }
                         // Looking in a group: its name can be changed from here (#102).
                         if (state.filters.bag != null && state.query.isBlank()) Row(
-                            Modifier.pressable({ renaming = state.filters.bag }, pressedScale = 0.97f).padding(end = 56.dp),
+                            Modifier.pressable({ renameTipSeen(); renaming = state.filters.bag }, pressedScale = 0.97f).padding(end = 56.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             label("$what in ${state.filters.bag}")
@@ -669,6 +670,11 @@ fun HistoryScreen(
                     if (state.filters.bag != null) {
                         com.leftovers.app.ui.components.IconTile(Lucide.Layers, c.accent, size = 44.dp, modifier = Modifier.align(Alignment.TopEnd).padding(18.dp))
                     }
+                }
+                // Once, in a group: its name can be changed (#102). Gone once closed or the name is tapped.
+                if (renameTip && state.filters.bag != null && state.query.isBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    com.leftovers.app.ui.components.OnceTipBubble("Tap the group's name", "to rename it, or to join\nit with another group", renameTipSeen, Modifier.align(Alignment.CenterHorizontally))
                 }
                 Spacer(Modifier.height(12.dp))
                 SegmentedToggle(TypeFilter.entries, state.filter, { it.label }, viewModel::setFilter, Modifier.fillMaxWidth())

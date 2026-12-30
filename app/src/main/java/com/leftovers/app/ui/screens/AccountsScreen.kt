@@ -764,11 +764,18 @@ fun AccountsScreen(
                 PrimaryButton("Edit", { close { editing = a.toAccount() } }, Modifier.weight(1.4f), icon = Lucide.Pencil)
             }
             // Off from the bank (#104): set it right without counting it as spending or income.
+            val (correctTip, correctTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.CORRECT)
+            if (correctTip) {
+                com.leftovers.app.ui.components.OnceTipBubble(
+                    "New:", "set a balance to what your bank shows,\nwithout counting it as spending", correctTipSeen,
+                    Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
             Text(
                 "Balance off? Correct it",
                 style = MaterialTheme.typography.labelLarge,
                 color = c.textSecondary,
-                modifier = Modifier.align(Alignment.CenterHorizontally).pressable({ close { correcting = a.id } }).padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally).pressable({ correctTipSeen(); close { correcting = a.id } }).padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
     }

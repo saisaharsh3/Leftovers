@@ -1833,6 +1833,7 @@ fun EditorScreen(
             if (!viewModel.owed && !viewModel.transfer) {
                 var pickingBag by remember { mutableStateOf(false) }
                 var pickingLasts by remember { mutableStateOf(false) }
+                val (lastsTip, lastsTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.LASTS)
                 val bagList by viewModel.bags.collectAsStateWithLifecycle()
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1847,12 +1848,17 @@ fun EditorScreen(
                         val lasts = viewModel.lastsDays
                         Chip(
                             if (lasts > 1) "Lasts ${lastsLabel(lasts).lowercase()}" else "Lasts",
-                            onClick = { pickingLasts = true },
+                            onClick = { pickingLasts = true; lastsTipSeen() },
                             icon = Lucide.CalendarClock,
                             iconTint = if (lasts > 1) null else c.textSecondary,
                             selected = lasts > 1,
                         )
                     }
+                }
+                // Once, after the update: what Lasts is for. Gone for good once closed or once Lasts is opened.
+                if (lastsTip && viewModel.type == TxType.EXPENSE && !viewModel.isEditing) {
+                    Spacer(Modifier.height(10.dp))
+                    com.leftovers.app.ui.components.OnceTipBubble("Bought to last?", "Tap Lasts, and Safe to spend\ntakes a share of it each day", lastsTipSeen)
                 }
                 if (pickingBag) {
                     BagPicker(viewModel.bag, bagList, onPick = { viewModel.bag = it; pickingBag = false }, onDismiss = { pickingBag = false })
@@ -3483,8 +3489,10 @@ private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick:
             GlassTextField(
                 custom,
                 { t ->
-                    custom = t.filter { it.isDigit() }.take(2)
-                    custom.toIntOrNull()?.takeIf { it in 1..MAX_LASTS_DAYS }?.let { days = it }
+                    // More than a month is held at a month, so the box and the button always say the same.
+                    val n = t.filter { it.isDigit() }.take(2).toIntOrNull()
+                    custom = n?.coerceAtMost(MAX_LASTS_DAYS)?.toString() ?: ""
+                    if (n != null && n >= 1) days = n.coerceAtMost(MAX_LASTS_DAYS)
                 },
                 placeholder = "Or a number of days, up to $MAX_LASTS_DAYS",
                 keyboardType = KeyboardType.Number,
