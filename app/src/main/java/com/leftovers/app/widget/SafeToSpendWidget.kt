@@ -1,6 +1,7 @@
 package com.leftovers.app.widget
 
 import com.leftovers.app.data.billsToPay
+import com.leftovers.app.data.heldBack
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.Color
@@ -36,6 +37,7 @@ import com.leftovers.app.data.billsOn
 import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.dailyBudget
+import com.leftovers.app.data.spentOn
 import com.leftovers.app.data.pendingExpenses
 import com.leftovers.app.util.Money
 import androidx.compose.runtime.collectAsState
@@ -73,7 +75,9 @@ class SafeToSpendWidget : GlanceAppWidget() {
         val today = LocalDate.now()
         val cycle = s.plan.cycleOf(today)
         val items = all.filter { it.date in cycle }
-        val spentToday = items.filter { it.type == TxType.EXPENSE && it.epochDay == today.toEpochDay() }.sumOf { it.amountMinor }
+        val spentNow = items.filter { it.type == TxType.EXPENSE && it.epochDay == today.toEpochDay() }.sumOf { it.amountMinor }
+        // Against the allowance, something bought to last counts only today's share (#106).
+        val spentToday = items.filter { !it.outOfBudget }.spentOn(today, cycle.end)
         val recurring = container.planning.recurring.first()
         val budget = dailyBudget(
             s.plan.budgetFor(cycle.month, all),
@@ -81,14 +85,14 @@ class SafeToSpendWidget : GlanceAppWidget() {
             if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle),
             periodEnd = cycle.end,
             billsToday = if (s.plan.envelope) 0L else items.billsOn(today, recurring),
-            available = container.accounts.accounts.first().availableFor(s.plan, container.planning.debts.first().billsToPay()),
+            available = container.accounts.accounts.first().availableFor(s.plan, container.planning.debts.first().heldBack()),
         )
         val daysLeft = cycle.daysLeft(today)
         val left = if (daysLeft == 1) "Last day" else "$daysLeft days left this month"
         // Over today, with "show the new daily limit" on: what each day after today can be, like on Home (#61).
         val newLimit = if (budget != null && s.showNewDailyLimit && !budget.monthUsedUp && budget.leftToday < 0) budget.newDailyLimit(daysLeft) else null
         return when {
-            budget == null -> WidgetState("Spent today", money.formatWhole(spentToday), "Tap + to log a spend", false)
+            budget == null -> WidgetState("Spent today", money.formatWhole(spentNow), "Tap + to log a spend", false)
             budget.monthUsedUp -> WidgetState("Over budget", money.formatWhole(abs(budget.monthLeft)), left, true, 1f)
             newLimit != null -> WidgetState("New daily limit", money.formatWhole(newLimit), "${money.formatWhole(abs(budget.leftToday))} over today · from tomorrow", false, 1f)
             budget.leftToday < 0 -> WidgetState("Over today", money.formatWhole(abs(budget.leftToday)), left, true, 1f)

@@ -68,6 +68,11 @@ data class Transaction(
     @androidx.room.ColumnInfo(defaultValue = "") val details: String = "",
     /** The bag it's in (#102), by name: entries that belong together, like a trip or a party, kept as one. */
     val bag: String? = null,
+    /**
+     * How many days it's bought to last (#106), like a week of groceries: Safe to spend takes an even share of it on
+     * each of those days instead of all of it on the day. 1 for everything else. Totals still count it on its day.
+     */
+    @ColumnInfo(defaultValue = "1") val lastsDays: Int = 1,
 )
 
 /** A transaction joined with its category, ready to display. */
@@ -92,10 +97,11 @@ data class TransactionItem(
     val splitOf: Long? = null,
     val details: String = "",
     val bag: String? = null,
+    val lastsDays: Int = 1,
 ) {
     val date: LocalDate get() = LocalDate.ofEpochDay(epochDay)
 
-    fun toTransaction() = Transaction(id, amountMinor, type, categoryId, epochDay, note, createdAt, accountId, receiptPath, foreignMinor, foreignCurrency, splitOf, details, bag)
+    fun toTransaction() = Transaction(id, amountMinor, type, categoryId, epochDay, note, createdAt, accountId, receiptPath, foreignMinor, foreignCurrency, splitOf, details, bag, lastsDays)
 }
 
 data class CategoryTotal(

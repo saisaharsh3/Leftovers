@@ -159,14 +159,15 @@ object NotificationParser {
     /** "Arjun sent you ₹500", "Priya paid you Rs 300": money coming in, from whoever is named first. */
     private val sentYou = Regex("""^(.{2,40}?)\s+(?:has\s+)?(?:sent|paid|transferred)\s+you\b""", RegexOption.IGNORE_CASE)
 
-    fun parse(title: String, text: String): SmsParser.Parsed? {
+    /** [extraWords]: the user's own detection keywords, as for bank messages (#103). */
+    fun parse(title: String, text: String, extraWords: Collection<String> = emptyList(), home: String? = null): SmsParser.Parsed? {
         val body = listOf(title, text).filter { it.isNotBlank() }.joinToString(". ")
         if (body.isBlank() || notAPayment.containsMatchIn(body)) return null
         val amount = MoneyText.find(body) ?: return null
         val currency = MoneyText.paidAmount(body)?.currency
         sentYou.find(title)?.let { return SmsParser.Parsed(amount, it.groupValues[1].trim(), isIncome = true, currency = currency) }
         sentYou.find(text)?.let { return SmsParser.Parsed(amount, it.groupValues[1].trim(), isIncome = true, currency = currency) }
-        return SmsParser.parse(body)
+        return SmsParser.check(body, extraWords, home).parsed
     }
 }
 
@@ -195,7 +196,7 @@ class PaymentNotificationListener : NotificationListenerService() {
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
             val app = name
-            val parsed = NotificationParser.parse(title, text) ?: return@launch
+            val parsed = NotificationParser.parse(title, text, s.detectionKeywords, s.currencyCode) ?: return@launch
             val at = sbn.postTime
             val added = container.sms.add(
                 SmsSuggestion(

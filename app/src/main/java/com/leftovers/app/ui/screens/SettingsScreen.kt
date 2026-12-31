@@ -1222,7 +1222,8 @@ fun SettingsScreen(
                             }
                             RowDivider()
                             NavRow(Lucide.Mail, "Detect payments in email", emailConnection?.address ?: "Off") { showEmail = true }
-                            if (s.smsDetection || emailConnection != null) {
+                            // Whatever reads payments, bank messages, payment apps or email, uses the keywords (#103).
+                            if (s.smsDetection || s.appNotifications || emailConnection != null) {
                                 RowDivider()
                                 NavRow(Lucide.Tag, "Detection keywords", if (s.detectionKeywords.isEmpty()) "Test a message" else "${s.detectionKeywords.size} added") { showKeywords = true }
                             }

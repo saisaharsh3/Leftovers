@@ -1,6 +1,7 @@
 package com.leftovers.app.ui.screens
 
 import com.leftovers.app.data.billsToPay
+import com.leftovers.app.data.heldBack
 import com.leftovers.app.ui.components.privateAmount
 import com.leftovers.app.ui.components.LocalUndo
 import androidx.compose.foundation.layout.asPaddingValues
@@ -79,6 +80,7 @@ import com.leftovers.app.data.TransactionItem
 import com.leftovers.app.data.TransactionRepository
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.dailyBudget
+import com.leftovers.app.data.spentOn
 import com.leftovers.app.data.moves
 import com.leftovers.app.data.pendingExpenses
 import com.leftovers.app.data.totalOf
@@ -228,10 +230,11 @@ class HomeViewModel(
                 budget, budgetItems, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
                 billsToday = if (s.plan.envelope) 0L else budgetItems.billsOn(todayDate, recurring),
                 // Never more than the accounts hold, or an envelope's own account (#87).
-                available = accountList.availableFor(s.plan, debts.billsToPay()),
+                available = accountList.availableFor(s.plan, debts.heldBack()),
             ),
             // Today's bills were set aside already, so they aren't counted against today (#74).
-            spentToday = items.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.epochDay == todayDate.toEpochDay() }.sumOf { it.amountMinor } -
+            // Something bought to last counts only today's share (#106), as in Safe to spend.
+            spentToday = budgetItems.filter { !it.outOfBudget }.spentOn(todayDate, cycle.end) -
                 (if (s.plan.isSet && !s.plan.envelope) items.billsOn(todayDate, recurring) else 0L),
             daysLeft = cycle.daysLeft(todayDate),
             monthSpent = shownMonth.totalOf(TxType.EXPENSE),
@@ -575,6 +578,8 @@ fun HomeScreen(
     onOpenNotices: () -> Unit,
     onOpenDetection: () -> Unit = {},
     onOpenDebts: () -> Unit = {},
+    /** Something this person bought you: the add screen, with them as who paid. */
+    onPaidFor: (String) -> Unit = {},
     onOpenShopping: () -> Unit = {},
     /** Opens every detected payment, when there are more than Home lists. */
     onOpenDetected: () -> Unit = {},
@@ -762,7 +767,9 @@ fun HomeScreen(
         val borrowed = b.entries.filter { !it.repayment && !it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
         // Bills not paid yet and income not received yet, said as what they are rather than as lending.
         val toReceive = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor > 0 }.sumOf { it.amountMinor }
-        val toPay = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        val toPay = b.entries.filter { !it.repayment && it.unpaid && !it.paidFor && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        // What they paid for you: off what they owe you, or yours to pay back.
+        val paidForYou = b.entries.filter { !it.repayment && it.unpaid && it.paidFor }.sumOf { -it.amountMinor }
         val paidBack = b.entries.filter { it.repayment }.sumOf { abs(it.amountMinor) }
         // How it adds up, when there's more than one kind of entry.
         val parts = listOfNotNull(
@@ -770,6 +777,7 @@ fun HomeScreen(
             if (borrowed > 0) "Borrowed ${money.format(borrowed)}" else null,
             if (toReceive > 0) "To receive ${money.format(toReceive)}" else null,
             if (toPay > 0) "To pay ${money.format(toPay)}" else null,
+            if (paidForYou > 0) "Paid for you ${money.format(paidForYou)}" else null,
             if (paidBack > 0) "Paid back ${money.format(paidBack)}" else null,
         )
         MorphCard(from = owedFrom, onDismiss = { owedOpen = null; owedHidden = null }, onReveal = { owedHidden = null }, onShown = { owedHidden = owedOpen }) { close ->
@@ -849,7 +857,7 @@ fun HomeScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                     )
@@ -873,6 +881,17 @@ fun HomeScreen(
                         }
                     }
                 
+                // They paid you back in kind: something they bought you, taken off what they owe.
+                if (b.netMinor > 0) {
+                    Row(
+                        Modifier.align(Alignment.CenterHorizontally).pressable({ close { onPaidFor(b.person) } }, pressedScale = 0.97f).padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Lucide.Gift, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Bought you something? Take it off", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryButton("Edit", {
                         // One entry opens right here; several are easier to see on Money owed.
@@ -886,7 +905,7 @@ fun HomeScreen(
                             remindScope.launch { com.leftovers.app.util.DebtReminder.share(context, com.leftovers.app.util.DebtReminder.withLink(context, b, money.currency.currencyCode, money::format), b.person) }
                         }, size = 56.dp)
                     }
-                    PrimaryButton(if (b.netMinor > 0) "Received" else if (b.entries.filter { !it.repayment }.all { it.unpaid }) "Paid" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
+                    PrimaryButton(if (b.netMinor > 0) "Received" else if (b.entries.filter { !it.repayment }.all { it.unpaid && !it.paidFor }) "Paid" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
                 }
             }
     }
@@ -903,6 +922,7 @@ fun HomeScreen(
             people = state.owed.map { it.person },
             accounts = state.accounts,
             onDismiss = { editingDebt = null },
+            onOpenBill = { editingDebt = null; onOpenTransaction(it) },
             onSave = {
                 viewModel.saveDebt(it)
                 editingDebt = null
@@ -1250,8 +1270,13 @@ fun HomeScreen(
                                             if (i > 0) RowDivider(inset = 74.dp)
                                             LoanRow(
                                                 d, accountName = state.accounts.takeIf { it.size > 1 }?.firstOrNull { it.id == d.accountId }?.name,
-                                                onClick = { if (!picking.active) editingDebt = d },
+                                                onClick = { if (picking.active) picking.toggleLoan(d.id) else editingDebt = d },
                                                 date = LocalDate.ofEpochDay(d.epochDay).friendlyLabel(),
+                                                onLongClick = {
+                                                    pickHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                    picking.toggleLoan(d.id)
+                                                },
+                                                selected = d.id in picking.loans,
                                             )
                                         }
                                     }
@@ -1310,7 +1335,7 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             )
         }
-        PickedActions(picking, shown = state.recent, modifier = Modifier.align(Alignment.BottomCenter))
+        PickedActions(picking, shown = state.recent, modifier = Modifier.align(Alignment.BottomCenter), shownLoans = state.recentLoans)
     }
     }
 }
@@ -1584,7 +1609,7 @@ private fun OwedSummary(
                 com.leftovers.app.ui.components.ListRow(
                     b.person,
                     subtitle = latest?.let { d ->
-                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
+                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
                             if (b.entries.size > 1) " · +${b.entries.size - 1} more" else ""
                     },
                     leading = { IconTile(Lucide.HandCoins, if (theyOwe) c.positive else c.warning, size = 38.dp) },

@@ -118,7 +118,12 @@ class DebtsViewModel(
 
 /** Money lent to and borrowed from people. It never counts as spending or income. */
 @Composable
-fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
+fun DebtsScreen(
+    onBack: () -> Unit,
+    onOpenBill: (Long) -> Unit = {},
+    /** Something this person bought you: the add screen, with them as who paid. */
+    onPaidFor: (String) -> Unit = {},
+    viewModel: DebtsViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
     val loadedBalances by viewModel.balances.collectAsStateWithLifecycle()
     val balances = loadedBalances.orEmpty()
     val people by viewModel.people.collectAsStateWithLifecycle()
@@ -220,8 +225,20 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                             }
                             // Nothing to pay back until an amount is in.
                             // A bill not paid yet is paid, not paid back; income not received yet is received.
-                            val bill = b.entries.filter { !it.repayment }.all { it.unpaid }
+                            // Something a friend paid for you is paid back, like a loan.
+                            val bill = b.entries.filter { !it.repayment }.all { it.unpaid && !it.paidFor }
                             if (!b.pendingOnly) Chip(if (b.netMinor > 0) "Received" else if (bill) "Paid" else "Paid back", { settling = b.person }, icon = Lucide.Check)
+                        }
+                        // They paid you back in kind: something they bought you, taken off what they owe.
+                        if (b.netMinor > 0) {
+                            Row(
+                                Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp).pressable({ onPaidFor(b.person) }, pressedScale = 0.97f).padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Lucide.Gift, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Bought you something? Take it off", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                            }
                         }
                         b.entries.forEach { d ->
                             RowDivider(inset = 16.dp)
@@ -230,7 +247,8 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                    listOfNotNull(// The amount already says it was paid for you.
+                                    com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment && !d.paidFor }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textSecondary,
                                     modifier = Modifier.weight(1f),
@@ -243,6 +261,7 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                                     else when {
                                         d.repayment && d.amountMinor < 0 -> "Received "
                                         d.repayment -> if (d.unpaid) "Paid " else "Paid back "
+                                        d.unpaid && d.paidFor -> "Paid for you "
                                         d.unpaid -> if (d.amountMinor > 0) "To receive " else "To pay "
                                         d.amountMinor > 0 -> "Lent "
                                         else -> "Borrowed "
@@ -281,6 +300,7 @@ fun DebtsScreen(onBack: () -> Unit, viewModel: DebtsViewModel = viewModel(factor
                 viewModel.save(it)
                 editing = null
             },
+            onOpenBill = { editing = null; onOpenBill(it) },
             onRemoveFromSplit = { spread ->
                 viewModel.removeFromSplit(debt, spread) { restore -> undoBar.show("${debt.person.trim()} taken off the bill", restore) }
                 editing = null
@@ -348,6 +368,8 @@ fun DebtEditor(
     defaultAccountId: Long? = null,
     /** For a share of a split bill: take its person off the bill, sharing their amount out or taking it on. */
     onRemoveFromSplit: ((spread: Boolean) -> Unit)? = null,
+    /** For a share of a split bill: opens the bill itself, to change its total and everyone's shares at once. */
+    onOpenBill: ((billId: Long) -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     // New entries start on the default account; older ones made before this keep no account until one is picked.
@@ -402,6 +424,14 @@ fun DebtEditor(
             Text(if (initial.id == 0L) "Lent or borrowed" else initial.person, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             // Paid back already: what it was, when, and through which account, before anything to change.
             if (initial.settled && !initial.repayment) SettledDetails(initial, accounts)
+            // One share of a split bill: the whole bill, its total and everyone's shares, is changed on the bill.
+            val bill = initial.splitOf.takeIf { !initial.unpaid && !initial.repayment }
+            if (bill != null && onOpenBill != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Their share of a split bill", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
+                    Chip("Edit the whole bill", { onOpenBill(bill) }, icon = Lucide.Split)
+                }
+            }
             SegmentedToggle(listOf(true, false), lent, { if (it) "I lent" else "I borrowed" }, { lent = it }, Modifier.fillMaxWidth())
             GlassTextField(person, { person = it.take(30) }, placeholder = "e.g. Nick", label = if (lent) "To" else "From")
             val matches = people.filter { it.contains(person.trim(), ignoreCase = true) && !it.equals(person.trim(), ignoreCase = true) }.take(6)
@@ -553,7 +583,7 @@ fun SettleSheet(
             Text(
                 when {
                     unpaid && theyPay -> "${balance.person} paid you"
-                    unpaid -> "You paid ${balance.person}"
+                    unpaid && balance.entries.none { it.paidFor } -> "You paid ${balance.person}"
                     theyPay -> "${balance.person} paid you back"
                     else -> "You paid ${balance.person} back"
                 },

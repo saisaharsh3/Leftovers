@@ -126,7 +126,7 @@ private object Routes {
     const val PLAN = "plan"
     const val DEBTS = "debts"
     const val DELETED = "deleted"
-    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}&speak={speak}&photo={photo}"
+    const val ADD = "add?day={day}&amount={amount}&note={note}&sms={sms}&text={text}&income={income}&transfer={transfer}&editTransfer={editTransfer}&speak={speak}&photo={photo}&paidBy={paidBy}"
     const val EDIT = "edit/{id}"
     const val BUDGET = "budget"
     const val BUDGET_PLAN = "budget/plan"
@@ -153,8 +153,8 @@ private object Routes {
     fun assistant(ask: String = "") = "assistant?ask=" + android.net.Uri.encode(ask)
 
     /** [transfer]: opens on the Transfer page, from (or to) that account; 0 for no account in particular. */
-    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L, speak: Boolean = false, photo: Boolean = false) =
-        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer&speak=$speak&photo=$photo"
+    fun add(day: Long = -1L, amount: Long = -1L, note: String = "", sms: Long = -1L, text: String = "", income: Boolean = false, transfer: Long = -1L, editTransfer: Long = -1L, speak: Boolean = false, photo: Boolean = false, paidBy: String = "") =
+        "add?day=$day&amount=$amount&note=${Uri.encode(note)}&sms=$sms&text=${Uri.encode(text.take(2000))}&income=$income&transfer=$transfer&editTransfer=$editTransfer&speak=$speak&photo=$photo&paidBy=${Uri.encode(paidBy)}"
 
     /** A saved transfer, opened on the Transfer page to change or delete it. */
     fun editTransfer(id: Long) = add(editTransfer = id)
@@ -284,6 +284,7 @@ fun LeftoversNavHost(
         when (shortcutScreen) {
             com.leftovers.app.util.AppShortcuts.SCREEN_INCOME -> nav.navigate(Routes.add(income = true))
             com.leftovers.app.util.AppShortcuts.SCREEN_SHOPPING -> nav.navigate(Routes.SHOPPING)
+            com.leftovers.app.util.AppShortcuts.SCREEN_SUBSCRIPTIONS -> nav.navigate(Routes.subscriptions()) { launchSingleTop = true }
             // From the notification that a new version is out.
             com.leftovers.app.util.AppShortcuts.SCREEN_UPDATES -> nav.navigate(Routes.NOTICES) { launchSingleTop = true }
             else -> return@LaunchedEffect
@@ -404,6 +405,7 @@ fun LeftoversNavHost(
                             onTransfer = { nav.navigate(Routes.add(transfer = it ?: 0L)) },
                             onOpenAssistant = { nav.navigate(Routes.assistant()) },
                             onOpenDebts = { nav.navigate(Routes.DEBTS) },
+                            onPaidFor = { nav.navigate(Routes.add(paidBy = it)) },
                             onOpenShopping = { nav.navigate(Routes.SHOPPING) },
                             onOpenSubscription = { r -> nav.navigate(Routes.subscriptions(r.type == TxType.INCOME, r.id)) },
                         )
@@ -484,7 +486,7 @@ fun LeftoversNavHost(
                         )
                     }
                     screen(Routes.NOTICES) { NoticesScreen(onBack = back) }
-                    screen(Routes.DEBTS) { DebtsScreen(onBack = back) }
+                    screen(Routes.DEBTS) { DebtsScreen(onBack = back, onOpenBill = { nav.navigate(Routes.edit(it)) }, onPaidFor = { nav.navigate(Routes.add(paidBy = it)) }) }
                     screen(Routes.DELETED) { DeletedScreen(onBack = back) }
                     screen(
                         Routes.ADD,
@@ -501,6 +503,8 @@ fun LeftoversNavHost(
                             // Speak it, from a long press on the add button (#98).
                             navArgument("speak") { type = NavType.BoolType; defaultValue = false },
                             navArgument("photo") { type = NavType.BoolType; defaultValue = false },
+                            // From Money owed: something that person bought you.
+                            navArgument("paidBy") { type = NavType.StringType; defaultValue = "" },
                         ),
                     ) {
                         EditorScreen(

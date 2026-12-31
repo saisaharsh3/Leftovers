@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import com.leftovers.app.ui.components.frosted
 import androidx.compose.ui.graphics.graphicsLayer
+import com.leftovers.app.data.Debt
 import com.leftovers.app.data.totalOf
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -84,12 +85,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Entries picked by holding one (#102): which, by id. */
+/** Entries picked by holding one (#102): which, by id; and money lent, borrowed or paid back, by its own id. */
 class Picking {
     var ids by mutableStateOf(emptySet<Long>())
-    val active: Boolean get() = ids.isNotEmpty()
+    var loans by mutableStateOf(emptySet<Long>())
+    val active: Boolean get() = ids.isNotEmpty() || loans.isNotEmpty()
     fun toggle(id: Long) { ids = if (id in ids) ids - id else ids + id }
-    fun clear() { ids = emptySet() }
+    fun toggleLoan(id: Long) { loans = if (id in loans) loans - id else loans + id }
+    fun clear() { ids = emptySet(); loans = emptySet() }
 }
 
 @Composable
@@ -133,8 +136,8 @@ class PickedViewModel(
         viewModelScope.launch { done(changes.setGroup(ids, group, was)) }
     }
 
-    fun delete(items: List<TransactionItem>, done: (suspend () -> Unit) -> Unit) {
-        viewModelScope.launch { done(changes.delete(items)) }
+    fun delete(items: List<TransactionItem>, loans: List<Debt>, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { done(changes.delete(items, loans)) }
     }
 
     fun change(items: List<TransactionItem>, edit: (Transaction) -> Transaction, done: (suspend () -> Unit) -> Unit) {
@@ -149,15 +152,20 @@ class PickedChanges(private val repository: TransactionRepository, private val p
         return { was.entries.groupBy({ it.value }, { it.key }).forEach { (g, back) -> repository.setBag(back, g) } }
     }
 
-    /** Deletes them, with what people owe for any split bill among them; Undo brings all of it back. */
-    suspend fun delete(items: List<TransactionItem>): suspend () -> Unit {
+    /**
+     * Deletes them, with what people owe for any split bill among them, and any money lent, borrowed or paid back
+     * picked with them; Undo brings all of it back. Loans keep their photos until then, so Undo has them too.
+     */
+    suspend fun delete(items: List<TransactionItem>, loans: List<Debt> = emptyList()): suspend () -> Unit {
         val ids = items.map { it.id }.toSet()
         val owed = planning.debts.first().filter { it.splitOf in ids && !it.repayment }
         items.forEach { repository.deleteTransaction(it.toTransaction()) }
         owed.forEach { planning.deleteDebt(it) }
+        loans.forEach { planning.forgetDebt(it) }
         return {
             items.forEach { repository.saveTransaction(it.toTransaction()) }
             owed.forEach { planning.saveDebt(it) }
+            loans.forEach { planning.saveDebt(it) }
         }
     }
 
@@ -180,6 +188,8 @@ fun PickedActions(
     picking: Picking,
     shown: List<TransactionItem>,
     modifier: Modifier = Modifier,
+    /** Money lent, borrowed or paid back on screen, which can be picked too: only Delete applies to it. */
+    shownLoans: List<Debt> = emptyList(),
     /** Grouped: e.g. Activity opens the group. Undo then calls [onGroupUndone]. */
     onGrouped: (String) -> Unit = {},
     onGroupUndone: () -> Unit = {},
@@ -197,6 +207,7 @@ fun PickedActions(
     val items = remember(picking.ids, shown) { pickedWithParts(shown, picking.ids) }
     // Only what was picked itself: a split bill's parts keep their own categories.
     val rows = remember(picking.ids, shown) { shown.filter { it.id in picking.ids } }
+    val loans = remember(picking.loans, shownLoans) { shownLoans.filter { it.id in picking.loans } }
     val n = rows.size
     val entries = if (n == 1) "1 entry" else "$n entries"
 
@@ -277,13 +288,17 @@ fun PickedActions(
         )
         null -> Unit
     }
+    val all = n + loans.size
     PickedBar(
-        count = n,
+        count = all,
+        // Group, Share and More are for spending and income; a loan has no category or group.
+        entries = n > 0,
         onGroup = { groupSheet = true },
         onDelete = {
             val gone = items
+            val goneLoans = loans
             finish()
-            viewModel.delete(gone) { restore -> undo.show(if (n == 1) "Entry deleted" else "$n entries deleted") { restore() } }
+            viewModel.delete(gone, goneLoans) { restore -> undo.show(if (all == 1) "Entry deleted" else "$all entries deleted") { restore() } }
         },
         onShare = { com.leftovers.app.util.ShareEntries.open(context, items, money) },
         onMore = { step = PickStep.MORE },
@@ -294,7 +309,7 @@ fun PickedActions(
 
 /** While entries are picked: how many (tap to stop), then Delete, Share, More and Group. Rises over the tab bar. */
 @Composable
-private fun PickedBar(count: Int, onGroup: () -> Unit, onDelete: () -> Unit, onShare: () -> Unit, onMore: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+private fun PickedBar(count: Int, entries: Boolean, onGroup: () -> Unit, onDelete: () -> Unit, onShare: () -> Unit, onMore: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
     // The last count stays while the bar sinks away.
     var shown by remember { mutableStateOf(count) }
@@ -342,10 +357,12 @@ private fun PickedBar(count: Int, onGroup: () -> Unit, onDelete: () -> Unit, onS
                     }
                     Text("picked", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                 }
-                BarAction(Lucide.Trash2, "Delete", onDelete, narrow)
-                BarAction(Lucide.Share2, "Share", onShare, narrow)
-                BarAction(Lucide.Ellipsis, "More", onMore, narrow)
-                BarAction(Lucide.Layers, "Group", onGroup, narrow, main = true)
+                BarAction(Lucide.Trash2, "Delete", onDelete, narrow, main = !entries)
+                if (entries) {
+                    BarAction(Lucide.Share2, "Share", onShare, narrow)
+                    BarAction(Lucide.Ellipsis, "More", onMore, narrow)
+                    BarAction(Lucide.Layers, "Group", onGroup, narrow, main = true)
+                }
             }
         }
     } }

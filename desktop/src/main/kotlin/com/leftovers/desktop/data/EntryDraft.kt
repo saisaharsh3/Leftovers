@@ -115,6 +115,8 @@ private fun Store.saveEntryNow(d: EntryDraft, money: (Long) -> String): String? 
             foreignCurrency = d.foreignCurrency.takeIf { people.isEmpty() },
             // Changing it keeps it in its bag (#102).
             bag = if (d.isEditing) book.transactions.firstOrNull { it.id == d.id }?.bag else null,
+            // And how long it lasts (#106), set on the phone.
+            lastsDays = if (d.isEditing && d.type == TxType.EXPENSE) book.transactions.firstOrNull { it.id == d.id }?.lastsDays ?: 1 else 1,
         ),
     )
     val categoryName = book.categories.firstOrNull { it.id == category }?.name.orEmpty()

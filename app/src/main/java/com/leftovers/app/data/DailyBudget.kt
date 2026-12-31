@@ -17,6 +17,11 @@ data class DailyBudget(
     val reserved: Long = 0,
     /** Less than the budget allows, because the accounts hold less than that (#87). */
     val byBalance: Boolean = false,
+    /**
+     * Already spent, but on things bought to last (#106) and so counted on the days after today, a share a day. It's
+     * out of [monthLeft], but each of those days takes its share from its own allowance.
+     */
+    val ahead: Long = 0,
 ) {
     val leftToday: Long get() = dailyLimit - spentToday
     val usedFraction: Float get() = if (dailyLimit > 0) spentToday.toFloat() / dailyLimit else 1f
@@ -25,11 +30,39 @@ data class DailyBudget(
      * today's spending and the bills still due, spread over the days after today. Null when today is the last day,
      * or nothing is left.
      */
-    fun newDailyLimit(daysLeft: Int): Long? = if (daysLeft > 1 && monthLeft > 0) monthLeft / (daysLeft - 1) else null
+    fun newDailyLimit(daysLeft: Int): Long? = (monthLeft + ahead).let { if (daysLeft > 1 && it > 0) it / (daysLeft - 1) else null }
 
     /** The month's budget was used up before today: there's no daily allowance, and [monthLeft] says by how much it's over. */
-    val monthUsedUp: Boolean get() = monthlyBudget > 0 && monthLeft + spentToday <= 0
+    val monthUsedUp: Boolean get() = monthlyBudget > 0 && monthLeft + spentToday + ahead <= 0
 }
+
+/**
+ * The days [TransactionItem.lastsDays] spreads it over (#106): never past [periodEnd], the budget month's last day,
+ * so the month still counts all of it. 1 for income, and for anything not bought to last.
+ */
+fun TransactionItem.spreadDays(periodEnd: Long): Int =
+    if (lastsDays <= 1 || type != TxType.EXPENSE) 1 else minOf(lastsDays.toLong(), periodEnd - epochDay + 1).coerceAtLeast(1).toInt()
+
+/**
+ * What it takes from [day]'s allowance in Safe to spend: all of it on its own day, or for one bought to last
+ * (#106), an even share on each of its days, the odd minor units on the first ones, so the shares add up to it.
+ */
+fun TransactionItem.shareOn(day: Long, periodEnd: Long): Long {
+    val days = spreadDays(periodEnd)
+    val k = day - epochDay
+    if (k < 0 || k >= days) return 0
+    return amountMinor / days + if (k < amountMinor % days) 1 else 0
+}
+
+/** Its shares from [day] to its last day. */
+fun TransactionItem.shareFrom(day: Long, periodEnd: Long): Long {
+    val days = spreadDays(periodEnd)
+    return (maxOf(day, epochDay) until epochDay + days).sumOf { shareOn(it, periodEnd) }
+}
+
+/** What's spent on [day] for Safe to spend: its entries, and the day's share of anything bought to last (#106). */
+fun List<TransactionItem>.spentOn(day: LocalDate, periodEnd: LocalDate): Long =
+    filter { it.type == TxType.EXPENSE }.sumOf { it.shareOn(day.toEpochDay(), periodEnd.toEpochDay()) }
 
 fun dailyBudget(
     monthlyBudget: Long,
@@ -53,17 +86,23 @@ fun dailyBudget(
     val todayDay = today.toEpochDay()
     // Spending from an account left out of the budget (#33) doesn't use it up.
     val expenses = monthItems.filter { it.type == TxType.EXPENSE && !it.outOfBudget }
-    val spentBefore = expenses.filter { it.epochDay < todayDay }.sumOf { it.amountMinor }
-    val spentTodayAll = expenses.filter { it.epochDay == todayDay }.sumOf { it.amountMinor }
+    val end = periodEnd.toEpochDay()
+    // Something bought to last (#106) counts a share a day: today's share today, the rest on the days still to come.
+    val paid = expenses.filter { it.epochDay <= todayDay }
+    val spentTodayAll = paid.sumOf { it.shareOn(todayDay, end) }
+    val ahead = paid.sumOf { it.shareFrom(todayDay + 1, end) }
+    val spentBefore = paid.sumOf { it.amountMinor } - spentTodayAll - ahead
     val bills = billsToday.coerceIn(0, spentTodayAll)
-    val daysLeft = (periodEnd.toEpochDay() - todayDay + 1).toInt().coerceAtLeast(1)
+    val daysLeft = (end - todayDay + 1).toInt().coerceAtLeast(1)
     val byBudget = (monthlyBudget - spentBefore - bills - reservedMinor).coerceAtLeast(0)
-    // What the accounts held this morning: today's own spending is still to come out of the allowance.
-    val byMoney = available?.let { (it + spentTodayAll - bills - reservedMinor).coerceAtLeast(0) }
+    // What the accounts held this morning: today's own spending is still to come out of the allowance, and so are
+    // the shares still ahead of what was bought to last, though their money has gone.
+    val byMoney = available?.let { (it + spentTodayAll + ahead - bills - reservedMinor).coerceAtLeast(0) }
     val pool = if (byMoney != null && byMoney < byBudget) byMoney else byBudget
     return DailyBudget(
-        pool / daysLeft, spentTodayAll - bills, monthlyBudget, monthlyBudget - spentBefore - spentTodayAll - reservedMinor, reservedMinor,
+        pool / daysLeft, spentTodayAll - bills, monthlyBudget, monthlyBudget - spentBefore - spentTodayAll - ahead - reservedMinor, reservedMinor,
         byBalance = pool < byBudget,
+        ahead = ahead,
     )
 }
 

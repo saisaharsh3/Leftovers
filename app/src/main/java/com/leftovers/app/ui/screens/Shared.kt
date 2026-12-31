@@ -965,7 +965,7 @@ internal fun billCards(
 /** What a split bill's entry says under its title: how it was split, and the whole amount. */
 internal fun billSubtitle(whenText: String, line: BillLine.Entry): String = when {
     line.part -> "part of the split"
-    line.later != null -> "$whenText · " + if (line.later.amountMinor < 0) "to pay ${line.later.person}" else "${line.later.person} to pay"
+    line.later != null -> "$whenText · " + com.leftovers.app.data.unpaidWithOf(line.later)
     line.ofBill -> "$whenText · part of a split"
     // The whole amount is on the right, under this entry's share, so the line stays short enough to read.
     line.shares.isNotEmpty() -> "$whenText · split with ${line.shares.size}"

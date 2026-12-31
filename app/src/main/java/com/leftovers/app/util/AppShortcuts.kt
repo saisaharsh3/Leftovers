@@ -16,6 +16,8 @@ object AppShortcuts {
     const val EXTRA_SCREEN = "open_screen"
     const val SCREEN_INCOME = "add_income"
     const val SCREEN_SHOPPING = "shopping"
+    /** Not on the icon: where the subscriptions widget opens (#105). */
+    const val SCREEN_SUBSCRIPTIONS = "subscriptions"
     /** Not on the icon: where the new-version notification opens. */
     const val SCREEN_UPDATES = "updates"
 

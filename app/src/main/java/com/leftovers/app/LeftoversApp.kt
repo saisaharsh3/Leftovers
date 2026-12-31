@@ -2,7 +2,6 @@ package com.leftovers.app
 
 import android.app.Application
 import android.content.Context
-import androidx.glance.appwidget.updateAll
 import com.leftovers.app.data.AccountRepository
 import com.leftovers.app.data.AppDatabase
 import com.leftovers.app.data.SeedCategories
@@ -18,8 +17,6 @@ import com.leftovers.app.ai.AssistantSettings
 import com.leftovers.app.util.AutoBackup
 import com.leftovers.app.util.BillReminders
 import com.leftovers.app.util.Reminders
-import com.leftovers.app.widget.MonthBudgetWidget
-import com.leftovers.app.widget.SafeToSpendWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -154,9 +151,7 @@ class AppContainer(private val context: Context) {
                 .drop(1)
                 .collectLatest {
                     delay(600)
-                    runCatching { SafeToSpendWidget().updateAll(context) }
-                    runCatching { MonthBudgetWidget().updateAll(context) }
-                    runCatching { com.leftovers.app.widget.QuickAddWidget().updateAll(context) }
+                    com.leftovers.app.widget.refreshWidgets(context)
                 }
         }
         // Clear deleted entries older than the user's chosen keep period.

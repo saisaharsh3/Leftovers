@@ -297,6 +297,16 @@ fun SubscriptionsScreen(
                 }
             }
 
+            // Once: the widget for what's charged next (#105), when there's something to show on it.
+            if (items.any { it.active && it.type == TxType.EXPENSE }) item {
+                val (widgetTip, widgetTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.SUBSCRIPTIONS_WIDGET)
+                if (widgetTip) {
+                    Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                        com.leftovers.app.ui.components.OnceTipBubble("New widget:", "what's charged next, on your home screen.\nHold the home screen → Widgets → Leftovers", widgetTipSeen)
+                    }
+                }
+            }
+
             // One suggestion at a time keeps this quiet.
             suggestions.firstOrNull()?.let { s ->
                 item {

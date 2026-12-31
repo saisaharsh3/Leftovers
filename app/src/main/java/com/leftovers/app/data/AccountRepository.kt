@@ -28,6 +28,11 @@ class AccountRepository(
         private set
     val transfers: Flow<List<Transfer>> = transferDao.observeAll()
     val repeatingTransfers: Flow<List<RepeatingTransfer>> = transferDao.observeRepeating()
+    /** Corrections to balances (#104), newest first. */
+    val corrections: Flow<List<BalanceCorrection>> = transferDao.observeCorrections()
+
+    suspend fun saveCorrection(c: BalanceCorrection): Long = transferDao.upsertCorrection(c)
+    suspend fun deleteCorrection(c: BalanceCorrection) = transferDao.deleteCorrection(c)
 
     suspend fun saveRepeating(r: RepeatingTransfer): Long = transferDao.upsertRepeating(r)
     suspend fun deleteRepeating(r: RepeatingTransfer) = transferDao.deleteRepeating(r)

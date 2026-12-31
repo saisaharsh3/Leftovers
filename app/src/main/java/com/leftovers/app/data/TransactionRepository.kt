@@ -49,6 +49,16 @@ class TransactionRepository(
     /** Puts these entries in a bag, or takes them out of theirs with null (#102). */
     suspend fun setBag(ids: List<Long>, bag: String?) = ids.chunked(400).forEach { transactionDao.setBag(it, bag) }
 
+    /**
+     * Gives a group a new name (#102), or joins it to one already there by that name. Returns how to undo it:
+     * its own entries go back to the old name, so a group joined to another comes apart again.
+     */
+    suspend fun renameBag(from: String, to: String): suspend () -> Unit {
+        val ids = transactionDao.idsInBag(from)
+        setBag(ids, to)
+        return { setBag(ids, from) }
+    }
+
     /** New entries in bulk, like a CSV import. */
     suspend fun addTransactions(transactions: List<Transaction>) = transactionDao.upsertAll(transactions)
 

@@ -80,6 +80,9 @@ class PlanningRepository(
         debtDao.delete(debt)
         debt.photos.forEach { com.leftovers.app.util.ReceiptStore.delete(it) }
     }
+
+    /** Deletes it but keeps its photos, for a delete that can be undone. */
+    suspend fun forgetDebt(debt: Debt) = debtDao.delete(debt)
     /**
      * Records [amountMinor] paid back by or to [person], into or out of [accountId] (unless [chosen], the account of
      * their latest entry; none when their entries have none). Paying all of it settles them; paying more than is
@@ -101,7 +104,8 @@ class PlanningRepository(
             }
             val paid = (amountMinor ?: kotlin.math.abs(net)).coerceIn(1, kotlin.math.abs(net))
             // Paying a bill logged as not paid yet (or income coming in): marked so, it's settling, not lending.
-            val forUnpaid = open.filter { !it.repayment }.all { it.unpaid }
+            // Not for what a friend paid for you: that's paid back, like a loan.
+            val forUnpaid = open.filter { !it.repayment }.all { it.unpaid && !it.paidFor }
             debtDao.upsert(
                 Debt(
                     person = open.first().person.trim(),

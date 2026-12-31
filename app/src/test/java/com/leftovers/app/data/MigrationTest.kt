@@ -186,4 +186,48 @@ class MigrationTest {
             assertTrue(it.isNull(1))
         }
     }
+
+    @Test fun version42KeepsBalancesAndAddsCorrections() {
+        helper.createDatabase(name, 41).apply {
+            execSQL("INSERT INTO accounts (id, name, icon, color, openingMinor, createdAt, smsDigits, currency, openingNative, outOfBudget, outOfTotal, position) VALUES (1, 'Bank', 'landmark', 0, 500000, 0, NULL, NULL, NULL, 0, 0, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 42, true, *ALL_MIGRATIONS)
+        db.execSQL("INSERT INTO balance_corrections (accountId, amountMinor, epochDay, note, createdAt) VALUES (1, -14500, 20000, 'Missed', 0)")
+        db.query("SELECT openingMinor, (SELECT SUM(amountMinor) FROM balance_corrections WHERE accountId = 1) FROM accounts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(500000L, it.getLong(0))
+            assertEquals(-14500L, it.getLong(1))
+        }
+    }
+
+    @Test fun version43KeepsEntriesForJustTheirDay() {
+        helper.createDatabase(name, 42).apply {
+            execSQL("INSERT INTO categories (id, name, emoji, color, type, budgetMinor, addsToBudget, bucket, hidden) VALUES (1, 'Food', 'utensils', 1, 'EXPENSE', NULL, 0, NULL, 0)")
+            execSQL("INSERT INTO transactions (id, amountMinor, type, categoryId, epochDay, note, createdAt) VALUES (1, 210000, 'EXPENSE', 1, 20000, 'Groceries', 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 43, true, *ALL_MIGRATIONS)
+        db.query("SELECT amountMinor, lastsDays FROM transactions WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(210000L, it.getLong(0))
+            assertEquals(1, it.getInt(1))
+        }
+        db.execSQL("INSERT INTO deleted_transactions (id, amountMinor, type, categoryId, epochDay, note, createdAt, deletedAt, lastsDays) VALUES (2, 70000, 'EXPENSE', 1, 20000, '', 0, 0, 7)")
+        db.query("SELECT lastsDays FROM deleted_transactions WHERE id = 2").use { it.moveToFirst(); assertEquals(7, it.getInt(0)) }
+    }
+
+    @Test fun version44KeepsMoneyOwedAsNotPaidFor() {
+        helper.createDatabase(name, 43).apply {
+            execSQL("INSERT INTO debts (id, person, amountMinor, note, epochDay, settled, createdAt, repayment, pending, unpaid) VALUES (1, 'Bike shop', -50000, 'Service', 20000, 0, 0, 0, 0, 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 44, true, *ALL_MIGRATIONS)
+        db.query("SELECT amountMinor, unpaid, paidFor FROM debts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(-50000L, it.getLong(0))
+            assertEquals(1, it.getInt(1))
+            assertEquals(0, it.getInt(2))
+        }
+    }
 }

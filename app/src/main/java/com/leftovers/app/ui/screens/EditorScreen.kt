@@ -405,6 +405,11 @@ class EditorViewModel(
         private set
     /** The bag it goes in (#102): kept when it's changed, or picked here. */
     var bag by mutableStateOf<String?>(null)
+    /** How many days it's bought to last (#106): Safe to spend takes a share of it each day. 1 for just today. */
+    var lastsDays by mutableStateOf(1)
+    /** The budget plan, for the month an entry's days can't run past (#106). */
+    val plan: StateFlow<com.leftovers.app.data.BudgetPlan?> = settings.settings.map { it.plan as com.leftovers.app.data.BudgetPlan? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     /** The bags entries are in, the fullest first, to pick from. */
     val bags: StateFlow<List<String>> = repository.allTransactions.map { it.allBags() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -423,6 +428,12 @@ class EditorViewModel(
      */
     var later by mutableStateOf(false)
         private set
+    /**
+     * With [later], for spending: someone paid it for you, like a friend buying you lunch. No account changes; it
+     * comes off what they owe you, or you owe it to them.
+     */
+    var paidBy by mutableStateOf(false)
+        private set
     var laterParty by mutableStateOf("")
     var needParty by mutableStateOf(false)
         private set
@@ -431,11 +442,14 @@ class EditorViewModel(
 
     fun leaveLater() {
         later = false
+        paidBy = false
         needParty = false
     }
 
-    fun chooseLater() {
+    /** [byThem]: paid for you by someone, rather than a bill still to pay. */
+    fun chooseLater(byThem: Boolean = false) {
         later = true
+        paidBy = byThem
         // A bill to pay later isn't also split with people, or repeated every month.
         repeatMonthly = false
         clearPeople()
@@ -667,6 +681,7 @@ class EditorViewModel(
         .put("people", org.json.JSONArray(owedPeople.toList()))
         .put("receipt", receiptPath ?: "")
         .put("bag", bag ?: "")
+        .put("lasts", lastsDays)
         .toString()
 
     private fun restoreDraft(raw: String) {
@@ -694,6 +709,7 @@ class EditorViewModel(
         d.optJSONArray("people")?.let { a -> owedPeople.clear(); for (i in 0 until a.length()) owedPeople += a.getString(i) }
         d.optString("receipt").takeIf { it.isNotEmpty() && java.io.File(it).exists() }?.let { receiptPath = it }
         bag = d.optString("bag").takeIf { it.isNotEmpty() }
+        lastsDays = d.optInt("lasts", 1).coerceIn(1, MAX_LASTS_DAYS)
     }
 
     /**
@@ -1207,6 +1223,7 @@ class EditorViewModel(
                     foreignMinor = if (abroad != null) abroadMinor else null,
                     foreignCurrency = abroad,
                     bag = bag,
+                    lastsDays = if (savedType == TxType.EXPENSE) lastsDays else 1,
                 ),
             )
             val kept = parts.map { it.id }.toSet()
@@ -1225,6 +1242,7 @@ class EditorViewModel(
                         // Shown under the entry it was split from (#36).
                         splitOf = mainId,
                         bag = bag,
+                        lastsDays = if (savedType == TxType.EXPENSE) lastsDays else 1,
                     ),
                 )
                 if (savedType == TxType.EXPENSE) budgetAlerts.checkAfterExpense(savedDate, part.categoryId)
@@ -1245,7 +1263,7 @@ class EditorViewModel(
             // The whole bill is owed to them (or by them, for income), linked to this entry so it changes and goes with it.
             val whole = savedAmount + parts.sumOf { it.amountMinor }
             if (party != null) {
-                planning.saveDebt(com.leftovers.app.data.unpaidFor(savedType, whole, party, owedNote, savedDate.toEpochDay(), mainId, savedUnpaid))
+                planning.saveDebt(com.leftovers.app.data.unpaidFor(savedType, whole, party, owedNote, savedDate.toEpochDay(), mainId, savedUnpaid, paidFor = paidBy))
             } else {
                 // Paid from an account after all.
                 savedUnpaid?.let { planning.deleteDebt(it) }
@@ -1274,6 +1292,7 @@ class EditorViewModel(
             onDone(
                 when {
                     isEditing && sharers.isEmpty() -> "Changes saved"
+                    party != null && savedType == TxType.EXPENSE && paidBy -> "${describe(whole)} added · paid by $party, in Money owed"
                     party != null && savedType == TxType.EXPENSE -> "${describe(whole)} added · to pay $party later, in Accounts"
                     party != null -> "${describe(whole)} added · $party still to pay you, in Accounts"
                     sharers.isNotEmpty() && sharers.map { it.second }.distinct().size == 1 -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
@@ -1338,12 +1357,14 @@ class EditorViewModel(
                     receiptPath = tx.receiptPath
                     originalReceipt = tx.receiptPath
                     bag = tx.bag
+                    lastsDays = tx.lastsDays
                     val parts = repository.getAllTransactions().filter { it.splitOf == tx.id }.map { it.toTransaction() }
                     val linked = planning.debts.first().filter { it.splitOf == tx.id && !it.repayment }
                     val shares = linked.filterNot { it.unpaid }
                     linked.firstOrNull { it.unpaid }?.let { d ->
                         savedUnpaid = d
                         later = true
+                        paidBy = d.paidFor
                         laterParty = d.person
                     }
                     if (parts.isNotEmpty() || shares.isNotEmpty()) {
@@ -1384,6 +1405,8 @@ class EditorViewModel(
             if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
             // From an account's Transfer button: the Transfer page, with that account filled in.
             savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
+            // From Money owed: something they bought you, taken off what they owe.
+            savedState.get<String>("paidBy")?.trim()?.takeIf { it.isNotEmpty() && !isEditing }?.let { chooseLater(byThem = true); laterParty = it.take(30) }
             // A saved transfer, to change or delete.
             savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
             // A detected payment to somewhere filed before opens under the same category again.
@@ -1504,20 +1527,39 @@ fun EditorScreen(
         alpha = (1f - abs(swipe.value) / (swipeIn * 4)).coerceIn(0.4f, 1f)
     }
 
-    // Speak it (#98): the phone's own speech input, once, as the screen opens. What's said fills the entry in to check.
+    // Speak it (#98), once, as the screen opens: heard by the app on its own sheet (it asks for the mic the first
+    // time), or by the phone's speech pop-up when the mic isn't allowed or the app can't listen on this phone.
+    // What's said fills the entry in to check.
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val said = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (said.isNullOrBlank()) viewModel.heardNothing() else viewModel.fillFromSpeech(said)
     }
+    fun popUp() {
+        val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say it, like \u201c250 coffee yesterday\u201d")
+        runCatching { listen.launch(ask) }.onFailure { viewModel.noSpeech() }
+    }
+    var listening by rememberSaveable { mutableStateOf(false) }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) listening = true else popUp() }
     var listened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (viewModel.speakFirst && !listened) {
             listened = true
-            val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say it, like \u201c250 coffee yesterday\u201d")
-            runCatching { listen.launch(ask) }.onFailure { viewModel.noSpeech() }
+            when {
+                !canListenHere(context) -> popUp()
+                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED -> listening = true
+                else -> runCatching { mic.launch(android.Manifest.permission.RECORD_AUDIO) }.onFailure { popUp() }
+            }
         }
+    }
+    if (listening) {
+        ListeningSheet(
+            onHeard = { listening = false; viewModel.fillFromSpeech(it) },
+            onFallback = { listening = false; popUp() },
+            onDismiss = { listening = false },
+        )
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.attachReceipt(uri)
@@ -1770,7 +1812,8 @@ fun EditorScreen(
             viewModel.messageHint?.let { hint ->
                 Text(hint, style = MaterialTheme.typography.bodySmall, color = c.warning, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
             }
-            if (payback != null) {
+            // Not while it's paid by someone or still to pay: then no money is being handed back.
+            if (payback != null && !viewModel.later) {
                 val undo = LocalUndo.current
                 Spacer(Modifier.height(10.dp))
                 Chip(
@@ -1799,20 +1842,53 @@ fun EditorScreen(
                     selected = on,
                 )
             }
-            // Its bag (#102): a trip or a party it belongs to, picked here as it's added.
+            // Its bag (#102): a trip or a party it belongs to, picked here as it's added. Beside it, for spending, how
+            // long it's bought to last (#106), so a week's shopping doesn't take all of today's Safe to spend.
             if (!viewModel.owed && !viewModel.transfer) {
                 var pickingBag by remember { mutableStateOf(false) }
+                var pickingLasts by remember { mutableStateOf(false) }
+                val (lastsTip, lastsTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.LASTS)
                 val bagList by viewModel.bags.collectAsStateWithLifecycle()
                 Spacer(Modifier.height(10.dp))
-                Chip(
-                    viewModel.bag?.let { "In $it" } ?: "Group",
-                    onClick = { pickingBag = true },
-                    icon = Lucide.Layers,
-                    iconTint = if (viewModel.bag != null) null else c.textSecondary,
-                    selected = viewModel.bag != null,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(
+                        viewModel.bag?.let { "In $it" } ?: "Group",
+                        onClick = { pickingBag = true },
+                        icon = Lucide.Layers,
+                        iconTint = if (viewModel.bag != null) null else c.textSecondary,
+                        selected = viewModel.bag != null,
+                    )
+                    if (viewModel.type == TxType.EXPENSE) {
+                        val lasts = viewModel.lastsDays
+                        Chip(
+                            if (lasts > 1) "Lasts ${lastsLabel(lasts).lowercase()}" else "Lasts",
+                            onClick = { pickingLasts = true; lastsTipSeen() },
+                            icon = Lucide.CalendarClock,
+                            iconTint = if (lasts > 1) null else c.textSecondary,
+                            selected = lasts > 1,
+                        )
+                    }
+                }
+                // Once, after the update: what Lasts is for. Gone for good once closed or once Lasts is opened.
+                if (lastsTip && viewModel.type == TxType.EXPENSE && !viewModel.isEditing) {
+                    Spacer(Modifier.height(10.dp))
+                    com.leftovers.app.ui.components.OnceTipBubble("Bought to last?", "Tap Lasts, and Safe to spend\ntakes a share of it each day", lastsTipSeen)
+                }
+                // Then, once: a friend can have paid it. Gone once closed or once it's picked.
+                val (paidByTip, paidByTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.PAID_BY)
+                if (!lastsTip && paidByTip && viewModel.type == TxType.EXPENSE && !viewModel.isEditing && !viewModel.paidBy) {
+                    Spacer(Modifier.height(10.dp))
+                    com.leftovers.app.ui.components.OnceTipBubble("A friend paid for it?", "Tap the account, then\nPaid by someone: it comes off what they owe", paidByTipSeen)
+                }
+                if (viewModel.paidBy && paidByTip) androidx.compose.runtime.LaunchedEffect(Unit) { paidByTipSeen() }
                 if (pickingBag) {
                     BagPicker(viewModel.bag, bagList, onPick = { viewModel.bag = it; pickingBag = false }, onDismiss = { pickingBag = false })
+                }
+                if (pickingLasts) {
+                    val plan by viewModel.plan.collectAsStateWithLifecycle()
+                    // Its days stop at the budget month's end, as in Safe to spend, so the month counts all of it.
+                    val monthDays = plan?.cycleOf(viewModel.date)?.let { (it.end.toEpochDay() - viewModel.date.toEpochDay() + 1).toInt() } ?: MAX_LASTS_DAYS
+                    LastsPicker(viewModel.lastsDays, viewModel.amountMinor, monthDays, onPick = { viewModel.lastsDays = it; pickingLasts = false }, onDismiss = { pickingLasts = false })
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -2020,11 +2096,16 @@ fun EditorScreen(
                     )
                 } else {
                 if (accounts.isNotEmpty()) {
+                    val expense = viewModel.type == TxType.EXPENSE
                     AccountPicker(
                         accounts, viewModel.accountId,
-                        later = if (viewModel.type == TxType.EXPENSE) "Not paid yet" else "Not received yet",
-                        laterSelected = viewModel.later,
-                        onLater = viewModel::chooseLater,
+                        later = if (expense) "Not paid yet" else "Not received yet",
+                        laterSelected = viewModel.later && !(expense && viewModel.paidBy),
+                        onLater = { viewModel.chooseLater() },
+                        // A friend paid it for you: no account, and off what they owe you.
+                        paidBy = if (expense) viewModel.laterParty.trim().takeIf { viewModel.paidBy && it.isNotEmpty() }?.let { "Paid by $it" } ?: "Paid by someone" else null,
+                        paidBySelected = expense && viewModel.later && viewModel.paidBy,
+                        onPaidBy = { viewModel.chooseLater(byThem = true) },
                     ) { viewModel.chooseAccount(it) }
                 }
                 run {
@@ -2073,9 +2154,10 @@ fun EditorScreen(
                 val knownPeople by viewModel.knownPeople.collectAsStateWithLifecycle()
                 val expense = viewModel.type == TxType.EXPENSE
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val byThem = expense && viewModel.paidBy
                     if (viewModel.needParty) {
                         Text(
-                            if (expense) "Add who you'll pay" else "Add who'll pay you",
+                            if (byThem) "Add who paid" else if (expense) "Add who you'll pay" else "Add who'll pay you",
                             color = c.warning,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(start = 20.dp),
@@ -2090,7 +2172,7 @@ fun EditorScreen(
                             GlassTextField(
                                 viewModel.laterParty,
                                 viewModel::typeParty,
-                                placeholder = if (expense) "To pay, e.g. Bike shop" else "Who pays, e.g. Client",
+                                placeholder = if (byThem) "Who paid, e.g. Arjun" else if (expense) "To pay, e.g. Bike shop" else "Who pays, e.g. Client",
                                 modifier = Modifier.width(210.dp),
                             )
                         }
@@ -2678,12 +2760,17 @@ private fun AccountPicker(
     later: String? = null,
     laterSelected: Boolean = false,
     onLater: () -> Unit = {},
+    /** With a name, also a choice for someone else having paid it: shown on the button when [paidBySelected]. */
+    paidBy: String? = null,
+    paidBySelected: Boolean = false,
+    onPaidBy: () -> Unit = {},
     onSelect: (Long) -> Unit,
 ) {
     val c = LocalAppColors.current
     var open by remember { mutableStateOf(false) }
     val current = accounts.firstOrNull { it.id == selectedId } ?: accounts.first()
-    val showLater = later != null && laterSelected
+    val showPaidBy = paidBy != null && paidBySelected
+    val showLater = later != null && laterSelected && !showPaidBy
     Box {
         Row(
             Modifier
@@ -2695,11 +2782,12 @@ private fun AccountPicker(
                 .padding(start = 12.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showLater) Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+            if (showPaidBy) Icon(Lucide.HandCoins, contentDescription = null, tint = c.accent, modifier = Modifier.size(16.dp))
+            else if (showLater) Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
             else Icon(CategoryIcons[current.icon], contentDescription = null, tint = Color(current.color), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                if (showLater) later!! else current.name,
+                if (showPaidBy) paidBy!! else if (showLater) later!! else current.name,
                 style = MaterialTheme.typography.labelLarge,
                 color = c.textPrimary,
                 maxLines = 1,
@@ -2711,7 +2799,11 @@ private fun AccountPicker(
         }
         // A long list (more than six) opens as a sheet with a search, rather than a menu to scroll through.
         if (open && accounts.size > ACCOUNTS_IN_MENU) {
-            AccountSheet(accounts, current.id.takeUnless { showLater }, later = later, laterSelected = showLater, onLater = { onLater(); open = false }, onDismiss = { open = false }) {
+            AccountSheet(
+                accounts, current.id.takeUnless { showLater || showPaidBy }, later = later, laterSelected = showLater, onLater = { onLater(); open = false },
+                paidBy = paidBy?.let { "Paid by someone" }, paidBySelected = showPaidBy, onPaidBy = { onPaidBy(); open = false },
+                onDismiss = { open = false },
+            ) {
                 onSelect(it)
                 open = false
             }
@@ -2738,7 +2830,7 @@ private fun AccountPicker(
                         }
                     },
                     leadingIcon = { Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(18.dp)) },
-                    trailingIcon = if (a.id == current.id && !showLater) {
+                    trailingIcon = if (a.id == current.id && !showLater && !showPaidBy) {
                         { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
                     } else {
                         null
@@ -2766,6 +2858,26 @@ private fun AccountPicker(
                     },
                     onClick = {
                         onLater()
+                        open = false
+                    },
+                )
+            }
+            if (paidBy != null) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text("Paid by someone", color = c.textPrimary, maxLines = 1)
+                            Text("A friend paid: off what they owe you", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
+                        }
+                    },
+                    leadingIcon = { Icon(Lucide.HandCoins, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = if (showPaidBy) {
+                        { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onPaidBy()
                         open = false
                     },
                 )
@@ -3271,6 +3383,9 @@ private fun AccountSheet(
     later: String? = null,
     laterSelected: Boolean = false,
     onLater: () -> Unit = {},
+    paidBy: String? = null,
+    paidBySelected: Boolean = false,
+    onPaidBy: () -> Unit = {},
     onDismiss: () -> Unit,
     onPick: (Long) -> Unit,
 ) {
@@ -3333,6 +3448,22 @@ private fun AccountSheet(
                     }
                 }
             }
+            if (paidBy != null) {
+                Glass(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().pressable(onPaidBy, pressedScale = 0.985f).padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Lucide.HandCoins, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(paidBy, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text("A friend paid: off what they owe you", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        if (paidBySelected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
         }
     }
 }
@@ -3371,6 +3502,114 @@ internal fun Int.ordinalText(): String = toString() + when {
     this % 10 == 2 -> "nd"
     this % 10 == 3 -> "rd"
     else -> "th"
+}
+
+/** The longest an entry can be spread over (#106): a budget month. */
+internal const val MAX_LASTS_DAYS = 31
+
+/** How long it lasts, said as people say it: "A week", "2 weeks", "10 days". */
+internal fun lastsLabel(days: Int): String = when (days) {
+    1 -> "Just today"
+    7 -> "A week"
+    14 -> "2 weeks"
+    30 -> "A month"
+    else -> "$days days"
+}
+
+/**
+ * How long an entry is bought to last (#106), like a week of groceries: Safe to spend takes an even share of it on
+ * each of those days. The strip shows those days, filling as more are picked, with what each one takes.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    var days by remember { mutableStateOf(current) }
+    var custom by remember { mutableStateOf(if (current in listOf(1, 3, 7, 14, 30)) "" else current.toString()) }
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.CalendarClock, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("How long it lasts", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    Text("Safe to spend takes a share of it each day. Your spending still counts all of it today.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                }
+            }
+            val spread = days.coerceAtMost(monthDays.coerceAtLeast(1))
+            LastsStrip(days, spread)
+            val share = if (amountMinor > 0) amountMinor / spread else 0L
+            Text(
+                when {
+                    spread <= 1 && days > 1 -> "The budget month ends today, so all of it comes out of today"
+                    days <= 1 -> "All of it comes out of today"
+                    share > 0 && spread < days -> "${money.format(share)} a day for the $spread days left in this budget month"
+                    share > 0 -> "${money.format(share)} a day for $days days"
+                    spread < days -> "A share a day for the $spread days left in this budget month"
+                    else -> "A share a day for $days days"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = c.textPrimary,
+            )
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 3, 7, 14, 30).forEach { d ->
+                    Chip(lastsLabel(d), { days = d; custom = "" }, icon = if (d == days) Lucide.Check else null, selected = d == days)
+                }
+            }
+            GlassTextField(
+                custom,
+                { t ->
+                    // More than a month is held at a month, so the box and the button always say the same.
+                    val n = t.filter { it.isDigit() }.take(2).toIntOrNull()
+                    custom = n?.coerceAtMost(MAX_LASTS_DAYS)?.toString() ?: ""
+                    if (n != null && n >= 1) days = n.coerceAtMost(MAX_LASTS_DAYS)
+                },
+                placeholder = "Or a number of days, up to $MAX_LASTS_DAYS",
+                keyboardType = KeyboardType.Number,
+                onDone = { onPick(days) },
+            )
+            PrimaryButton(if (days > 1) "Lasts ${lastsLabel(days).lowercase()}" else "Just today", { onPick(days) }, Modifier.fillMaxWidth(), icon = Lucide.Check)
+        }
+    }
+}
+
+/**
+ * The days it's spread over, one bar each. The days that take a share fill one after another from today; days
+ * picked past the budget month's end stay empty and faint, after a mark where the month ends, as they take nothing.
+ */
+@Composable
+private fun LastsStrip(days: Int, spread: Int) {
+    val c = LocalAppColors.current
+    val shown = maxOf(days, 7).coerceAtMost(MAX_LASTS_DAYS)
+    val gap = if (shown > 14) 2.dp else 4.dp
+    Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+        repeat(shown) { i ->
+            val on = i < spread
+            val past = i in spread until days
+            if (past && i == spread) {
+                // Where the budget month ends.
+                Box(Modifier.width(2.dp).fillMaxHeight().clip(RoundedCornerShape(1.dp)).background(c.textSecondary))
+            }
+            // Each lit day follows the one before it, so a longer pick runs out from today.
+            val fill by androidx.compose.animation.core.animateFloatAsState(
+                if (on) 1f else 0f,
+                androidx.compose.animation.core.tween(durationMillis = 220, delayMillis = if (on) i * 18 else 0),
+                label = "lastsDay",
+            )
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(if (past) c.glass.copy(alpha = c.glass.alpha * 0.45f) else c.glass))
+                if (fill > 0f) {
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(fill).clip(RoundedCornerShape(6.dp)).background(c.accent))
+                }
+            }
+        }
+    }
 }
 
 /** Which bag an entry goes in (#102): one already there, a new one by name, or none. */

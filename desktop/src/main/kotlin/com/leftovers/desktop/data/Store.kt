@@ -57,12 +57,15 @@ class View(val book: Book) {
         val transfersIn = book.transfers.filter { it.toAccountId == a.id }.sumOf { it.amountMinor }
         val transfersOut = book.transfers.filter { it.fromAccountId == a.id }.sumOf { it.amountMinor }
         val owed = book.debts.filter { it.accountId == a.id }.sumOf { it.amountMinor }
-        val balance = a.openingMinor + own.sumOf { it.signed() } + transfersIn - transfersOut - owed
+        val fixes = book.corrections.filter { it.accountId == a.id }
+        val balance = a.openingMinor + own.sumOf { it.signed() } + transfersIn - transfersOut - owed + fixes.sumOf { it.amountMinor }
         val native = a.currency?.let { cur ->
             val parts = NativeParts(
                 a.id,
-                inCurrency = own.filter { it.foreignCurrency == cur }.sumOf { (it.foreignMinor ?: 0L).let { m -> if (it.type == TxType.INCOME) m else -m } },
-                inAppCurrency = own.filter { it.foreignCurrency != cur }.sumOf { it.signed() } + transfersIn - transfersOut - owed,
+                inCurrency = own.filter { it.foreignCurrency == cur }.sumOf { (it.foreignMinor ?: 0L).let { m -> if (it.type == TxType.INCOME) m else -m } } +
+                    fixes.sumOf { it.nativeMinor ?: 0L },
+                inAppCurrency = own.filter { it.foreignCurrency != cur }.sumOf { it.signed() } + transfersIn - transfersOut - owed +
+                    fixes.filter { it.nativeMinor == null }.sumOf { it.amountMinor },
             )
             nativeBalance(a.openingNative, parts, book.prefs.rates[cur])
         }

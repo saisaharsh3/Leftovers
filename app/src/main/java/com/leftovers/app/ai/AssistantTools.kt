@@ -12,6 +12,7 @@ import com.leftovers.app.data.AccountWithBalance
 import com.leftovers.app.data.openBalances
 import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.billsToPay
+import com.leftovers.app.data.heldBack
 import com.leftovers.app.util.Money
 import com.leftovers.app.util.friendlyLabel
 import kotlinx.coroutines.flow.first
@@ -224,6 +225,12 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                     Param("date", "string", "YYYY-MM-DD, defaults to today"),
                     Param("note", "string", "Short note"),
                     Param("account", "string", "Account name, defaults to the default account"),
+                    Param(
+                        "paid_by", "string",
+                        "For an expense someone else paid for the user, like a friend buying them lunch or something instead of paying back " +
+                            "what they owe: that person's name. No account is used; it comes off what they owe the user, or the user owes it to them. Leave account out.",
+                    ),
+                    Param("lasts_days", "integer", "For an expense bought to last, like a week of groceries: how many days, 2 to 31. Safe to spend then takes a share of it each day; totals still count it all on its date."),
                 ),
                 changesData = true,
             ))
@@ -372,6 +379,10 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             append("not separate entries. In find_entries, an entry with bill_total is a split bill: its amount is the user's own share, ")
             append("bill_total the whole bill, and split_with what each person owes; part_of_bill marks a part of another entry's bill. ")
             append("Deleting a split bill's entry deletes its parts and shares too; say so when proposing it. ")
+            append("If someone else paid for something of the user's (a friend bought them lunch, or bought something instead of paying back what ")
+            append("they owe), use add_entry with paid_by set to that person: it's the user's spending, no account changes, and it comes off what ")
+            append("that person owes. Never use add_lent_or_borrowed for that: borrowing would add money to an account the user never got. ")
+            append("In find_entries, paid_by marks such an entry and lasts_days one spread over days in Safe to spend. ")
         } else {
             append("You are in read-only mode: you can't change anything. If asked to, say the user can allow changes in Settings → AI assistant. ")
         }
@@ -416,7 +427,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                     val cycle = s.plan.cycleOf(LocalDate.now())
                     val b = s.plan.breakdownFor(cycle.month, all)
                     val used = all.filter { it.date in cycle && it.type == TxType.EXPENSE && !it.outOfBudget }.sumOf { it.amountMinor }
-                    val available = accounts.availableFor(s.plan, container.planning.debts.first().billsToPay())
+                    val available = accounts.availableFor(s.plan, container.planning.debts.first().heldBack())
                     o.put("budget_this_month", JSONObject().put("from", cycle.start.toString()).put("to", cycle.end.toString())
                         .put("planned", major(b.planned)).put("extra_income", major(b.income)).put("carried_over", major(b.carried)).put("total", major(b.total))
                         .put("spent", major(used)).put("left", major(com.leftovers.app.data.leftToShow(b.total, used, available))))
@@ -579,6 +590,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                                 val what = when {
                                     d.repayment && d.amountMinor < 0 -> "$who paid the user back"
                                     d.repayment -> "the user paid $who back"
+                                    d.unpaid && d.paidFor -> "something $who paid for the user, taken off what $who owes the user (or owed to $who if more)"
                                     d.unpaid && d.amountMinor < 0 -> "a bill the user hasn't paid $who yet, so the user owes $who"
                                     d.unpaid -> "income $who hasn't paid the user yet, so $who owes the user"
                                     d.splitOf != null && d.amountMinor > 0 -> "$who's share of a bill the user paid, so $who owes the user"
@@ -717,14 +729,37 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             val amount = positiveMinor(a, "amount")
             val cat = findCategory(categories, a.getString("category"), type)
             val day = date(a, "date") ?: LocalDate.now()
-            val account = a.optString("account").takeIf { it.isNotBlank() }?.let { findAccount(accounts, it) } ?: accounts.find { it.id == defaultAccount }
             val note = a.optString("note").trim().take(80)
+            // Paid by someone else (a friend): no account, and it comes off what they owe, as in the add screen.
+            val debts = container.planning.debts.first()
+            val paidBy = a.optString("paid_by").trim().take(30).takeIf { it.isNotEmpty() }?.let { name ->
+                if (type != TxType.EXPENSE) throw IllegalArgumentException("paid_by is only for expenses")
+                // Their name as Money owed has it, so it joins what's already there.
+                debts.firstOrNull { it.person.trim().equals(name, ignoreCase = true) }?.person?.trim() ?: name
+            }
+            val account = if (paidBy != null) null
+            else a.optString("account").takeIf { it.isNotBlank() }?.let { findAccount(accounts, it) } ?: accounts.find { it.id == defaultAccount }
+            val lasts = if (type == TxType.EXPENSE) a.optInt("lasts_days", 1).coerceIn(1, 31) else 1
+            val owedLine = paidBy?.let { who ->
+                val net = debts.openBalances().firstOrNull { it.person.equals(who, ignoreCase = true) }?.netMinor ?: 0L
+                val after = net - amount
+                fun said(n: Long) = when {
+                    n > 0 -> "$who owes you ${money.format(n)}"
+                    n < 0 -> "you owe $who ${money.format(-n)}"
+                    else -> "even with $who"
+                }
+                " · paid by $who, no account (${said(net)} → ${said(after)})"
+            }
             ProposedChange(
                 ChangeKind.ADD,
                 "Add ${money.format(amount)} ${if (type == TxType.INCOME) "income" else "expense"} · ${cat.name} · ${label(day)}" +
-                    (account?.let { " · ${it.name}" } ?: "") + (if (note.isNotEmpty()) " · \"$note\"" else ""),
+                    (owedLine ?: account?.let { " · ${it.name}" } ?: "") + (if (lasts > 1) " · lasts $lasts days" else "") +
+                    (if (note.isNotEmpty()) " · \"$note\"" else ""),
             ) {
-                repo.saveTransaction(Transaction(amountMinor = amount, type = type, categoryId = cat.id, epochDay = day.toEpochDay(), note = note, accountId = account?.id))
+                val id = repo.saveTransaction(Transaction(amountMinor = amount, type = type, categoryId = cat.id, epochDay = day.toEpochDay(), note = note, accountId = account?.id, lastsDays = lasts))
+                if (paidBy != null) {
+                    container.planning.saveDebt(com.leftovers.app.data.unpaidFor(type, amount, paidBy, note.ifBlank { cat.name }, day.toEpochDay(), id, paidFor = true))
+                }
                 if (type == TxType.EXPENSE) container.budgetAlerts.checkAfterExpense(day, cat.id)
                 "Added"
             }
@@ -749,8 +784,17 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                 if (note != tx.note) add("note → \"$note\"")
             }
             if (changes.isEmpty()) throw IllegalArgumentException("Nothing to change")
-            ProposedChange(ChangeKind.EDIT, "Edit ${money.format(tx.amountMinor)} ${item.categoryName} (${label(tx.date())}): ${changes.joinToString(", ")}") {
+            // Paid by someone, or not paid yet: what's owed for it changes with it; paid from an account now, it's no longer owed.
+            val owed = container.planning.debts.first().firstOrNull { it.splitOf == id && it.unpaid && !it.repayment && !it.settled }
+            val changesShown = changes + listOfNotNull(
+                owed?.takeIf { account != null }?.let { "no longer ${com.leftovers.app.data.unpaidWithOf(it)}" },
+            )
+            ProposedChange(ChangeKind.EDIT, "Edit ${money.format(tx.amountMinor)} ${item.categoryName} (${label(tx.date())}): ${changesShown.joinToString(", ")}") {
                 repo.saveTransaction(tx.copy(amountMinor = amount, type = type, categoryId = cat?.id ?: tx.categoryId, epochDay = day.toEpochDay(), note = note, accountId = account?.id ?: tx.accountId))
+                if (owed != null) {
+                    if (account != null) container.planning.deleteDebt(owed)
+                    else container.planning.saveDebt(com.leftovers.app.data.unpaidFor(type, amount, owed.person, owed.note, day.toEpochDay(), id, owed, paidFor = owed.paidFor))
+                }
                 "Updated"
             }
         }
@@ -759,14 +803,18 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             val tx = repo.getTransaction(id) ?: throw IllegalArgumentException("No entry with id $id")
             val item = all.find { it.id == id }!!
             val parts = all.filter { it.splitOf == id }
-            val shares = container.planning.debts.first().filter { it.splitOf == id && !it.repayment && !it.unpaid }
+            val linked = container.planning.debts.first().filter { it.splitOf == id && !it.repayment }
+            val shares = linked.filter { !it.unpaid }
+            // Paid by someone, or not paid yet: what's owed for it goes too, as when it's deleted in the app.
+            val owedFor = linked.filter { it.unpaid }
             val whole = if (parts.isEmpty() && shares.isEmpty()) "" else
                 " (the whole split bill: ${money.format(tx.amountMinor + parts.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })}" +
                     (if (shares.isNotEmpty()) ", with ${shares.joinToString(" and ") { it.person }}'s share" + (if (shares.size > 1) "s" else "") else "") + ")"
-            ProposedChange(ChangeKind.DELETE, "Delete ${money.format(tx.amountMinor)} ${item.categoryName} on ${label(tx.date())}$whole") {
+            val owedNote = owedFor.firstOrNull()?.let { " (${com.leftovers.app.data.unpaidWithOf(it)}: that goes from Money owed too)" }.orEmpty()
+            ProposedChange(ChangeKind.DELETE, "Delete ${money.format(tx.amountMinor)} ${item.categoryName} on ${label(tx.date())}$whole$owedNote") {
                 repo.deleteTransaction(tx)
                 parts.forEach { p -> repo.getTransaction(p.id)?.let { repo.deleteTransaction(it) } }
-                shares.forEach { container.planning.deleteDebt(it) }
+                (shares + owedFor).forEach { container.planning.deleteDebt(it) }
                 "Deleted"
             }
         }
@@ -965,6 +1013,11 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             if (t.note.isNotBlank()) it.put("note", if (privacy.shareNotes) scrub(t.note) else "[hidden: the user keeps notes private]")
             // A split bill: its parts and people's shares, as the app shows it.
             t.splitOf?.let { main -> it.put("part_of_bill", main) }
+            // Paid by someone else, or a bill not paid yet: who, as the app shows it.
+            debts.firstOrNull { d -> d.splitOf == t.id && d.unpaid && !d.repayment }?.let { d ->
+                if (d.paidFor) it.put("paid_by", scrub(d.person)) else it.put("not_paid_yet", com.leftovers.app.data.unpaidWithOf(d).let(::scrub))
+            }
+            if (t.lastsDays > 1) it.put("lasts_days", t.lastsDays)
             val parts = all.filter { p -> p.splitOf == t.id }
             val shares = debts.filter { d -> d.splitOf == t.id && !d.repayment && !d.unpaid }
             if (parts.isNotEmpty() || shares.isNotEmpty()) {
@@ -1005,7 +1058,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
             val counted = accounts.filter { account != null || !it.outOfTotal }.associate { it.id to it.balanceMinor }
             // From the first entry at the earliest, so there's no long flat line before anything was logged.
             val start = maxOf(from, all.minOfOrNull { it.date } ?: from)
-            val points = com.leftovers.app.data.balanceHistory(counted, all, container.accounts.transfers.first(), container.planning.debts.first(), start, to, account?.id)
+            val points = com.leftovers.app.data.balanceHistory(counted, all, container.accounts.transfers.first(), container.planning.debts.first(), start, to, account?.id, corrections = container.accounts.corrections.first())
             if (points.size < 2) throw IllegalArgumentException("Not enough days for a balance chart; pick a longer range")
             AssistantCharts.balance(points, title, subtitle)
         } else {

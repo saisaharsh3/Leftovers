@@ -98,10 +98,15 @@ object Codec {
                     .put("splitOf", t.splitOf.orNull())
                     .apply { if (t.details.isNotEmpty()) put("details", t.details) }
                     .apply { if (t.bag != null) put("bag", t.bag) }
+                    .apply { if (t.lastsDays > 1) put("lastsDays", t.lastsDays) }
             }))
             put("transfers", JSONArray(book.transfers.map { t ->
                 JSONObject().put("id", t.id).put("from", t.fromAccountId).put("to", t.toAccountId).put("amount", t.amountMinor)
                     .put("day", t.epochDay).put("note", t.note).put("createdAt", t.createdAt)
+            }))
+            put("corrections", JSONArray(book.corrections.map { k ->
+                JSONObject().put("id", k.id).put("account", k.accountId).put("amount", k.amountMinor).put("day", k.epochDay)
+                    .put("note", k.note).put("createdAt", k.createdAt).put("native", k.nativeMinor.orNull())
             }))
             put("recurring", JSONArray(book.recurring.map { r ->
                 JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amountMinor).put("type", r.type.name)
@@ -128,6 +133,7 @@ object Codec {
                     .put("account", d.accountId.orNull()).put("repayment", d.repayment)
                     .put("splitOf", d.splitOf.orNull()).put("pending", d.pending)
                     .put("settledOn", d.settledOn.orNull()).put("sharedId", d.sharedId.orNull()).put("unpaid", d.unpaid)
+                    .apply { if (d.paidFor) put("paidFor", true) }
                     .put("receipts", JSONArray(d.photos.map { photoRef(it) }.filter { it != JSONObject.NULL }))
             }))
             if (photos.length() > 0) put("photos", photos)
@@ -138,7 +144,7 @@ object Codec {
                         .put("day", d.epochDay).put("note", d.note).put("createdAt", d.createdAt).put("accountId", d.accountId.orNull())
                         .put("receipt", d.receiptPath.orNull()).put("deletedAt", d.deletedAt)
                         .put("foreignAmount", d.foreignMinor.orNull()).put("foreignCurrency", d.foreignCurrency.orNull())
-                        .put("splitOf", d.splitOf.orNull()).put("details", d.details).put("bag", d.bag.orNull())
+                        .put("splitOf", d.splitOf.orNull()).put("details", d.details).put("bag", d.bag.orNull()).put("lastsDays", d.lastsDays)
                 }))
                 put("prefs", encodePrefs(book.prefs))
             }
@@ -197,11 +203,17 @@ object Codec {
                 it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"),
                 it.getLong("day"), it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), restorePhoto(it.stringOrNull("receipt")),
                 it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"),
-                it.optString("details"), it.stringOrNull("bag"),
+                it.optString("details"), it.stringOrNull("bag"), lastsDays = it.optInt("lastsDays", 1).coerceAtLeast(1),
             )
         }
         val transfers = json.optJSONArray("transfers")?.objects().orEmpty().map {
             Transfer(it.getLong("id"), it.getLong("from"), it.getLong("to"), it.getLong("amount"), it.getLong("day"), it.getString("note"), it.getLong("createdAt"))
+        }
+        val corrections = json.optJSONArray("corrections")?.objects().orEmpty().map {
+            com.leftovers.app.data.BalanceCorrection(
+                it.getLong("id"), it.getLong("account"), it.getLong("amount"), it.getLong("day"), it.optString("note"),
+                it.optLong("createdAt", System.currentTimeMillis()), nativeMinor = it.longOrNull("native"),
+            )
         }
         val recurring = json.optJSONArray("recurring")?.objects().orEmpty().map {
             Recurring(
@@ -233,6 +245,7 @@ object Codec {
                 settledOn = it.longOrNull("settledOn"),
                 sharedId = it.stringOrNull("sharedId"),
                 unpaid = it.optBoolean("unpaid"),
+                paidFor = it.optBoolean("paidFor"),
             )
         }
         val deleted = json.optJSONArray("deleted")?.objects().orEmpty().map {
@@ -240,6 +253,7 @@ object Codec {
                 it.getLong("id"), it.getLong("amount"), TxType.valueOf(it.getString("type")), it.getLong("categoryId"), it.getLong("day"),
                 it.getString("note"), it.getLong("createdAt"), it.longOrNull("accountId"), it.stringOrNull("receipt"), it.getLong("deletedAt"),
                 it.longOrNull("foreignAmount"), it.stringOrNull("foreignCurrency"), it.longOrNull("splitOf"), it.optString("details"), it.stringOrNull("bag"),
+                lastsDays = it.optInt("lastsDays", 1).coerceAtLeast(1),
             )
         }
         val icons = json.optJSONObject("icons")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } }.orEmpty()
@@ -255,6 +269,7 @@ object Codec {
             goals = goals,
             deposits = deposits,
             debts = debts,
+            corrections = corrections,
             deleted = deleted,
             removed = SyncRemoved.decode(json.optJSONArray("removed")),
             icons = icons,

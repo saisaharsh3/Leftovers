@@ -79,6 +79,8 @@ class PickedChangesTest {
     @After fun tearDown() = db.close()
 
     private suspend fun all() = repo.getAllTransactions()
+    // Straight from the database: the app's shared list keeps its last value a moment after a change.
+    private suspend fun debts() = db.debtDao().observeAll().first()
     private suspend fun cash() = accounts.accounts.first().first { it.id == 1L }.balanceMinor
     private suspend fun bank() = accounts.accounts.first().first { it.id == 2L }.balanceMinor
 
@@ -89,13 +91,29 @@ class PickedChangesTest {
         val picked = pickedWithParts(all(), setOf(2, 3))
         val undo = changes.delete(picked)
         assertEquals(listOf(1L), all().map { it.id })
-        assertTrue(planning.debts.first().isEmpty())
+        assertTrue(debts().isEmpty())
         assertEquals(10_000_00L - 450_00, cash())
         undo()
         assertEquals(setOf(1L, 2L, 3L, 4L), all().map { it.id }.toSet())
         assertEquals(spentBefore, all().totalOf(TxType.EXPENSE))
-        assertEquals(listOf(600_00L), planning.debts.first().map { it.amountMinor })
+        assertEquals(listOf(600_00L), debts().map { it.amountMinor })
         assertEquals(8_030_00L, cash())
+    }
+
+    @Test fun pickedLoansAreDeletedWithTheEntriesAndUndoBringsThemBack() = runBlocking {
+        // ₹1,000 lent to Ravi from Cash, ₹300 of it paid back: Cash 8,030 − 1,000 + 300 = 7,330.
+        planning.saveDebt(Debt(person = "Ravi", amountMinor = 1_000_00, epochDay = 20_003, accountId = 1, receiptPath = "photo.jpg"))
+        planning.saveDebt(Debt(person = "Ravi", amountMinor = -300_00, epochDay = 20_004, accountId = 1, repayment = true))
+        assertEquals(7_330_00L, cash())
+        val ravi = debts().filter { it.person == "Ravi" }
+        val undo = changes.delete(pickedWithParts(all(), setOf(1)), ravi)
+        // The lunch and both of Ravi's go; Arjun's share of the dinner stays.
+        assertEquals(8_030_00L + 450_00, cash())
+        assertEquals(listOf("Arjun"), debts().map { it.person })
+        undo()
+        assertEquals(7_330_00L, cash())
+        assertEquals(setOf(1_000_00L, -300_00L), debts().filter { it.person == "Ravi" }.map { it.amountMinor }.toSet())
+        assertEquals("photo.jpg", debts().first { it.amountMinor == 1_000_00L }.receiptPath)
     }
 
     @Test fun movingToAnotherAccountMovesTheMoneyAndUndoMovesItBack() = runBlocking {

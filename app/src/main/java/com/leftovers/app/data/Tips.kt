@@ -27,6 +27,20 @@ object Tips {
      */
     fun showPick(seen: Set<String>, entries: Int): Boolean = entries >= 3 && HOLD_ADD in seen && PICK !in seen
 
+    /*
+     * Where something new is used, once, until it's closed or used (rememberOnceTip): what came after a release.
+     */
+    /** In the add screen, under Group and Lasts: spending can be spread over the days it lasts (#106). */
+    const val LASTS = "lasts"
+    /** In the add screen, after [LASTS]: a friend can have paid for it, off what they owe you. */
+    const val PAID_BY = "paidBy"
+    /** On an account: a balance can be set to what the bank shows (#104). */
+    const val CORRECT = "correct"
+    /** On a group in Activity: its name can be tapped to rename it (#102). */
+    const val RENAME_GROUP = "renameGroup"
+    /** In Subscriptions: there's a widget for what's charged next (#105). */
+    const val SUBSCRIPTIONS_WIDGET = "subscriptionsWidget"
+
     data class Tip(val key: String, val text: String, val action: String)
 
     /**

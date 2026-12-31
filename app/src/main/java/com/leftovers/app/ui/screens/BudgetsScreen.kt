@@ -1,6 +1,7 @@
 package com.leftovers.app.ui.screens
 
 import com.leftovers.app.data.billsToPay
+import com.leftovers.app.data.heldBack
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import android.Manifest
@@ -128,7 +129,7 @@ class BudgetsViewModel(
         val breakdown = s.plan.breakdownFor(cycle.month, all)
         val budget = breakdown.total
         val pending = if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle)
-        val available = accountList.availableFor(s.plan, debts.billsToPay())
+        val available = accountList.availableFor(s.plan, debts.heldBack())
         val spentByCategory = items.filter { it.type == TxType.EXPENSE }
             .groupBy { it.categoryId }
             .mapValues { (_, list) -> list.sumOf { it.amountMinor } }
