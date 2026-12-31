@@ -428,6 +428,12 @@ class EditorViewModel(
      */
     var later by mutableStateOf(false)
         private set
+    /**
+     * With [later], for spending: someone paid it for you, like a friend buying you lunch. No account changes; it
+     * comes off what they owe you, or you owe it to them.
+     */
+    var paidBy by mutableStateOf(false)
+        private set
     var laterParty by mutableStateOf("")
     var needParty by mutableStateOf(false)
         private set
@@ -436,11 +442,14 @@ class EditorViewModel(
 
     fun leaveLater() {
         later = false
+        paidBy = false
         needParty = false
     }
 
-    fun chooseLater() {
+    /** [byThem]: paid for you by someone, rather than a bill still to pay. */
+    fun chooseLater(byThem: Boolean = false) {
         later = true
+        paidBy = byThem
         // A bill to pay later isn't also split with people, or repeated every month.
         repeatMonthly = false
         clearPeople()
@@ -1254,7 +1263,7 @@ class EditorViewModel(
             // The whole bill is owed to them (or by them, for income), linked to this entry so it changes and goes with it.
             val whole = savedAmount + parts.sumOf { it.amountMinor }
             if (party != null) {
-                planning.saveDebt(com.leftovers.app.data.unpaidFor(savedType, whole, party, owedNote, savedDate.toEpochDay(), mainId, savedUnpaid))
+                planning.saveDebt(com.leftovers.app.data.unpaidFor(savedType, whole, party, owedNote, savedDate.toEpochDay(), mainId, savedUnpaid, paidFor = paidBy))
             } else {
                 // Paid from an account after all.
                 savedUnpaid?.let { planning.deleteDebt(it) }
@@ -1283,6 +1292,7 @@ class EditorViewModel(
             onDone(
                 when {
                     isEditing && sharers.isEmpty() -> "Changes saved"
+                    party != null && savedType == TxType.EXPENSE && paidBy -> "${describe(whole)} added · paid by $party, in Money owed"
                     party != null && savedType == TxType.EXPENSE -> "${describe(whole)} added · to pay $party later, in Accounts"
                     party != null -> "${describe(whole)} added · $party still to pay you, in Accounts"
                     sharers.isNotEmpty() && sharers.map { it.second }.distinct().size == 1 -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
@@ -1354,6 +1364,7 @@ class EditorViewModel(
                     linked.firstOrNull { it.unpaid }?.let { d ->
                         savedUnpaid = d
                         later = true
+                        paidBy = d.paidFor
                         laterParty = d.person
                     }
                     if (parts.isNotEmpty() || shares.isNotEmpty()) {
@@ -1394,6 +1405,8 @@ class EditorViewModel(
             if (smsId > 0 && !isEditing) sms.currencyFor(smsId)?.let { code -> useForeign(code, lastRate(code)) }
             // From an account's Transfer button: the Transfer page, with that account filled in.
             savedState.get<Long>("transfer")?.takeIf { it >= 0 && !isEditing }?.let { startTransfer(it) }
+            // From Money owed: something they bought you, taken off what they owe.
+            savedState.get<String>("paidBy")?.trim()?.takeIf { it.isNotEmpty() && !isEditing }?.let { chooseLater(byThem = true); laterParty = it.take(30) }
             // A saved transfer, to change or delete.
             savedState.get<Long>("editTransfer")?.takeIf { it > 0 && !isEditing }?.let { loadTransfer(it) }
             // A detected payment to somewhere filed before opens under the same category again.
@@ -1799,7 +1812,8 @@ fun EditorScreen(
             viewModel.messageHint?.let { hint ->
                 Text(hint, style = MaterialTheme.typography.bodySmall, color = c.warning, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
             }
-            if (payback != null) {
+            // Not while it's paid by someone or still to pay: then no money is being handed back.
+            if (payback != null && !viewModel.later) {
                 val undo = LocalUndo.current
                 Spacer(Modifier.height(10.dp))
                 Chip(
@@ -1860,6 +1874,13 @@ fun EditorScreen(
                     Spacer(Modifier.height(10.dp))
                     com.leftovers.app.ui.components.OnceTipBubble("Bought to last?", "Tap Lasts, and Safe to spend\ntakes a share of it each day", lastsTipSeen)
                 }
+                // Then, once: a friend can have paid it. Gone once closed or once it's picked.
+                val (paidByTip, paidByTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.PAID_BY)
+                if (!lastsTip && paidByTip && viewModel.type == TxType.EXPENSE && !viewModel.isEditing && !viewModel.paidBy) {
+                    Spacer(Modifier.height(10.dp))
+                    com.leftovers.app.ui.components.OnceTipBubble("A friend paid for it?", "Tap the account, then\nPaid by someone: it comes off what they owe", paidByTipSeen)
+                }
+                if (viewModel.paidBy && paidByTip) androidx.compose.runtime.LaunchedEffect(Unit) { paidByTipSeen() }
                 if (pickingBag) {
                     BagPicker(viewModel.bag, bagList, onPick = { viewModel.bag = it; pickingBag = false }, onDismiss = { pickingBag = false })
                 }
@@ -2075,11 +2096,16 @@ fun EditorScreen(
                     )
                 } else {
                 if (accounts.isNotEmpty()) {
+                    val expense = viewModel.type == TxType.EXPENSE
                     AccountPicker(
                         accounts, viewModel.accountId,
-                        later = if (viewModel.type == TxType.EXPENSE) "Not paid yet" else "Not received yet",
-                        laterSelected = viewModel.later,
-                        onLater = viewModel::chooseLater,
+                        later = if (expense) "Not paid yet" else "Not received yet",
+                        laterSelected = viewModel.later && !(expense && viewModel.paidBy),
+                        onLater = { viewModel.chooseLater() },
+                        // A friend paid it for you: no account, and off what they owe you.
+                        paidBy = if (expense) viewModel.laterParty.trim().takeIf { viewModel.paidBy && it.isNotEmpty() }?.let { "Paid by $it" } ?: "Paid by someone" else null,
+                        paidBySelected = expense && viewModel.later && viewModel.paidBy,
+                        onPaidBy = { viewModel.chooseLater(byThem = true) },
                     ) { viewModel.chooseAccount(it) }
                 }
                 run {
@@ -2128,9 +2154,10 @@ fun EditorScreen(
                 val knownPeople by viewModel.knownPeople.collectAsStateWithLifecycle()
                 val expense = viewModel.type == TxType.EXPENSE
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val byThem = expense && viewModel.paidBy
                     if (viewModel.needParty) {
                         Text(
-                            if (expense) "Add who you'll pay" else "Add who'll pay you",
+                            if (byThem) "Add who paid" else if (expense) "Add who you'll pay" else "Add who'll pay you",
                             color = c.warning,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(start = 20.dp),
@@ -2145,7 +2172,7 @@ fun EditorScreen(
                             GlassTextField(
                                 viewModel.laterParty,
                                 viewModel::typeParty,
-                                placeholder = if (expense) "To pay, e.g. Bike shop" else "Who pays, e.g. Client",
+                                placeholder = if (byThem) "Who paid, e.g. Arjun" else if (expense) "To pay, e.g. Bike shop" else "Who pays, e.g. Client",
                                 modifier = Modifier.width(210.dp),
                             )
                         }
@@ -2733,12 +2760,17 @@ private fun AccountPicker(
     later: String? = null,
     laterSelected: Boolean = false,
     onLater: () -> Unit = {},
+    /** With a name, also a choice for someone else having paid it: shown on the button when [paidBySelected]. */
+    paidBy: String? = null,
+    paidBySelected: Boolean = false,
+    onPaidBy: () -> Unit = {},
     onSelect: (Long) -> Unit,
 ) {
     val c = LocalAppColors.current
     var open by remember { mutableStateOf(false) }
     val current = accounts.firstOrNull { it.id == selectedId } ?: accounts.first()
-    val showLater = later != null && laterSelected
+    val showPaidBy = paidBy != null && paidBySelected
+    val showLater = later != null && laterSelected && !showPaidBy
     Box {
         Row(
             Modifier
@@ -2750,11 +2782,12 @@ private fun AccountPicker(
                 .padding(start = 12.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showLater) Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+            if (showPaidBy) Icon(Lucide.HandCoins, contentDescription = null, tint = c.accent, modifier = Modifier.size(16.dp))
+            else if (showLater) Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
             else Icon(CategoryIcons[current.icon], contentDescription = null, tint = Color(current.color), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                if (showLater) later!! else current.name,
+                if (showPaidBy) paidBy!! else if (showLater) later!! else current.name,
                 style = MaterialTheme.typography.labelLarge,
                 color = c.textPrimary,
                 maxLines = 1,
@@ -2766,7 +2799,11 @@ private fun AccountPicker(
         }
         // A long list (more than six) opens as a sheet with a search, rather than a menu to scroll through.
         if (open && accounts.size > ACCOUNTS_IN_MENU) {
-            AccountSheet(accounts, current.id.takeUnless { showLater }, later = later, laterSelected = showLater, onLater = { onLater(); open = false }, onDismiss = { open = false }) {
+            AccountSheet(
+                accounts, current.id.takeUnless { showLater || showPaidBy }, later = later, laterSelected = showLater, onLater = { onLater(); open = false },
+                paidBy = paidBy?.let { "Paid by someone" }, paidBySelected = showPaidBy, onPaidBy = { onPaidBy(); open = false },
+                onDismiss = { open = false },
+            ) {
                 onSelect(it)
                 open = false
             }
@@ -2793,7 +2830,7 @@ private fun AccountPicker(
                         }
                     },
                     leadingIcon = { Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(18.dp)) },
-                    trailingIcon = if (a.id == current.id && !showLater) {
+                    trailingIcon = if (a.id == current.id && !showLater && !showPaidBy) {
                         { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
                     } else {
                         null
@@ -2821,6 +2858,26 @@ private fun AccountPicker(
                     },
                     onClick = {
                         onLater()
+                        open = false
+                    },
+                )
+            }
+            if (paidBy != null) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text("Paid by someone", color = c.textPrimary, maxLines = 1)
+                            Text("A friend paid: off what they owe you", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
+                        }
+                    },
+                    leadingIcon = { Icon(Lucide.HandCoins, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = if (showPaidBy) {
+                        { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onPaidBy()
                         open = false
                     },
                 )
@@ -3326,6 +3383,9 @@ private fun AccountSheet(
     later: String? = null,
     laterSelected: Boolean = false,
     onLater: () -> Unit = {},
+    paidBy: String? = null,
+    paidBySelected: Boolean = false,
+    onPaidBy: () -> Unit = {},
     onDismiss: () -> Unit,
     onPick: (Long) -> Unit,
 ) {
@@ -3385,6 +3445,22 @@ private fun AccountSheet(
                             Text("Settle it later from any account", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                         }
                         if (laterSelected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (paidBy != null) {
+                Glass(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().pressable(onPaidBy, pressedScale = 0.985f).padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Lucide.HandCoins, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(paidBy, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text("A friend paid: off what they owe you", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                        if (paidBySelected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }

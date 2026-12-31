@@ -216,4 +216,18 @@ class MigrationTest {
         db.execSQL("INSERT INTO deleted_transactions (id, amountMinor, type, categoryId, epochDay, note, createdAt, deletedAt, lastsDays) VALUES (2, 70000, 'EXPENSE', 1, 20000, '', 0, 0, 7)")
         db.query("SELECT lastsDays FROM deleted_transactions WHERE id = 2").use { it.moveToFirst(); assertEquals(7, it.getInt(0)) }
     }
+
+    @Test fun version44KeepsMoneyOwedAsNotPaidFor() {
+        helper.createDatabase(name, 43).apply {
+            execSQL("INSERT INTO debts (id, person, amountMinor, note, epochDay, settled, createdAt, repayment, pending, unpaid) VALUES (1, 'Bike shop', -50000, 'Service', 20000, 0, 0, 0, 0, 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 44, true, *ALL_MIGRATIONS)
+        db.query("SELECT amountMinor, unpaid, paidFor FROM debts WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(-50000L, it.getLong(0))
+            assertEquals(1, it.getInt(1))
+            assertEquals(0, it.getInt(2))
+        }
+    }
 }

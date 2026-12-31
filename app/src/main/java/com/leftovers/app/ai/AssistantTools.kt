@@ -12,6 +12,7 @@ import com.leftovers.app.data.AccountWithBalance
 import com.leftovers.app.data.openBalances
 import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.billsToPay
+import com.leftovers.app.data.heldBack
 import com.leftovers.app.util.Money
 import com.leftovers.app.util.friendlyLabel
 import kotlinx.coroutines.flow.first
@@ -416,7 +417,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                     val cycle = s.plan.cycleOf(LocalDate.now())
                     val b = s.plan.breakdownFor(cycle.month, all)
                     val used = all.filter { it.date in cycle && it.type == TxType.EXPENSE && !it.outOfBudget }.sumOf { it.amountMinor }
-                    val available = accounts.availableFor(s.plan, container.planning.debts.first().billsToPay())
+                    val available = accounts.availableFor(s.plan, container.planning.debts.first().heldBack())
                     o.put("budget_this_month", JSONObject().put("from", cycle.start.toString()).put("to", cycle.end.toString())
                         .put("planned", major(b.planned)).put("extra_income", major(b.income)).put("carried_over", major(b.carried)).put("total", major(b.total))
                         .put("spent", major(used)).put("left", major(com.leftovers.app.data.leftToShow(b.total, used, available))))

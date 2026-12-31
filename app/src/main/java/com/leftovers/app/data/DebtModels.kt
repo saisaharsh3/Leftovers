@@ -41,6 +41,12 @@ data class Debt(
      * income still to come in (positive, they owe you). Neither touches an account until it's settled into one.
      */
     @androidx.room.ColumnInfo(defaultValue = "0") val unpaid: Boolean = false,
+    /**
+     * With [unpaid], for spending: they paid for the entry for you, like a friend buying you lunch, instead of it
+     * being a bill still to pay. The money works the same: it comes off what they owe you, or you owe it to them.
+     * Only what it's called changes.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "0") val paidFor: Boolean = false,
 ) {
     val photos: List<String> get() = receiptPath?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
 
@@ -85,6 +91,26 @@ val Debt.movedMoney: Boolean get() = splitOf == null && !unpaid && !isPending &&
 
 /** It came to you (borrowing, or them paying you back), rather than leaving you (lending, or you paying back). */
 val Debt.cameIn: Boolean get() = amountMinor < 0
+
+/** What an entry owed for something not paid yet is: "Paid for you", "Not paid yet" or "Not received yet". */
+val Debt.unpaidLabel: String
+    get() = when {
+        paidFor -> "Paid for you"
+        amountMinor < 0 -> "Not paid yet"
+        else -> "Not received yet"
+    }
+
+/** How an entry not paid yet says who it's with: "paid by Arjun", "to pay Bike shop" or "Client to pay". */
+val Debt.unpaidWith: String
+    get() = when {
+        paidFor -> "paid by ${person.trim()}"
+        amountMinor < 0 -> "to pay ${person.trim()}"
+        else -> "${person.trim()} to pay"
+    }
+
+/** [Debt.unpaidLabel] and [Debt.unpaidWith], for screens that don't import them. */
+fun unpaidLabelOf(d: Debt): String = d.unpaidLabel
+fun unpaidWithOf(d: Debt): String = d.unpaidWith
 
 /** "Lent to Ravi", "Borrowed from Ravi", "Ravi paid you back", "Paid Ravi back". */
 val Debt.movedTitle: String

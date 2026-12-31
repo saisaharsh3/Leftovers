@@ -104,7 +104,8 @@ class PlanningRepository(
             }
             val paid = (amountMinor ?: kotlin.math.abs(net)).coerceIn(1, kotlin.math.abs(net))
             // Paying a bill logged as not paid yet (or income coming in): marked so, it's settling, not lending.
-            val forUnpaid = open.filter { !it.repayment }.all { it.unpaid }
+            // Not for what a friend paid for you: that's paid back, like a loan.
+            val forUnpaid = open.filter { !it.repayment }.all { it.unpaid && !it.paidFor }
             debtDao.upsert(
                 Debt(
                     person = open.first().person.trim(),

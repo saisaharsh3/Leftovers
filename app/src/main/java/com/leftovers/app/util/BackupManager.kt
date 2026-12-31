@@ -178,6 +178,7 @@ class BackupManager(
                         .put("settledOn", d.settledOn ?: JSONObject.NULL)
                         .put("sharedId", d.sharedId ?: JSONObject.NULL)
                         .put("unpaid", d.unpaid)
+                        .apply { if (d.paidFor) put("paidFor", true) }
                         .put("receipts", JSONArray(d.photos.map { photoRef(it) }.filter { it != JSONObject.NULL }))
                 }))
                 if (photos.length() > 0) put("photos", photos)
@@ -326,6 +327,7 @@ class BackupManager(
                     settledOn = it.longOrNull("settledOn"),
                     sharedId = it.stringOrNull("sharedId"),
                     unpaid = it.optBoolean("unpaid"),
+                    paidFor = it.optBoolean("paidFor"),
                 )
             }
 

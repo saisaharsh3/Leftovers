@@ -1,6 +1,7 @@
 package com.leftovers.app.ui.screens
 
 import com.leftovers.app.data.billsToPay
+import com.leftovers.app.data.heldBack
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.layout.Arrangement
@@ -104,7 +105,7 @@ class PlanViewModel(
         val cycle = s.plan.cycleOf(java.time.LocalDate.now())
         val items = all.filter { it.date in cycle }
         val budget = s.plan.budgetFor(cycle.month, all)
-        val available = accountList.availableFor(s.plan, debts.billsToPay())
+        val available = accountList.availableFor(s.plan, debts.heldBack())
         PlanUiState(
             loaded = true,
             available = available,

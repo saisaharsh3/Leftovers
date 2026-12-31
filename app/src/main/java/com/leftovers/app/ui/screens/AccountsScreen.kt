@@ -297,7 +297,7 @@ private fun PeopleRows(list: List<com.leftovers.app.data.PersonBalance>, first: 
         ListRow(
             title = b.person,
             subtitle = when {
-                unpaid.isNotEmpty() -> (if (owesYou) "Not received yet" else "Not paid yet") + (unpaid.firstOrNull()?.note?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+                unpaid.isNotEmpty() -> (if (owesYou) "Not received yet" else if (unpaid.all { it.paidFor }) "Paid for you" else "Not paid yet") + (unpaid.firstOrNull()?.note?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
                 owesYou -> "Lent"
                 else -> "Borrowed"
             },

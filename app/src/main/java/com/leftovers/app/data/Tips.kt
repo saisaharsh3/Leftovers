@@ -32,6 +32,8 @@ object Tips {
      */
     /** In the add screen, under Group and Lasts: spending can be spread over the days it lasts (#106). */
     const val LASTS = "lasts"
+    /** In the add screen, after [LASTS]: a friend can have paid for it, off what they owe you. */
+    const val PAID_BY = "paidBy"
     /** On an account: a balance can be set to what the bank shows (#104). */
     const val CORRECT = "correct"
     /** On a group in Activity: its name can be tapped to rename it (#102). */

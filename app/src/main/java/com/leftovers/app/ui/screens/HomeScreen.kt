@@ -1,6 +1,7 @@
 package com.leftovers.app.ui.screens
 
 import com.leftovers.app.data.billsToPay
+import com.leftovers.app.data.heldBack
 import com.leftovers.app.ui.components.privateAmount
 import com.leftovers.app.ui.components.LocalUndo
 import androidx.compose.foundation.layout.asPaddingValues
@@ -229,7 +230,7 @@ class HomeViewModel(
                 budget, budgetItems, if (s.plan.envelope) 0L else recurring.pendingExpenses(cycle), periodEnd = cycle.end,
                 billsToday = if (s.plan.envelope) 0L else budgetItems.billsOn(todayDate, recurring),
                 // Never more than the accounts hold, or an envelope's own account (#87).
-                available = accountList.availableFor(s.plan, debts.billsToPay()),
+                available = accountList.availableFor(s.plan, debts.heldBack()),
             ),
             // Today's bills were set aside already, so they aren't counted against today (#74).
             // Something bought to last counts only today's share (#106), as in Safe to spend.
@@ -764,7 +765,9 @@ fun HomeScreen(
         val borrowed = b.entries.filter { !it.repayment && !it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
         // Bills not paid yet and income not received yet, said as what they are rather than as lending.
         val toReceive = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor > 0 }.sumOf { it.amountMinor }
-        val toPay = b.entries.filter { !it.repayment && it.unpaid && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        val toPay = b.entries.filter { !it.repayment && it.unpaid && !it.paidFor && it.amountMinor < 0 }.sumOf { -it.amountMinor }
+        // What they paid for you: off what they owe you, or yours to pay back.
+        val paidForYou = b.entries.filter { !it.repayment && it.unpaid && it.paidFor }.sumOf { -it.amountMinor }
         val paidBack = b.entries.filter { it.repayment }.sumOf { abs(it.amountMinor) }
         // How it adds up, when there's more than one kind of entry.
         val parts = listOfNotNull(
@@ -772,6 +775,7 @@ fun HomeScreen(
             if (borrowed > 0) "Borrowed ${money.format(borrowed)}" else null,
             if (toReceive > 0) "To receive ${money.format(toReceive)}" else null,
             if (toPay > 0) "To pay ${money.format(toPay)}" else null,
+            if (paidForYou > 0) "Paid for you ${money.format(paidForYou)}" else null,
             if (paidBack > 0) "Paid back ${money.format(paidBack)}" else null,
         )
         MorphCard(from = owedFrom, onDismiss = { owedOpen = null; owedHidden = null }, onReveal = { owedHidden = null }, onShown = { owedHidden = owedOpen }) { close ->
@@ -851,7 +855,7 @@ fun HomeScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                     )
@@ -1592,7 +1596,7 @@ private fun OwedSummary(
                 com.leftovers.app.ui.components.ListRow(
                     b.person,
                     subtitle = latest?.let { d ->
-                        listOfNotNull((if (d.amountMinor < 0) "Not paid yet" else "Not received yet").takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
+                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
                             if (b.entries.size > 1) " · +${b.entries.size - 1} more" else ""
                     },
                     leading = { IconTile(Lucide.HandCoins, if (theyOwe) c.positive else c.warning, size = 38.dp) },

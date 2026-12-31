@@ -133,6 +133,7 @@ object Codec {
                     .put("account", d.accountId.orNull()).put("repayment", d.repayment)
                     .put("splitOf", d.splitOf.orNull()).put("pending", d.pending)
                     .put("settledOn", d.settledOn.orNull()).put("sharedId", d.sharedId.orNull()).put("unpaid", d.unpaid)
+                    .apply { if (d.paidFor) put("paidFor", true) }
                     .put("receipts", JSONArray(d.photos.map { photoRef(it) }.filter { it != JSONObject.NULL }))
             }))
             if (photos.length() > 0) put("photos", photos)
@@ -244,6 +245,7 @@ object Codec {
                 settledOn = it.longOrNull("settledOn"),
                 sharedId = it.stringOrNull("sharedId"),
                 unpaid = it.optBoolean("unpaid"),
+                paidFor = it.optBoolean("paidFor"),
             )
         }
         val deleted = json.optJSONArray("deleted")?.objects().orEmpty().map {

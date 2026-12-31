@@ -285,7 +285,7 @@ fun TransactionPeekCard(
             Text(
                 listOfNotNull(
                     item.date.friendlyLabel() + " · " + item.timeLabel() +
-                        (later.firstOrNull { it.splitOf == main.id && !it.settled }?.let { d -> if (d.amountMinor < 0) " · to pay ${d.person}" else " · ${d.person} to pay" } ?: ""),
+                        (later.firstOrNull { it.splitOf == main.id && !it.settled }?.let { d -> " · " + com.leftovers.app.data.unpaidWithOf(d) } ?: ""),
                     if (foreign != null && code != null) "paid ${Money(code).format(foreign)}" else null,
                     // Bought to last (#106): Safe to spend takes it a share a day.
                     if (!income && item.lastsDays > 1) "lasts ${lastsLabel(item.lastsDays).lowercase()}" else null,
