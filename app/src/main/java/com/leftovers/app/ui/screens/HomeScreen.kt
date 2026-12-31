@@ -578,6 +578,8 @@ fun HomeScreen(
     onOpenNotices: () -> Unit,
     onOpenDetection: () -> Unit = {},
     onOpenDebts: () -> Unit = {},
+    /** Something this person bought you: the add screen, with them as who paid. */
+    onPaidFor: (String) -> Unit = {},
     onOpenShopping: () -> Unit = {},
     /** Opens every detected payment, when there are more than Home lists. */
     onOpenDetected: () -> Unit = {},
@@ -879,6 +881,17 @@ fun HomeScreen(
                         }
                     }
                 
+                // They paid you back in kind: something they bought you, taken off what they owe.
+                if (b.netMinor > 0) {
+                    Row(
+                        Modifier.align(Alignment.CenterHorizontally).pressable({ close { onPaidFor(b.person) } }, pressedScale = 0.97f).padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Lucide.Gift, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Bought you something? Take it off", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryButton("Edit", {
                         // One entry opens right here; several are easier to see on Money owed.
@@ -892,7 +905,7 @@ fun HomeScreen(
                             remindScope.launch { com.leftovers.app.util.DebtReminder.share(context, com.leftovers.app.util.DebtReminder.withLink(context, b, money.currency.currencyCode, money::format), b.person) }
                         }, size = 56.dp)
                     }
-                    PrimaryButton(if (b.netMinor > 0) "Received" else if (b.entries.filter { !it.repayment }.all { it.unpaid }) "Paid" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
+                    PrimaryButton(if (b.netMinor > 0) "Received" else if (b.entries.filter { !it.repayment }.all { it.unpaid && !it.paidFor }) "Paid" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
                 }
             }
     }

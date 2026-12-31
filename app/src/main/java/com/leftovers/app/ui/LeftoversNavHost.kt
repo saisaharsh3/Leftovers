@@ -405,6 +405,7 @@ fun LeftoversNavHost(
                             onTransfer = { nav.navigate(Routes.add(transfer = it ?: 0L)) },
                             onOpenAssistant = { nav.navigate(Routes.assistant()) },
                             onOpenDebts = { nav.navigate(Routes.DEBTS) },
+                            onPaidFor = { nav.navigate(Routes.add(paidBy = it)) },
                             onOpenShopping = { nav.navigate(Routes.SHOPPING) },
                             onOpenSubscription = { r -> nav.navigate(Routes.subscriptions(r.type == TxType.INCOME, r.id)) },
                         )
