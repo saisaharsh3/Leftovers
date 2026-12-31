@@ -5,6 +5,21 @@ All notable changes to Leftovers. Download any version from
 
 ## Unreleased
 
+## 1.12.0
+
+Two things you asked for and a few smaller ones. It installs over 1.11.1 and keeps your data. New things are pointed out once, where you'll find them.
+
+- **An entry can last a while** (#106): a week of groceries doesn't eat today's Safe to spend. + → Lasts picks 3 days, a week, 2 weeks, a month or any number up to 31, and Safe to spend takes a share each day, never past the budget month. Totals still count it all on its day
+- **Paid by someone**: when a friend pays for something of yours, like a snack when they still owe you for dinner, + → the account → Paid by someone. It's your spending, no account changes, and it comes off what they owe you, or you owe it to them. Money owed and a person's card on Home have *Bought you something? Take it off* under anyone who owes you
+- **Correct a balance** (#104): Balance off? Correct it, on an account, sets it to what the bank really shows, and the difference is kept as a correction, not spending
+- **Subscriptions widget** (#105): the subscriptions and bills charged next, in any size
+- **Speak it listens in the app** (#98), with a ring that moves with your voice and the words as they're heard
+- **Groups can be renamed** (#102) by tapping the name in Activity, and money lent or borrowed can be held and picked like entries
+- **Edit the whole bill** from a share of a split bill in Money owed, to change its total and everyone's shares at once
+- **The assistant** can add something a friend paid for you and an entry that lasts a few days, and deleting a bill there takes it off Money owed too
+- **Detection keywords** are in Settings when only payment apps are read, and apply to their notifications too (#103)
+- **Samsung One UI 7+:** the Glass widgets leave the blur to One UI, as its own widgets do (#99)
+
 ## 1.11.1
 
 A smaller update to 1.11.0, mostly things you asked for. It installs over 1.11.0 and keeps your data.

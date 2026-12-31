@@ -1,0 +1,8 @@
+• An entry can last a while: a week of groceries is shared over its days in Safe to spend
+• Paid by someone: a friend paid for you, off what they owe
+• Correct an account's balance to what the bank shows
+• Subscriptions widget
+• Speak it listens in the app
+• Rename a group; pick loans like entries
+• Edit a split bill's total from a share
+• Detection keywords for payment apps too
