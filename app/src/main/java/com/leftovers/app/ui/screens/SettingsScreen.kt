@@ -1479,11 +1479,13 @@ fun SettingsScreen(
                                 uriHandler.openUri("https://github.com/saisaharsh3/Leftovers/issues/new/choose")
                             }
                             RowDivider()
-                            // Off unless turned on: F-Droid and Obtainium already update the app.
+                            // Off unless turned on: F-Droid and Obtainium already update the app. From F-Droid, it says
+                            // what it's for: GitHub has each version a few days sooner.
+                            val fdroid = remember { com.leftovers.app.util.UpdateCheck.fromFdroid(context) }
                             ToggleRow(Lucide.Bell, "Tell me about new versions", s.updateCheck, { on ->
                                 viewModel.setUpdateCheck(on)
                                 if (on && android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            })
+                            }, detail = "On GitHub a few days before F-Droid. Your data stays".takeIf { fdroid })
                             RowDivider()
                             NavRow(Lucide.Download, "Check for a new version", null) { viewModel.checkForUpdate(context) { toast(it) } }
                         }

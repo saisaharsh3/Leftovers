@@ -323,6 +323,7 @@ fun NoticesScreen(onBack: () -> Unit, viewModel: NoticesViewModel = androidx.lif
 
                 Text(
                     if (com.leftovers.app.util.SelfUpdate.installer != null) "New versions come straight from GitHub. Android checks each one is signed like the Leftovers you have before it installs it."
+                    else if (com.leftovers.app.util.UpdateCheck.fromFdroid(LocalContext.current)) "New versions reach GitHub a few days before F-Droid. Download one there and it installs over this one, keeping your data; F-Droid carries on updating it as before."
                     else "New versions are on GitHub. F-Droid and Obtainium update Leftovers for you too.",
                     style = MaterialTheme.typography.bodySmall, color = c.textTertiary, modifier = Modifier.padding(horizontal = 4.dp),
                 )

@@ -239,6 +239,10 @@ OpenRouter passes requests on to the model's own provider).
 app and updates arrive there. F-Droid ships the same signed APK as the GitHub releases, so you can switch between
 the two without losing data.
 
+F-Droid builds each new version itself, so it arrives there a few days after it's on GitHub. To get it sooner, turn
+on **Settings → Tell me about new versions**: the app tells you as soon as it's on GitHub, and the APK from there
+installs over F-Droid's and keeps your data. F-Droid then carries on updating it as before. Or use Obtainium (below).
+
 **From GitHub:**
 
 1. Open the [latest release](https://github.com/saisaharsh3/Leftovers/releases/latest) on your phone and download `leftovers-<version>.apk`.

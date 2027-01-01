@@ -49,6 +49,20 @@ object UpdateCheck {
      */
     data class Release(val version: String, val url: String, val publishedAt: Long = 0, val apk: String = "")
 
+    /** F-Droid and the apps that install from its repository. */
+    private val FDROID_CLIENTS = setOf("org.fdroid.fdroid", "org.fdroid.basic", "com.looker.droidify", "com.machiav3lli.fdroid", "in.sunilpaulmathew.izzyondroid")
+
+    /**
+     * Installed from F-Droid: its update comes a few days after GitHub's, once F-Droid has built it. The APK on GitHub
+     * is the same app, signed the same (the build is reproducible), so it installs over this one.
+     */
+    fun fromFdroid(context: Context): Boolean = runCatching {
+        val pm = context.packageManager
+        val from = if (android.os.Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(context.packageName).installingPackageName
+        else @Suppress("DEPRECATION") pm.getInstallerPackageName(context.packageName)
+        from in FDROID_CLIENTS
+    }.getOrDefault(false)
+
     /** Leftovers Dev follows the Dev build, not releases. */
     fun isDevBuild(context: Context) = context.packageName.endsWith(".dev")
 
@@ -234,6 +248,7 @@ object UpdateCheck {
                 when {
                     here -> "Tap to download and install it."
                     release.version.startsWith("Dev") -> "Tap to download it."
+                    fromFdroid(context) -> "On GitHub now, in F-Droid in a few days. Tap to see what's new."
                     else -> "Tap to see what's new. F-Droid and Obtainium will offer it too."
                 },
             )
