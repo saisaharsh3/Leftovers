@@ -143,6 +143,10 @@ class PickedViewModel(
     fun change(items: List<TransactionItem>, edit: (Transaction) -> Transaction, done: (suspend () -> Unit) -> Unit) {
         viewModelScope.launch { done(changes.change(items, edit)) }
     }
+
+    fun reopen(loans: List<Debt>, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { done(changes.reopen(loans)) }
+    }
 }
 
 /** What's done to picked entries, each returning how to undo it. */
@@ -167,6 +171,17 @@ class PickedChanges(private val repository: TransactionRepository, private val p
             owed.forEach { planning.saveDebt(it) }
             loans.forEach { planning.saveDebt(it) }
         }
+    }
+
+    /**
+     * Settled, but not really paid back (#109): each settle-up they're from is open again, with the payment that
+     * settled it taken back (see [PlanningRepository.reopen]). Undo settles them again.
+     */
+    suspend fun reopen(loans: List<Debt>): suspend () -> Unit {
+        val undos = loans.filter { it.settled && it.settledOn != null }
+            .distinctBy { it.person.trim().lowercase() to it.settledOn }
+            .mapNotNull { planning.reopen(it) }
+        return { undos.asReversed().forEach { it() } }
     }
 
     /** Changes each of them the same way; Undo puts them back as they were. */
@@ -301,6 +316,17 @@ fun PickedActions(
             viewModel.delete(gone, goneLoans) { restore -> undo.show(if (all == 1) "Entry deleted" else "$all entries deleted") { restore() } }
         },
         onShare = { com.leftovers.app.util.ShareEntries.open(context, items, money) },
+        // Only money lent, borrowed or paid back, all of it settled: it can be opened again, if it wasn't really paid.
+        onReopen = if (n == 0 && loans.isNotEmpty() && loans.all { it.settled && it.settledOn != null }) {
+            {
+                val picked = loans
+                val who = picked.map { it.person.trim() }.distinctBy { it.lowercase() }
+                finish()
+                viewModel.reopen(picked) { restore -> undo.show(if (who.size == 1) "${who[0]} reopened" else "${who.size} reopened", Lucide.RotateCcw) { restore() } }
+            }
+        } else {
+            null
+        },
         onMore = { step = PickStep.MORE },
         onCancel = { picking.clear() },
         modifier = modifier,
@@ -309,7 +335,7 @@ fun PickedActions(
 
 /** While entries are picked: how many (tap to stop), then Delete, Share, More and Group. Rises over the tab bar. */
 @Composable
-private fun PickedBar(count: Int, entries: Boolean, onGroup: () -> Unit, onDelete: () -> Unit, onShare: () -> Unit, onMore: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+private fun PickedBar(count: Int, entries: Boolean, onGroup: () -> Unit, onDelete: () -> Unit, onShare: () -> Unit, onMore: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier, onReopen: (() -> Unit)? = null) {
     val c = LocalAppColors.current
     // The last count stays while the bar sinks away.
     var shown by remember { mutableStateOf(count) }
@@ -357,7 +383,8 @@ private fun PickedBar(count: Int, entries: Boolean, onGroup: () -> Unit, onDelet
                     }
                     Text("picked", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                 }
-                BarAction(Lucide.Trash2, "Delete", onDelete, narrow, main = !entries)
+                BarAction(Lucide.Trash2, "Delete", onDelete, narrow, main = !entries && onReopen == null)
+                if (onReopen != null) BarAction(Lucide.RotateCcw, "Reopen", onReopen, narrow, main = true)
                 if (entries) {
                     BarAction(Lucide.Share2, "Share", onShare, narrow)
                     BarAction(Lucide.Ellipsis, "More", onMore, narrow)
