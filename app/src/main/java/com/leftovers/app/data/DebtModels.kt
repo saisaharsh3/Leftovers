@@ -72,6 +72,25 @@ data class PersonBalance(val person: String, val netMinor: Long, val entries: Li
     val open: Boolean get() = netMinor != 0L || entries.any { it.isPending }
 }
 
+/**
+ * One settle-up (#109): everything with [person] settled on [day], oldest first, with each part paid back along the
+ * way. [day] is null for entries settled before the day was kept.
+ */
+data class SettledUp(val person: String, val day: Long?, val entries: List<Debt>) {
+    /** What was paid back: positive when they paid you, negative when you paid them; 0 when it evened out. */
+    val paidMinor: Long get() = -entries.filter { it.repayment }.sumOf { it.amountMinor }
+
+    /** The payment that settled it, taken back by Reopen. */
+    val last: Debt? get() = entries.filter { it.repayment }.maxByOrNull { it.createdAt }
+}
+
+/** Settled entries as settle-ups, newest first. */
+fun List<Debt>.settledUps(): List<SettledUp> =
+    filter { it.settled && !it.isPending }
+        .groupBy { it.person.trim().lowercase() to it.settledOn }
+        .map { (k, list) -> SettledUp(list.first().person.trim(), k.second, list.sortedWith(compareBy({ it.epochDay }, { it.createdAt }))) }
+        .sortedWith(compareByDescending<SettledUp> { it.day ?: Long.MIN_VALUE }.thenByDescending { s -> s.entries.maxOf { it.createdAt } })
+
 /** Open entries grouped by person (names match ignoring case), largest balance first. */
 fun List<Debt>.openBalances(): List<PersonBalance> =
     filter { !it.settled }

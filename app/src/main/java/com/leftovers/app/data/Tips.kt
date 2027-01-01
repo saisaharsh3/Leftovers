@@ -38,6 +38,8 @@ object Tips {
     const val CORRECT = "correct"
     /** On a group in Activity: its name can be tapped to rename it (#102). */
     const val RENAME_GROUP = "renameGroup"
+    /** On Money owed's Settled list: a settle-up tapped by mistake can be reopened (#109). */
+    const val REOPEN = "reopen"
     /** In Subscriptions: there's a widget for what's charged next (#105). */
     const val SUBSCRIPTIONS_WIDGET = "subscriptionsWidget"
 

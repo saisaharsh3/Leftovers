@@ -40,15 +40,46 @@ class PlanningRepository(
      * A payment that pays [person] back, or them paying you: recorded against what's open with them (see [settleUp]),
      * never as income or spending. Returns how to take it back, for Undo: their entries as they were.
      */
-    suspend fun recordPayback(person: String, amountMinor: Long, accountId: Long?, epochDay: Long): suspend () -> Unit {
+    suspend fun recordPayback(person: String, amountMinor: Long, accountId: Long?, epochDay: Long): suspend () -> Unit =
+        undoableFor(person) { settleUp(person, amountMinor, accountId, chosen = accountId != null, epochDay = epochDay) }
+
+    /** Runs [change] on [person]'s entries and returns how to put them all back as they were, for Undo. */
+    private suspend fun undoableFor(person: String, change: suspend () -> Unit): suspend () -> Unit {
         val key = person.trim().lowercase()
         val before = debtDao.getAll().filter { it.person.trim().lowercase() == key }
-        settleUp(person, amountMinor, accountId, chosen = accountId != null, epochDay = epochDay)
+        change()
         return {
             database.withTransaction {
                 val keep = before.map { it.id }.toSet()
                 debtDao.getAll().filter { it.person.trim().lowercase() == key && it.id !in keep }.forEach { debtDao.delete(it) }
                 before.forEach { debtDao.upsert(it) }
+            }
+        }
+    }
+
+    /** [settleUp], returning how to take it back, for Undo: tapped by mistake, it's all as it was (#109). */
+    suspend fun settleUpUndoable(person: String, amountMinor: Long?, accountId: Long?, chosen: Boolean): suspend () -> Unit =
+        undoableFor(person) { settleUp(person, amountMinor, accountId, chosen) }
+
+    /** [settleEntry], returning how to take it back, for Undo. */
+    suspend fun settleEntryUndoable(debt: Debt): suspend () -> Unit = undoableFor(debt.person) { settleEntry(debt) }
+
+    /**
+     * Settled with [d]'s person, but it wasn't really paid back (#109): the payment that settled it is taken back, so
+     * its money goes back through its account, and what it settled is open again. Earlier part-payments stay, as they
+     * were paid. Returns how to undo this, or null for entries settled before the day was kept (it can't tell which).
+     */
+    suspend fun reopen(d: Debt): (suspend () -> Unit)? {
+        val day = d.settledOn ?: return null
+        if (!d.settled) return null
+        val key = d.person.trim().lowercase()
+        return undoableFor(d.person) {
+            database.withTransaction {
+                val together = debtDao.getAll().filter { it.settled && it.settledOn == day && it.person.trim().lowercase() == key }
+                // The payment made last settled it; one that evened out on its own has none.
+                val last = together.filter { it.repayment }.maxByOrNull { it.createdAt }
+                last?.let { debtDao.delete(it) }
+                together.filter { it.id != last?.id }.forEach { debtDao.upsert(it.copy(settled = false, settledOn = null)) }
             }
         }
     }

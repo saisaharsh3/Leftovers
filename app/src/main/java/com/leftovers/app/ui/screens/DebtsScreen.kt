@@ -52,6 +52,7 @@ import com.leftovers.app.data.photosToPath
 import com.leftovers.app.data.PersonBalance
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.openBalances
+import com.leftovers.app.data.settledUps
 import com.leftovers.app.ui.AppViewModelProvider
 import com.leftovers.app.ui.components.sharedContainer
 import com.leftovers.app.ui.components.Chip
@@ -111,9 +112,17 @@ class DebtsViewModel(
     fun removeFromSplit(debt: Debt, spread: Boolean, done: (suspend () -> Unit) -> Unit) = viewModelScope.launch {
         done(planning.removeFromSplit(debt, spread) { repository.saveTransaction(it) })
     }
-    fun settleEntry(debt: Debt) = viewModelScope.launch { planning.settleEntry(debt) }
+    /** Settled by mistake is easily put right (#109): [done] gets the Undo. */
+    fun settleEntry(debt: Debt, done: (suspend () -> Unit) -> Unit) = viewModelScope.launch { done(planning.settleEntryUndoable(debt)) }
     fun settle(person: String) = viewModelScope.launch { planning.settle(person) }
-    fun settleUp(person: String, amountMinor: Long, accountId: Long?) = viewModelScope.launch { planning.settleUp(person, amountMinor, accountId, chosen = true) }
+    fun settleUp(person: String, amountMinor: Long, accountId: Long?, done: (suspend () -> Unit) -> Unit) =
+        viewModelScope.launch { done(planning.settleUpUndoable(person, amountMinor, accountId, chosen = true)) }
+    /** Not really paid back: open again (#109); [done] gets the Undo. */
+    fun reopen(debt: Debt, done: (suspend () -> Unit) -> Unit) = viewModelScope.launch { planning.reopen(debt)?.let(done) }
+
+    /** What's been settled, each settle-up with its steps (#109). */
+    val settled: StateFlow<List<com.leftovers.app.data.SettledUp>> =
+        planning.debts.map { it.settledUps() }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
 
 /** Money lent to and borrowed from people. It never counts as spending or income. */
@@ -138,6 +147,49 @@ fun DebtsScreen(
     val view = androidx.compose.ui.platform.LocalView.current
     val owedToYou = balances.filter { it.netMinor > 0 }.sumOf { it.netMinor }
     val youOwe = balances.filter { it.netMinor < 0 }.sumOf { -it.netMinor }
+    val settled by viewModel.settled.collectAsStateWithLifecycle()
+    var showingSettled by remember { mutableStateOf<com.leftovers.app.data.SettledUp?>(null) }
+    var allSettled by rememberSaveable { mutableStateOf(false) }
+    val undoBar = com.leftovers.app.ui.components.LocalUndo.current
+    // Settled up, all of it or in parts: each settle-up with its steps, to look back on or reopen (#109).
+    val history: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        if (settled.isNotEmpty()) item(key = "settled") {
+            Column(Modifier.appear(2), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Settled", style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+                val (reopenTip, reopenTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.REOPEN)
+                if (reopenTip) {
+                    com.leftovers.app.ui.components.OnceTipBubble("New:", "every step of a settle-up is kept here.\nSettled by mistake? Open it and Reopen", reopenTipSeen, Modifier.align(Alignment.CenterHorizontally))
+                }
+                Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        val shown = if (allSettled) settled else settled.take(SETTLED_SHOWN)
+                        shown.forEachIndexed { i, s ->
+                            if (i > 0) RowDivider(inset = 16.dp)
+                            com.leftovers.app.ui.components.ListRow(
+                                s.person,
+                                subtitle = listOfNotNull(
+                                    settledAmountLabel(s, money::format),
+                                    s.entries.count { it.repayment }.takeIf { it > 1 }?.let { "in $it parts" },
+                                    s.day?.let { LocalDate.ofEpochDay(it).friendlyLabel() },
+                                ).joinToString(" · "),
+                                trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp)) },
+                                onClick = { showingSettled = s; if (reopenTip) reopenTipSeen() },
+                            )
+                        }
+                        if (settled.size > SETTLED_SHOWN) {
+                            RowDivider(inset = 16.dp)
+                            Text(
+                                if (allSettled) "Show fewer" else "Show all ${settled.size}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.accent,
+                                modifier = Modifier.fillMaxWidth().pressable({ allSettled = !allSettled }, pressedScale = 0.98f).padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     GlassScreen(
         title = "Money owed",
@@ -165,6 +217,7 @@ fun DebtsScreen(
                         )
                     }
                 }
+                history()
                 return@LazyColumn
             }
             item {
@@ -257,15 +310,7 @@ fun DebtsScreen(
                                     Icon(Lucide.Camera, contentDescription = if (d.photos.size == 1) "Has a photo" else "Has ${d.photos.size} photos", tint = c.textTertiary, modifier = Modifier.padding(end = 8.dp).size(14.dp))
                                 }
                                 Text(
-                                    if (d.isPending) (if (d.theyOwe) "Lent · amount pending" else "Borrowed · amount pending")
-                                    else when {
-                                        d.repayment && d.amountMinor < 0 -> "Received "
-                                        d.repayment -> if (d.unpaid) "Paid " else "Paid back "
-                                        d.unpaid && d.paidFor -> "Paid for you "
-                                        d.unpaid -> if (d.amountMinor > 0) "To receive " else "To pay "
-                                        d.amountMinor > 0 -> "Lent "
-                                        else -> "Borrowed "
-                                    } + money.format(abs(d.amountMinor)),
+                                    debtAmountLabel(d, money::format),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = c.textPrimary,
                                 )
@@ -276,19 +321,29 @@ fun DebtsScreen(
                     }
                 }
             }
+            history()
         }
+    }
+
+    showingSettled?.let { s ->
+        SettledSheet(s, onDismiss = { showingSettled = null }, onReopen = s.day?.let {
+            {
+                viewModel.reopen(s.entries.first()) { restore -> undoBar.show("${s.person} reopened", com.leftovers.app.ui.icons.Lucide.RotateCcw, restore) }
+                Haptics.confirm(view)
+                showingSettled = null
+            }
+        })
     }
 
     balances.firstOrNull { it.person.equals(settling, ignoreCase = true) }?.let { b ->
         SettleSheet(b, accounts, onDismiss = { settling = null }) { amount, account ->
-            viewModel.settleUp(b.person, amount, account)
+            viewModel.settleUp(b.person, amount, account) { restore -> undoBar.show(settledMessage(b, amount), com.leftovers.app.ui.icons.Lucide.Check, restore) }
             Haptics.confirm(view)
             settling = null
         }
     }
 
     if (editingPay) PayDetailsSheet(pay ?: com.leftovers.app.util.SharedOwed.Pay(), onSave = { viewModel.setPay(it); editingPay = false }, onDismiss = { editingPay = false })
-    val undoBar = com.leftovers.app.ui.components.LocalUndo.current
     editing?.let { debt ->
         DebtEditor(
             initial = debt,
@@ -314,10 +369,103 @@ fun DebtsScreen(
                 null
             },
             onSettle = {
-                viewModel.settleEntry(it)
+                viewModel.settleEntry(it) { restore -> undoBar.show("${debt.person.trim()} settled", com.leftovers.app.ui.icons.Lucide.Check, restore) }
+                editing = null
+            },
+            onReopen = {
+                viewModel.reopen(debt) { restore -> undoBar.show("${debt.person.trim()} reopened", com.leftovers.app.ui.icons.Lucide.RotateCcw, restore) }
                 editing = null
             },
         )
+    }
+}
+
+/** Settle-ups shown before Show all. */
+private const val SETTLED_SHOWN = 5
+
+/** For the Undo bar after settling: what was paid, and by whom. */
+fun settledMessage(b: com.leftovers.app.data.PersonBalance, amountMinor: Long): String =
+    if (amountMinor >= abs(b.netMinor)) "Settled with ${b.person}" else "Part paid back, with ${b.person}"
+
+/** What a settle-up came to: "Received ₹1,000", "Paid back ₹400", or "Evened out". */
+private fun settledAmountLabel(s: com.leftovers.app.data.SettledUp, format: (Long) -> String): String {
+    val bill = s.entries.filter { !it.repayment }.all { it.unpaid && !it.paidFor }
+    return when {
+        s.paidMinor > 0 -> "Received ${format(s.paidMinor)}"
+        s.paidMinor < 0 -> (if (bill) "Paid " else "Paid back ") + format(-s.paidMinor)
+        else -> "Evened out"
+    }
+}
+
+/** An entry's line in Money owed: "Lent ₹500", "Paid back ₹200", "To pay ₹400". */
+private fun debtAmountLabel(d: Debt, format: (Long) -> String): String =
+    if (d.isPending) (if (d.theyOwe) "Lent · amount pending" else "Borrowed · amount pending")
+    else when {
+        d.repayment && d.amountMinor < 0 -> "Received "
+        d.repayment -> if (d.unpaid) "Paid " else "Paid back "
+        d.unpaid && d.paidFor -> "Paid for you "
+        d.unpaid -> if (d.amountMinor > 0) "To receive " else "To pay "
+        d.amountMinor > 0 -> "Lent "
+        else -> "Borrowed "
+    } + format(abs(d.amountMinor))
+
+/**
+ * A settle-up step by step (#109): what was lent or borrowed, and each part paid back, in order. Reopen takes back
+ * the payment that settled it, so what it settled is owed again; earlier parts stay paid.
+ */
+@Composable
+private fun SettledSheet(s: com.leftovers.app.data.SettledUp, onDismiss: () -> Unit, onReopen: (() -> Unit)?) {
+    val c = LocalAppColors.current
+    val money = LocalMoney.current
+    GlassSheet(onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column {
+                Text(s.person, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                Text(
+                    listOfNotNull(settledAmountLabel(s, money::format), s.day?.let { "settled " + LocalDate.ofEpochDay(it).friendlyLabel() }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.positive,
+                )
+            }
+            Glass(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    s.entries.forEachIndexed { i, d ->
+                        if (i > 0) RowDivider(inset = 16.dp)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (d.repayment) Lucide.Check else Lucide.HandCoins,
+                                contentDescription = null,
+                                tint = if (d.repayment) c.positive else c.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                // A payment's own note ("Paid back") only repeats its amount's label.
+                                listOfNotNull(LocalDate.ofEpochDay(d.epochDay).friendlyLabel(), d.note.ifBlank { null }?.takeUnless { d.repayment && it in setOf("Paid back", "Received", "Paid") }).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(debtAmountLabel(d, money::format), style = MaterialTheme.typography.labelLarge, color = c.textPrimary)
+                        }
+                    }
+                }
+            }
+            if (onReopen != null) {
+                SecondaryButton("Reopen", onReopen, Modifier.fillMaxWidth(), icon = Lucide.RotateCcw)
+                val last = s.last
+                Text(
+                    if (last != null) "Not really paid? The last payment, ${money.format(abs(last.amountMinor))}, is taken back, and that's owed again."
+                    else "Not really even? It's all open again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textTertiary,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
+        }
     }
 }
 
@@ -370,6 +518,8 @@ fun DebtEditor(
     onRemoveFromSplit: ((spread: Boolean) -> Unit)? = null,
     /** For a share of a split bill: opens the bill itself, to change its total and everyone's shares at once. */
     onOpenBill: ((billId: Long) -> Unit)? = null,
+    /** Settled, but not really paid back (#109): open again, with the payment that settled it taken back. */
+    onReopen: (() -> Unit)? = null,
 ) {
     val c = LocalAppColors.current
     // New entries start on the default account; older ones made before this keep no account until one is picked.
@@ -424,6 +574,12 @@ fun DebtEditor(
             Text(if (initial.id == 0L) "Lent or borrowed" else initial.person, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             // Paid back already: what it was, when, and through which account, before anything to change.
             if (initial.settled && !initial.repayment) SettledDetails(initial, accounts)
+            if (onReopen != null && initial.settled && initial.settledOn != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Settled by mistake?", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))
+                    Chip("Reopen", onReopen, icon = Lucide.RotateCcw)
+                }
+            }
             // One share of a split bill: the whole bill, its total and everyone's shares, is changed on the bill.
             val bill = initial.splitOf.takeIf { !initial.unpaid && !initial.repayment }
             if (bill != null && onOpenBill != null) {

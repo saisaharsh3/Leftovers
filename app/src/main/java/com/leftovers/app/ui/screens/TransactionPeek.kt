@@ -97,8 +97,13 @@ class TransactionPeekViewModel(
         viewModelScope.launch { planning.saveDebt(debt) }
     }
 
-    fun settleShare(debt: com.leftovers.app.data.Debt) {
-        viewModelScope.launch { planning.settleEntry(debt) }
+    fun settleShare(debt: com.leftovers.app.data.Debt, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { done(planning.settleEntryUndoable(debt)) }
+    }
+
+    /** Not really paid back: open again (#109); [done] gets the Undo. */
+    fun reopenShare(debt: com.leftovers.app.data.Debt, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { planning.reopen(debt)?.let(done) }
     }
 
     /** Takes a split bill's person off it, keeping the bill's total; [done] gets the Undo. */
@@ -202,7 +207,8 @@ fun TransactionPeekCard(
                 viewModel.removeFromSplit(debt, spread) { restore -> undoBar.show("${debt.person.trim()} taken off the bill", restore) }
                 peek.share = null
             },
-            onSettle = { viewModel.settleShare(it); peek.share = null },
+            onSettle = { viewModel.settleShare(it) { restore -> undoBar.show("${debt.person.trim()} settled", com.leftovers.app.ui.icons.Lucide.Check, restore) }; peek.share = null },
+            onReopen = { viewModel.reopenShare(debt) { restore -> undoBar.show("${debt.person.trim()} reopened", com.leftovers.app.ui.icons.Lucide.RotateCcw, restore) }; peek.share = null },
         )
     }
     TransferPeek(peek, viewModel, onEditTransfer)

@@ -155,8 +155,8 @@ class AccountsViewModel(
     private val planning: com.leftovers.app.data.PlanningRepository,
 ) : ViewModel() {
     /** Paid (or received) [amountMinor] of what's open with [person], out of or into [accountId]. */
-    fun settleUp(person: String, amountMinor: Long, accountId: Long?) {
-        viewModelScope.launch { planning.settleUp(person, amountMinor, accountId, chosen = true) }
+    fun settleUp(person: String, amountMinor: Long, accountId: Long?, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { done(planning.settleUpUndoable(person, amountMinor, accountId, chosen = true)) }
     }
 
     /** The accounts in this order, as they were dragged (#47). */
@@ -442,10 +442,11 @@ fun AccountsScreen(
     val owning = accounts.filterNot { com.leftovers.app.data.AccountKind.owes(it.kind) }
     val owing = accounts.filter { com.leftovers.app.data.AccountKind.owes(it.kind) }
     var settling by remember { mutableStateOf<com.leftovers.app.data.PersonBalance?>(null) }
+    val settleUndo = LocalUndo.current
     settling?.let { b ->
         val view = androidx.compose.ui.platform.LocalView.current
         SettleSheet(b, accounts, onDismiss = { settling = null }) { amount, account ->
-            viewModel.settleUp(b.person, amount, account)
+            viewModel.settleUp(b.person, amount, account) { restore -> settleUndo.show(settledMessage(b, amount), com.leftovers.app.ui.icons.Lucide.Check, restore) }
             com.leftovers.app.ui.components.Haptics.confirm(view)
             settling = null
         }

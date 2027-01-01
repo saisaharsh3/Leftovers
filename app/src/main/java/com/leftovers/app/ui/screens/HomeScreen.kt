@@ -320,16 +320,22 @@ class HomeViewModel(
         viewModelScope.launch { planning.saveRecurring(item.toRecurring().copy(active = active)) }
     }
 
-    fun settleUp(person: String, amountMinor: Long, accountId: Long?) {
-        viewModelScope.launch { planning.settleUp(person, amountMinor, accountId, chosen = true) }
+    /** [done] gets the Undo, for a tap by mistake (#109). */
+    fun settleUp(person: String, amountMinor: Long, accountId: Long?, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { done(planning.settleUpUndoable(person, amountMinor, accountId, chosen = true)) }
+    }
+
+    /** Not really paid back: open again (#109); [done] gets the Undo. */
+    fun reopenDebt(debt: com.leftovers.app.data.Debt, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { planning.reopen(debt)?.let(done) }
     }
 
     fun saveDebt(debt: com.leftovers.app.data.Debt) {
         viewModelScope.launch { planning.saveDebt(debt) }
     }
 
-    fun settleDebt(debt: com.leftovers.app.data.Debt) {
-        viewModelScope.launch { planning.settleEntry(debt) }
+    fun settleDebt(debt: com.leftovers.app.data.Debt, done: (suspend () -> Unit) -> Unit) {
+        viewModelScope.launch { done(planning.settleEntryUndoable(debt)) }
     }
 
     /** Takes a split bill's person off it, keeping the bill's total; [done] gets the Undo. */
@@ -911,7 +917,7 @@ fun HomeScreen(
     }
     state.owed.firstOrNull { it.person.equals(settling, ignoreCase = true) }?.let { b ->
         SettleSheet(b, state.accounts, onDismiss = { settling = null }) { amount, account ->
-            viewModel.settleUp(b.person, amount, account)
+            viewModel.settleUp(b.person, amount, account) { restore -> scheduledUndo.show(settledMessage(b, amount), com.leftovers.app.ui.icons.Lucide.Check, restore) }
             Haptics.confirm(view)
             settling = null
         }
@@ -936,7 +942,11 @@ fun HomeScreen(
                 editingDebt = null
             },
             onSettle = {
-                viewModel.settleDebt(it)
+                viewModel.settleDebt(it) { restore -> scheduledUndo.show("${debt.person.trim()} settled", com.leftovers.app.ui.icons.Lucide.Check, restore) }
+                editingDebt = null
+            },
+            onReopen = {
+                viewModel.reopenDebt(debt) { restore -> scheduledUndo.show("${debt.person.trim()} reopened", com.leftovers.app.ui.icons.Lucide.RotateCcw, restore) }
                 editingDebt = null
             },
         )
