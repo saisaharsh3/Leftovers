@@ -74,9 +74,14 @@ class AccountRepository(
     suspend fun reorder(ids: List<Long>) = ids.forEachIndexed { i, id -> accountDao.setPosition(id, i) }
 
     /** Deletes the account, or returns how many entries still use it (and deletes nothing). */
-    suspend fun deleteAccount(account: Account): Int {
-        val used = transactionDao.countForAccount(account.id) + accountDao.transferCount(account.id)
-        if (used == 0) {
+    /** What keeps an account from being deleted: its [entries] and its [transfers]. Nothing, once it's deleted. */
+    data class InUse(val entries: Int, val transfers: Int) {
+        val total: Int get() = entries + transfers
+    }
+
+    suspend fun deleteAccount(account: Account): InUse {
+        val used = InUse(transactionDao.countForAccount(account.id), accountDao.transferCount(account.id))
+        if (used.total == 0) {
             debtDao.unlinkAccount(account.id)
             accountDao.delete(account)
         }

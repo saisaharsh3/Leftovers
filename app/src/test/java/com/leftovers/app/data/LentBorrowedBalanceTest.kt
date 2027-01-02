@@ -100,7 +100,7 @@ class LentBorrowedBalanceTest {
 
     @Test fun deletingAnAccountKeepsItsEntriesInMoneyOwed() = runBlocking {
         db.debtDao().upsert(Debt(14, "Nick", 30_000, accountId = 2))
-        assertEquals(0, accounts.deleteAccount(Account(2, "Bank", "landmark", 0)))
+        assertEquals(0, accounts.deleteAccount(Account(2, "Bank", "landmark", 0)).total)
         assertEquals(listOf<Long?>(null), db.debtDao().getAll().map { it.accountId })
     }
 }

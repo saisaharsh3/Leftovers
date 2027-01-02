@@ -252,10 +252,10 @@ class AccountsViewModel(
         }
     }
 
-    fun delete(account: Account, onBlocked: (Int) -> Unit) {
+    fun delete(account: Account, onBlocked: (AccountRepository.InUse) -> Unit) {
         viewModelScope.launch {
             val used = repository.deleteAccount(account)
-            if (used > 0) onBlocked(used)
+            if (used.total > 0) onBlocked(used)
         }
     }
 
@@ -818,7 +818,7 @@ fun AccountsScreen(
             onDelete = if (account.id != 0L && account.id != defaultId) {
                 {
                     viewModel.delete(account) { used ->
-                        scope.launch { snackbar.showSnackbar("${account.name} has $used entries, so it can't be deleted") }
+                        scope.launch { snackbar.showSnackbar(cantDeleteMessage(account.name, used.entries, used.transfers)) }
                     }
                     editing = null
                 }
@@ -1008,7 +1008,7 @@ private fun AccountEditor(
             MoneyDial(
                 opening,
                 { opening = it },
-                label = when (kind) {
+                label = if (initial.id != 0L) openingLabel(kind) else when (kind) {
                     com.leftovers.app.data.AccountKind.INVEST -> "What it's worth now"
                     com.leftovers.app.data.AccountKind.THING -> "What it's worth"
                     com.leftovers.app.data.AccountKind.CARD -> "Owed on it now"
@@ -1334,4 +1334,31 @@ private fun RepeatingSheet(
             latest = null,
         )
     }
+}
+
+/**
+ * What an account's amount dial is, once the account is in use: what it held when tracking started, not what it
+ * holds now, which its entries and transfers have moved since. Typing today's balance here would count them twice;
+ * Balance off? Correct it is for that.
+ */
+internal fun openingLabel(kind: String): String = when (kind) {
+    com.leftovers.app.data.AccountKind.INVEST, com.leftovers.app.data.AccountKind.THING -> "What it was worth when you started tracking"
+    com.leftovers.app.data.AccountKind.CARD -> "Owed on it when you started tracking"
+    com.leftovers.app.data.AccountKind.LOAN -> "Left to pay when you started tracking"
+    else -> "Balance when you started tracking"
+}
+
+/** Why [name] can't be deleted yet, and what to do first: its entries can be moved, its transfers deleted. */
+internal fun cantDeleteMessage(name: String, entries: Int, transfers: Int): String {
+    fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
+    val what = listOfNotNull(
+        count(entries, "entry", "entries").takeIf { entries > 0 },
+        count(transfers, "transfer", "transfers").takeIf { transfers > 0 },
+    ).joinToString(" and ")
+    val first = when {
+        entries > 0 && transfers > 0 -> "Move its entries to another account and delete the ${if (transfers == 1) "transfer" else "transfers"} in Activity first"
+        entries > 0 -> "Move ${if (entries == 1) "it" else "them"} to another account first"
+        else -> "Delete ${if (transfers == 1) "it" else "them"} in Activity first"
+    }
+    return "$name has $what, so it can't be deleted. $first"
 }
