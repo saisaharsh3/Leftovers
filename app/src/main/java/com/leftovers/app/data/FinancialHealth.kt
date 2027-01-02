@@ -38,6 +38,9 @@ object FinancialHealth {
      *
      * [projected]: for a month still going, what it's on course to spend by its end. Saving, spending and the cushion
      * are judged by that, not by what's gone so far: half the budget gone in the first days isn't "within budget".
+     *
+     * [putBy]: what was moved into investment accounts in the period ([putBy] of the transfers), said with Saving so
+     * it's clear it counts as kept. It isn't added on: a transfer was never spending, so it's kept already.
      */
     fun of(
         income: Long,
@@ -49,6 +52,7 @@ object FinancialHealth {
         monthlyIncomes: List<Long>,
         format: (Long) -> String,
         projected: Long? = null,
+        putBy: Long = 0,
     ): Health? {
         if (income <= 0 && spent <= 0) return null
         val m = months.coerceAtLeast(1.0)
@@ -60,6 +64,7 @@ object FinancialHealth {
         val parts = ArrayList<Part>()
 
         // Saving: 20% kept or more is full marks.
+        val moved = if (putBy > 0) ", and moved ${format(putBy)} to investments" else ""
         parts += if (income > 0) {
             val rate = (income - out).toDouble() / income
             Part("Saving", 25, scale(rate, 0.0, 0.2),
@@ -68,7 +73,7 @@ object FinancialHealth {
                     ahead -> "On course to spend ${pct(-rate)} more than came in"
                     rate >= 0 -> "You kept ${pct(rate)} of what came in"
                     else -> "You spent ${pct(-rate)} more than came in"
-                },
+                } + moved,
                 tip = "Try to keep a fifth of what comes in.")
         } else Part("Saving", 25, null, "No income in this period yet")
 
@@ -122,6 +127,31 @@ object FinancialHealth {
         val total = counted.sumOf { it.weight }
         val score = (counted.sumOf { (it.score!! * it.weight).toDouble() } / total * 100).roundToInt().coerceIn(0, 100)
         return Health(score, parts)
+    }
+
+    /**
+     * The balance the cushion is judged by: the accounts in Home's total, and investment accounts even when they're
+     * left out of it (#112). Money moved to savings is still put by, so a transfer there mustn't lower the score.
+     */
+    fun cushion(accounts: List<AccountWithBalance>): Long =
+        accounts.filter { !it.outOfTotal || it.kind == AccountKind.INVEST }.sumOf { it.balanceMinor }
+
+    /**
+     * What [transfers] moved into investment accounts from the others, less what came back out of them: money put
+     * by. Transfers between two investment accounts don't count. Nothing when more came out than went in.
+     */
+    fun putBy(transfers: List<Transfer>, accounts: List<AccountWithBalance>): Long {
+        val invest = accounts.filter { it.kind == AccountKind.INVEST }.map { it.id }.toSet()
+        val net = transfers.sumOf { t ->
+            val into = t.toAccountId in invest
+            val outOf = t.fromAccountId in invest
+            when {
+                into && !outOf -> t.amountMinor
+                outOf && !into -> -t.amountMinor
+                else -> 0L
+            }
+        }
+        return net.coerceAtLeast(0)
     }
 
     /** How far [v] is from [low] (0) to [high] (1). */

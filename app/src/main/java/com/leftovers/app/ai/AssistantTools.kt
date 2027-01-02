@@ -509,7 +509,8 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                 val month = a.optString("month").takeIf { it.isNotBlank() }?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: YearMonth.now()
                 val today = LocalDate.now()
                 val owe = container.planning.debts.first().openBalances().filter { it.netMinor < 0 }.sumOf { -it.netMinor }
-                val balanceNow = accounts.filter { !it.outOfTotal }.sumOf { it.balanceMinor }
+                val balanceNow = com.leftovers.app.data.FinancialHealth.cushion(accounts)
+                val transfers = container.accounts.transfers.first()
                 val thisMonth = YearMonth.from(today)
                 val incomes = com.leftovers.app.data.monthlyInOut(all, thisMonth.minusMonths(6), thisMonth.minusMonths(1)).map { it.inMinor }
                 val subs = container.planning.recurring.first()
@@ -532,6 +533,7 @@ class AssistantTools(private val container: AppContainer, private val privacy: A
                         format = money::formatWhole,
                         // This month, still going: judged by where it's heading, as Insights does.
                         projected = if (m == thisMonth) com.leftovers.app.data.projectedMonthSpend(inMonth, subs, today) else null,
+                        putBy = com.leftovers.app.data.FinancialHealth.putBy(transfers.filter { YearMonth.from(java.time.LocalDate.ofEpochDay(it.epochDay)) == m }, accounts),
                     )
                 }
                 val h = scoreFor(month) ?: return Prepared.Answer(

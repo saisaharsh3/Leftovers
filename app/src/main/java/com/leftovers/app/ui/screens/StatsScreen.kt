@@ -243,8 +243,8 @@ class StatsViewModel(
             val firstMonth = maxOf(if (byMonth) monthOf(start) else lastMonth.minusMonths(5), oldest?.let(::monthOf) ?: lastMonth)
             // The balance of what's shown: the accounts picked, or those counted in the total.
             val counted = accountList.filter { if (accountIds.isEmpty()) !it.outOfTotal else it.id in accountIds }.associate { it.id to it.balanceMinor }
-            // The health score's cushion, as it has always been: with accounts picked, every account's balance.
-            val healthBalance = accountList.filter { accountIds.isNotEmpty() || !it.outOfTotal }.sumOf { it.balanceMinor }
+            // The health score's cushion: with accounts picked, every account's balance; else the total and investments (#112).
+            val healthBalance = if (accountIds.isNotEmpty()) accountList.sumOf { it.balanceMinor } else com.leftovers.app.data.FinancialHealth.cushion(accountList)
             val m = p.anchor
             val monthBudget = if (p.kind == PeriodKind.MONTH && accountIds.isEmpty() && categoryIds.isEmpty()) s.plan.budgetForMonthFrom(m, sd, everything) else 0L
             // Financial health (#73): for the money as a whole, so not for one category.
@@ -264,6 +264,7 @@ class StatsViewModel(
                 // This month, still going: judged by where it's heading, not by the days gone so far.
                 // Its forecast is for calendar months, so only for those.
                 projected = if (p.kind == PeriodKind.MONTH && m == thisMonth && sd == 1 && accountIds.isEmpty()) com.leftovers.app.data.projectedMonthSpend(current, recurring, today) else null,
+                putBy = com.leftovers.app.data.FinancialHealth.putBy(transfers.filter { p.contains(java.time.LocalDate.ofEpochDay(it.epochDay)) }, accountList),
             )
             // The period before, for the change: its own in and out, and the balance as it was at its end.
             val prev = p.previous()
