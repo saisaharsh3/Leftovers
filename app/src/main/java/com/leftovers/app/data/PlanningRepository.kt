@@ -77,7 +77,8 @@ class PlanningRepository(
             database.withTransaction {
                 val together = debtDao.getAll().filter { it.settled && it.settledOn == day && it.person.trim().lowercase() == key }
                 // The payment made last settled it; one that evened out on its own has none.
-                val last = together.filter { it.repayment }.maxByOrNull { it.createdAt }
+                // Made in the same moment, the one saved later (a higher id) is the later one.
+                val last = together.filter { it.repayment }.maxWithOrNull(compareBy({ it.createdAt }, { it.id }))
                 last?.let { debtDao.delete(it) }
                 together.filter { it.id != last?.id }.forEach { debtDao.upsert(it.copy(settled = false, settledOn = null)) }
             }

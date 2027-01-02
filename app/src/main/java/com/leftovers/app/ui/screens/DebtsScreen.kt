@@ -53,6 +53,7 @@ import com.leftovers.app.data.PersonBalance
 import com.leftovers.app.data.PlanningRepository
 import com.leftovers.app.data.openBalances
 import com.leftovers.app.data.settledUps
+import com.leftovers.app.data.settledWith
 import com.leftovers.app.ui.AppViewModelProvider
 import com.leftovers.app.ui.components.sharedContainer
 import com.leftovers.app.ui.components.Chip
@@ -326,7 +327,7 @@ fun DebtsScreen(
     }
 
     showingSettled?.let { s ->
-        SettledSheet(s, onDismiss = { showingSettled = null }, onReopen = s.day?.let {
+        SettledSheet(s, onDismiss = { showingSettled = null }, onOpen = { showingSettled = null; editing = it }, onReopen = s.day?.let {
             {
                 viewModel.reopen(s.entries.first()) { restore -> undoBar.show("${s.person} reopened", com.leftovers.app.ui.icons.Lucide.RotateCcw, restore) }
                 Haptics.confirm(view)
@@ -414,7 +415,7 @@ private fun debtAmountLabel(d: Debt, format: (Long) -> String): String =
  * the payment that settled it, so what it settled is owed again; earlier parts stay paid.
  */
 @Composable
-private fun SettledSheet(s: com.leftovers.app.data.SettledUp, onDismiss: () -> Unit, onReopen: (() -> Unit)?) {
+private fun SettledSheet(s: com.leftovers.app.data.SettledUp, onDismiss: () -> Unit, onOpen: (Debt) -> Unit, onReopen: (() -> Unit)?) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
     GlassSheet(onDismiss) {
@@ -434,7 +435,8 @@ private fun SettledSheet(s: com.leftovers.app.data.SettledUp, onDismiss: () -> U
                 Column(Modifier.padding(vertical = 4.dp)) {
                     s.entries.forEachIndexed { i, d ->
                         if (i > 0) RowDivider(inset = 16.dp)
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Each step opens, with its photos (#109): proof stays with what it was for.
+                        Row(Modifier.fillMaxWidth().pressable({ onOpen(d) }, pressedScale = 0.985f).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 if (d.repayment) Lucide.Check else Lucide.HandCoins,
                                 contentDescription = null,
@@ -449,7 +451,11 @@ private fun SettledSheet(s: com.leftovers.app.data.SettledUp, onDismiss: () -> U
                                 color = c.textSecondary,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (d.photos.isNotEmpty()) {
+                                Icon(Lucide.Camera, contentDescription = if (d.photos.size == 1) "Has a photo" else "Has ${d.photos.size} photos", tint = c.textTertiary, modifier = Modifier.padding(end = 8.dp).size(14.dp))
+                            }
                             Text(debtAmountLabel(d, money::format), style = MaterialTheme.typography.labelLarge, color = c.textPrimary)
+                            Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.padding(start = 6.dp).size(18.dp))
                         }
                     }
                 }
@@ -539,6 +545,7 @@ fun DebtEditor(
     val photos = photoText.split('\n').filter { it.isNotBlank() }
     val original = initial.photos
     var viewing by remember { mutableStateOf<String?>(null) }
+    var viewingProof by remember { mutableStateOf<String?>(null) }
     var cameraFile by remember { mutableStateOf<java.io.File?>(null) }
     val amount = AmountInput.toMinor(amountText) ?: 0L
     val context = LocalContext.current
@@ -574,6 +581,20 @@ fun DebtEditor(
             Text(if (initial.id == 0L) "Lent or borrowed" else initial.person, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             // Paid back already: what it was, when, and through which account, before anything to change.
             if (initial.settled && !initial.repayment) SettledDetails(initial, accounts)
+            // Settled: the photos of everything settled with it, like the bill behind a payment back (#109).
+            if (initial.settled && initial.settledOn != null) {
+                val container = remember { (context.applicationContext as com.leftovers.app.LeftoversApp).container }
+                val together by remember(initial.id) { container.planning.debts.map { all -> all.settledWith(initial).filter { it.id != initial.id } } }
+                    .collectAsStateWithLifecycle(emptyList())
+                val proof = together.flatMap { it.photos }
+                if (proof.isNotEmpty()) {
+                    com.leftovers.app.ui.components.FormLabel("Photos from this settle-up")
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        proof.forEach { p -> ReceiptThumb(p, onOpen = { viewingProof = p }, size = 64.dp) }
+                    }
+                }
+            }
+            viewingProof?.let { p -> ReceiptViewer(p, onDismiss = { viewingProof = null }) }
             if (onReopen != null && initial.settled && initial.settledOn != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Settled by mistake?", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.weight(1f))

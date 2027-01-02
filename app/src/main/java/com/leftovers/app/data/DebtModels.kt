@@ -81,8 +81,13 @@ data class SettledUp(val person: String, val day: Long?, val entries: List<Debt>
     val paidMinor: Long get() = -entries.filter { it.repayment }.sumOf { it.amountMinor }
 
     /** The payment that settled it, taken back by Reopen. */
-    val last: Debt? get() = entries.filter { it.repayment }.maxByOrNull { it.createdAt }
+    val last: Debt? get() = entries.filter { it.repayment }.maxWithOrNull(compareBy({ it.createdAt }, { it.id }))
 }
+
+/** Everything settled together with [d], [d] too: its settle-up, or nothing while it's open. */
+fun List<Debt>.settledWith(d: Debt): List<Debt> =
+    if (!d.settled || d.settledOn == null) emptyList()
+    else filter { it.settled && it.settledOn == d.settledOn && it.person.trim().equals(d.person.trim(), ignoreCase = true) }
 
 /** Settled entries as settle-ups, newest first. */
 fun List<Debt>.settledUps(): List<SettledUp> =
