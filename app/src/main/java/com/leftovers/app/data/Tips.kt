@@ -40,6 +40,11 @@ object Tips {
     const val RENAME_GROUP = "renameGroup"
     /** On Money owed's Settled list: a settle-up tapped by mistake can be reopened (#109). */
     const val REOPEN = "reopen"
+    /**
+     * Under Insights' Cushion, for money kept in a Money account left out of the total: set to Invest, it counts
+     * as put by (#112).
+     */
+    const val INVEST_SAVINGS = "investSavings"
     /** In Subscriptions: there's a widget for what's charged next (#105). */
     const val SUBSCRIPTIONS_WIDGET = "subscriptionsWidget"
 

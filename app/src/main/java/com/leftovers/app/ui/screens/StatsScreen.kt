@@ -153,6 +153,8 @@ data class StatsUiState(
     /** The score the period before, to show the change, and what that period is called ("October"). */
     val healthBefore: Int? = null,
     val healthBeforeLabel: String = "",
+    /** Money is kept in a Money account left out of the total, which the cushion can't count: say to set it to Invest (#112). */
+    val savingsAsMoney: Boolean = false,
     /** The categories shown, all of one kind; empty for all of them. The ones with entries, most used first, to pick from. */
     val categoryIds: Set<Long> = emptySet(),
     val categoryOptions: List<CategoryOption> = emptyList(),
@@ -311,6 +313,7 @@ class StatsViewModel(
                 categoryOptions = options,
                 health = health,
                 healthBefore = healthBefore,
+                savingsAsMoney = accountList.any { it.kind == com.leftovers.app.data.AccountKind.CASH && it.outOfTotal && it.balanceMinor > 0 },
                 healthBeforeLabel = prev?.let { if (it.kind == PeriodKind.MONTH) it.anchor.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) else it.label() } ?: "",
             )
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatsUiState())
@@ -420,7 +423,7 @@ fun StatsScreen(
             // Balance, and in and out: they don't depend on Spending or Income, so they come before that choice.
             // They're about accounts, so they step aside while one category is shown.
             if (state.categoryIds.isEmpty()) item { MoneyCard(state) }
-            state.health?.let { h -> item { HealthCard(h, state.healthBefore, state.healthBeforeLabel) } }
+            state.health?.let { h -> item { HealthCard(h, state.healthBefore, state.healthBeforeLabel, state.savingsAsMoney) } }
             item {
                 SegmentedToggle(
                     TxType.entries, state.type,
@@ -1202,8 +1205,9 @@ private fun MoneyCard(state: StatsUiState) {
  * measure with a bar and a plain sentence. Measures without enough to go on say so and aren't counted.
  */
 @Composable
-private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before: Int?, beforeLabel: String) {
+private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before: Int?, beforeLabel: String, savingsAsMoney: Boolean = false) {
     val c = LocalAppColors.current
+    val (investTip, investTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.INVEST_SAVINGS)
     var open by rememberSaveable { mutableStateOf(false) }
     fun tone(score: Float) = when {
         score >= 0.8f -> c.positive
@@ -1354,6 +1358,14 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                             if (part.score != null) {
                                 Spacer(Modifier.height(6.dp))
                                 ProgressLine(part.score, Modifier.fillMaxWidth(), color = tone(part.score), height = 5.dp)
+                            }
+                            // Savings in a Money account left out of the total don't count here; as Invest they do.
+                            if (part.name == "Cushion" && savingsAsMoney && investTip) {
+                                Spacer(Modifier.height(8.dp))
+                                com.leftovers.app.ui.components.OnceTipBubble(
+                                    "Savings in another account?", "Set it to Invest in Accounts → Edit,\nand it counts here", investTipSeen,
+                                    Modifier.align(Alignment.CenterHorizontally),
+                                )
                             }
                         }
                     }
