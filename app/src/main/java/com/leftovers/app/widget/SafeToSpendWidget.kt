@@ -33,6 +33,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.leftovers.app.LeftoversApp
 import com.leftovers.app.MainActivity
+import com.leftovers.app.R
 import com.leftovers.app.data.billsOn
 import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.TxType
@@ -88,18 +89,45 @@ class SafeToSpendWidget : GlanceAppWidget() {
             available = container.accounts.accounts.first().availableFor(s.plan, container.planning.debts.first().heldBack()),
         )
         val daysLeft = cycle.daysLeft(today)
-        val left = if (daysLeft == 1) "Last day" else "$daysLeft days left this month"
+        val left = if (daysLeft == 1) {
+            context.getString(R.string.wdg_last_day)
+        } else {
+            context.getString(R.string.wdg_days_left_this_month, daysLeft)
+        }
         // Over today, with "show the new daily limit" on: what each day after today can be, like on Home (#61).
         val newLimit = if (budget != null && s.showNewDailyLimit && !budget.monthUsedUp && budget.leftToday < 0) budget.newDailyLimit(daysLeft) else null
         return when {
-            budget == null -> WidgetState("Spent today", money.formatWhole(spentNow), "Tap + to log a spend", false)
-            budget.monthUsedUp -> WidgetState("Over budget", money.formatWhole(abs(budget.monthLeft)), left, true, 1f)
-            newLimit != null -> WidgetState("New daily limit", money.formatWhole(newLimit), "${money.formatWhole(abs(budget.leftToday))} over today · from tomorrow", false, 1f)
-            budget.leftToday < 0 -> WidgetState("Over today", money.formatWhole(abs(budget.leftToday)), left, true, 1f)
+            budget == null -> WidgetState(
+                context.getString(R.string.wdg_spent_today),
+                money.formatWhole(spentNow),
+                context.getString(R.string.wdg_tap_plus_to_log),
+                false,
+            )
+            budget.monthUsedUp -> WidgetState(
+                context.getString(R.string.wdg_over_budget),
+                money.formatWhole(abs(budget.monthLeft)),
+                left,
+                true,
+                1f,
+            )
+            newLimit != null -> WidgetState(
+                context.getString(R.string.wdg_new_daily_limit),
+                money.formatWhole(newLimit),
+                context.getString(R.string.wdg_over_today_from_tomorrow, money.formatWhole(abs(budget.leftToday))),
+                false,
+                1f,
+            )
+            budget.leftToday < 0 -> WidgetState(
+                context.getString(R.string.wdg_over_today),
+                money.formatWhole(abs(budget.leftToday)),
+                left,
+                true,
+                1f,
+            )
             else -> WidgetState(
-                "Safe to spend today",
+                context.getString(R.string.wdg_safe_to_spend_today),
                 money.formatWhole(budget.leftToday),
-                "${money.formatWhole(spentToday)} of ${money.formatWhole(budget.dailyLimit)} spent",
+                context.getString(R.string.wdg_spent_of_limit, money.formatWhole(spentToday), money.formatWhole(budget.dailyLimit)),
                 false,
                 if (budget.dailyLimit > 0) (spentToday.toFloat() / budget.dailyLimit).coerceIn(0f, 1f) else 0f,
             )

@@ -1,0 +1,52 @@
+<resources>
+    <!-- Shared Components & Dialogs -->
+    <string name="sh_picked_cd">Picked</string>
+    <string name="sh_in_bag_cd">In %1$s</string>
+    <string name="sh_has_photo_cd">Has a photo</string>
+    <string name="sh_of_whole">of %1$s</string>
+    <string name="sh_limit_per_month">Limit per month</string>
+    <string name="sh_you">You</string>
+    <string name="sh_settled_suffix">%1$s · settled</string>
+    <string name="sh_prev_month_cd">Previous month</string>
+    <string name="sh_next_month_cd">Next month</string>
+    <string name="sh_earlier_years_cd">Earlier years</string>
+    <string name="sh_later_years_cd">Later years</string>
+    <string name="sh_back_to_days_cd">Back to the days</string>
+    <string name="sh_pick_year_cd">Pick a year</string>
+
+    <!-- Range Calendar -->
+    <string name="sh_range_from_prompt">From %1$s. Now tap the last day.</string>
+    <plurals name="sh_range_summary">
+        <item quantity="one">%1$s to %2$s · %3$d day</item>
+        <item quantity="other">%1$s to %2$s · %3$d days</item>
+    </plurals>
+    <string name="sh_day_mon">Mon</string>
+    <string name="sh_day_tue">Tue</string>
+    <string name="sh_day_wed">Wed</string>
+    <string name="sh_day_thu">Thu</string>
+    <string name="sh_day_fri">Fri</string>
+    <string name="sh_day_sat">Sat</string>
+    <string name="sh_day_sun">Sun</string>
+
+    <!-- Daily Reminder Notification -->
+    <string name="sh_reminder_channel_name">Daily reminder</string>
+    <string name="sh_reminder_channel_desc">A gentle evening reminder to log today\'s spending</string>
+    <string name="sh_reminder_title">Logged everything today?</string>
+    <string name="sh_reminder_empty">Nothing logged today. Spent anything? It only takes a few seconds.</string>
+    <plurals name="sh_reminder_logged">
+        <item quantity="one">%1$d entry today. Anything else to add before bed?</item>
+        <item quantity="other">%1$d entries today. Anything else to add before bed?</item>
+    </plurals>
+
+    <!-- Budget Alert Notifications -->
+    <string name="sh_budget_alert_channel_name">Budget alerts</string>
+    <string name="sh_budget_alert_channel_desc">Warns you when you get close to or go over a budget</string>
+    <string name="sh_budget_alert_monthly_label">monthly budget</string>
+    <string name="sh_budget_alert_category_label">%1$s %2$s budget</string>
+    <string name="sh_budget_alert_over_title">⚠️ You\'ve gone over your %1$s</string>
+    <string name="sh_budget_alert_over_text">Spent %1$s of %2$s — over by %3$s.</string>
+    <string name="sh_budget_alert_80_title">Heads up! 80%% of your %1$s is used</string>
+    <string name="sh_budget_alert_80_text">Spent %1$s of %2$s. %3$s left this month.</string>
+    <string name="sh_budget_alert_private_title">Budget update</string>
+    <string name="sh_budget_alert_private_text">Unlock to see details</string>
+</resources>

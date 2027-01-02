@@ -1,0 +1,43 @@
+<resources>
+    <!-- Safe to spend widget -->
+    <string name="wdg_safe_to_spend_today">Safe to spend today</string>
+    <string name="wdg_spent_today">Spent today</string>
+    <string name="wdg_over_budget">Over budget</string>
+    <string name="wdg_new_daily_limit">New daily limit</string>
+    <string name="wdg_over_today">Over today</string>
+    <string name="wdg_tap_plus_to_log">Tap + to log a spend</string>
+    <string name="wdg_last_day">Last day</string>
+    <string name="wdg_days_left_this_month">%1$d days left this month</string>
+    <string name="wdg_over_today_from_tomorrow">%1$s over today · from tomorrow</string>
+    <string name="wdg_spent_of_limit">%1$s of %2$s spent</string>
+
+    <!-- Quick add widget -->
+    <string name="wdg_other_amount">Other amount</string>
+    <string name="wdg_undo">Undo</string>
+    <string name="wdg_add_category_first">Add a category first</string>
+    <string name="wdg_today">Today</string>
+    <string name="wdg_tomorrow">Tomorrow</string>
+
+    <!-- Month budget widget -->
+    <string name="wdg_left_this_month">Left this month</string>
+    <string name="wdg_spent_this_month">Spent this month</string>
+    <string name="wdg_set_budget_prompt">Set a budget to track what\'s left</string>
+    <string name="wdg_spent_of_budget">%1$s of %2$s</string>
+    <string name="wdg_day_left_short">%1$d day left</string>
+    <string name="wdg_days_left_short">%1$d days left</string>
+    <string name="wdg_bucket_needs">Needs</string>
+    <string name="wdg_bucket_wants">Wants</string>
+    <string name="wdg_bucket_savings">Savings</string>
+
+    <!-- Subscriptions widget -->
+    <string name="wdg_subscriptions">Subscriptions</string>
+    <string name="wdg_sub_due">Due</string>
+    <string name="wdg_in_days">In %1$d days</string>
+    <string name="wdg_sub_none_wide">None yet. Tap to add the ones you pay</string>
+    <string name="wdg_sub_none_compact">None yet</string>
+    <string name="wdg_sub_next_when">Next · %1$s</string>
+    <string name="wdg_sub_per_month">%1$s a month</string>
+    <string name="wdg_sub_more">%1$d more</string>
+    <string name="wdg_sub_left_this_month">%1$s left to pay this month</string>
+    <string name="wdg_sub_all_paid">All paid this month</string>
+</resources>

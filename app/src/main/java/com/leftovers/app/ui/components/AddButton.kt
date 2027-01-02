@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.res.stringResource
+import com.leftovers.app.R
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -167,6 +169,8 @@ fun AddButton(
         return angles.indices.minByOrNull { abs(angles[it] - deg) } ?: -1
     }
 
+    val addEntryCd = stringResource(R.string.add_entry_cd)
+    val moreWaysCd = stringResource(R.string.add_more_ways_cd)
     Box(
         modifier
             .size(ButtonSize)
@@ -178,9 +182,9 @@ fun AddButton(
             .clip(CircleShape)
             .background(c.accent)
             .semantics {
-                contentDescription = "Add entry"
+                contentDescription = addEntryCd
                 onClick { currentAdd(); true }
-                onLongClick("More ways to add") { tapToPick = true; unfold(); true }
+                onLongClick(moreWaysCd) { tapToPick = true; unfold(); true }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -335,6 +339,7 @@ private fun AddFan(
             }
             // The button again, above the dim, its plus turned into a cross.
             val half = with(density) { (ButtonSize / 2).toPx() }
+            val closeCd = stringResource(R.string.common_close)
             Box(
                 Modifier
                     .offset { IntOffset((centre.x - half).toInt(), (centre.y - half).toInt()) }
@@ -342,7 +347,7 @@ private fun AddFan(
                     .clip(CircleShape)
                     .background(c.accent)
                     .then(if (tapToPick) Modifier.pressable({ onDismiss() }) else Modifier)
-                    .semantics { contentDescription = "Close" },
+                    .semantics { contentDescription = closeCd },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Lucide.Plus, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = 135f * a })
@@ -453,13 +458,16 @@ private object AboveButton : PopupPositionProvider {
 @Composable
 private fun HoldTip(onClose: () -> Unit) {
     val c = LocalAppColors.current
+    val tipPrefix = stringResource(R.string.add_hold_tip_prefix)
+    val tipBody = stringResource(R.string.add_hold_tip_body)
+    val tipCd = stringResource(R.string.add_hold_tip_cd)
     Popup(popupPositionProvider = AboveButton, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
         TipBubble(
             androidx.compose.ui.text.buildAnnotatedString {
-                withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = FontWeight.SemiBold)) { append("Hold +") }
-                append(" to speak it, snap a receipt,\nor add income or a transfer")
+                withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = FontWeight.SemiBold)) { append(tipPrefix) }
+                append(tipBody)
             },
-            description = "Tip: hold the add button to speak it, snap a receipt, or add income or a transfer. Tap to close.",
+            description = tipCd,
             onClose = onClose,
             modifier = Modifier.padding(bottom = 10.dp),
         )

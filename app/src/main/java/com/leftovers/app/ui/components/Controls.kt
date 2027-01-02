@@ -208,7 +208,7 @@ fun GlassHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                RoundButton(Lucide.ChevronLeft, "Back", onBack)
+                RoundButton(Lucide.ChevronLeft, androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.common_back), onBack)
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -554,7 +554,7 @@ fun MonthSwitcher(month: YearMonth, onChange: (YearMonth) -> Unit, modifier: Mod
     val c = LocalAppColors.current
     val isCurrent = month >= com.leftovers.app.data.BudgetMonths.of(java.time.LocalDate.now(), startDay)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        RoundButton(Lucide.ChevronLeft, "Previous month", { onChange(month.minusMonths(1)) }, size = 40.dp)
+        RoundButton(Lucide.ChevronLeft, androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_prev_month_cd), { onChange(month.minusMonths(1)) }, size = 40.dp)
         AnimatedContent(
             targetState = month,
             transitionSpec = {
@@ -569,7 +569,7 @@ fun MonthSwitcher(month: YearMonth, onChange: (YearMonth) -> Unit, modifier: Mod
             val name = if (startDay <= 1) m.label() else com.leftovers.app.data.InsightsPeriod(com.leftovers.app.data.PeriodKind.MONTH, m, startDay = startDay).label()
             Text(name, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
-        RoundButton(Lucide.ChevronRight, "Next month", { onChange(month.plusMonths(1)) }, size = 40.dp, enabled = !isCurrent)
+        RoundButton(Lucide.ChevronRight, androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_next_month_cd), { onChange(month.plusMonths(1)) }, size = 40.dp, enabled = !isCurrent)
     }
 }
 

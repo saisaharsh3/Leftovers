@@ -1,5 +1,8 @@
 package com.leftovers.app.ui
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import com.leftovers.app.R
 import com.leftovers.app.ui.components.Haptics
 import com.leftovers.app.ui.components.AddButton
 import com.leftovers.app.ui.components.AddChoice
@@ -167,13 +170,13 @@ private object Routes {
     val tabs = tabOrder.toSet()
 }
 
-private data class Tab(val route: String, val icon: ImageVector, val label: String)
+private data class Tab(val route: String, val icon: ImageVector, @StringRes val labelRes: Int)
 
 private val tabs = listOf(
-    Tab(Routes.HOME, Lucide.House, "Home"),
-    Tab(Routes.ACTIVITY, Lucide.ReceiptText, "Activity"),
-    Tab(Routes.INSIGHTS, Lucide.ChartPie, "Insights"),
-    Tab(Routes.PLAN, Lucide.Target, "Plan"),
+    Tab(Routes.HOME, Lucide.House, R.string.tab_home),
+    Tab(Routes.ACTIVITY, Lucide.ReceiptText, R.string.tab_activity),
+    Tab(Routes.INSIGHTS, Lucide.ChartPie, R.string.tab_insights),
+    Tab(Routes.PLAN, Lucide.Target, R.string.tab_plan),
 )
 
 /**
@@ -803,10 +806,10 @@ private fun FloatingDock(
         AddButton(
             onAdd = onAdd,
             choices = listOf(
-                AddChoice(Lucide.Mic, "Speak it") { onAddAs(Routes.add(speak = true)) },
-                AddChoice(Lucide.Camera, "Photo") { onAddAs(Routes.add(photo = true)) },
-                AddChoice(Lucide.ArrowDownLeft, "Income") { onAddAs(Routes.add(income = true)) },
-                AddChoice(Lucide.ArrowRightLeft, "Transfer") { onAddAs(Routes.add(transfer = 0)) },
+                AddChoice(Lucide.Mic, stringResource(R.string.add_choice_speak)) { onAddAs(Routes.add(speak = true)) },
+                AddChoice(Lucide.Camera, stringResource(R.string.add_choice_photo)) { onAddAs(Routes.add(photo = true)) },
+                AddChoice(Lucide.ArrowDownLeft, stringResource(R.string.add_choice_income)) { onAddAs(Routes.add(income = true)) },
+                AddChoice(Lucide.ArrowRightLeft, stringResource(R.string.add_choice_transfer)) { onAddAs(Routes.add(transfer = 0)) },
             ),
             modifier = Modifier.padding(horizontal = if (compact) 4.dp else 6.dp),
             tip = holdTip,
@@ -818,6 +821,7 @@ private fun FloatingDock(
 
 @Composable
 private fun DockItem(tab: Tab, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
+    val label = stringResource(tab.labelRes)
     val c = LocalAppColors.current
     val bg by animateColorAsState(if (selected) (if (c.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)) else Color.Transparent, label = "dockBg")
     val tint by animateColorAsState(if (selected) c.textPrimary else c.textTertiary, label = "dockTint")
@@ -830,7 +834,7 @@ private fun DockItem(tab: Tab, selected: Boolean, compact: Boolean, onClick: () 
             .padding(horizontal = if (compact) 13.dp else 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(tab.icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
         AnimatedVisibility(
             visible = selected && !compact,
             // The name fades out before the pill narrows and in once it has widened, so it's never seen cut off.
@@ -839,7 +843,7 @@ private fun DockItem(tab: Tab, selected: Boolean, compact: Boolean, onClick: () 
         ) {
             Row {
                 Spacer(Modifier.width(8.dp))
-                Text(tab.label, style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1, softWrap = false)
+                Text(label, style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -862,10 +866,10 @@ private fun UpdateBanner(release: com.leftovers.app.util.UpdateCheck.Release, on
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
-                    if (release.version.startsWith("Dev")) "A new Dev build is out" else "Leftovers ${release.version} is out",
+                    if (release.version.startsWith("Dev")) stringResource(R.string.update_banner_dev) else stringResource(R.string.update_banner_release, release.version),
                     style = MaterialTheme.typography.labelLarge, color = c.textPrimary, maxLines = 1,
                 )
-                Text("Tap to update", style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1)
+                Text(stringResource(R.string.update_banner_subtitle), style = MaterialTheme.typography.bodySmall, color = c.textSecondary, maxLines = 1)
             }
         }
     }

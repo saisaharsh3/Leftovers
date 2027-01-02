@@ -134,7 +134,7 @@ fun TransactionRow(
             androidx.compose.animation.Crossfade(selected, label = "picked") { on ->
                 if (on) {
                     Box(Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                        Icon(com.leftovers.app.ui.icons.Lucide.Check, contentDescription = "Picked", tint = c.onAccent, modifier = Modifier.size(22.dp))
+                        Icon(com.leftovers.app.ui.icons.Lucide.Check, contentDescription = androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_picked_cd), tint = c.onAccent, modifier = Modifier.size(22.dp))
                     }
                 } else {
                     CategoryIcon(item.categoryEmoji, item.categoryColor, size = 42.dp)
@@ -155,14 +155,14 @@ fun TransactionRow(
                 val bagged = showBag && item.bag != null
                 if ((foreign != null && code != null) || photo || wholeMinor != null || bagged) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (bagged) Icon(com.leftovers.app.ui.icons.Lucide.Layers, contentDescription = "In ${item.bag}", tint = c.textTertiary, modifier = Modifier.padding(end = if (photo || (foreign != null && code != null) || wholeMinor != null) 4.dp else 0.dp).size(13.dp))
-                        if (photo) Icon(com.leftovers.app.ui.icons.Lucide.Camera, contentDescription = "Has a photo", tint = c.textTertiary, modifier = Modifier.size(13.dp))
+                        if (bagged) Icon(com.leftovers.app.ui.icons.Lucide.Layers, contentDescription = androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_in_bag_cd, item.bag), tint = c.textTertiary, modifier = Modifier.padding(end = if (photo || (foreign != null && code != null) || wholeMinor != null) 4.dp else 0.dp).size(13.dp))
+                        if (photo) Icon(com.leftovers.app.ui.icons.Lucide.Camera, contentDescription = androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_has_photo_cd), tint = c.textTertiary, modifier = Modifier.size(13.dp))
                         if (foreign != null && code != null) {
                             if (photo) Spacer(Modifier.width(5.dp))
                             Text(com.leftovers.app.util.Money(code).format(foreign), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
                         } else if (wholeMinor != null) {
                             if (photo) Spacer(Modifier.width(5.dp))
-                            Text("of ${money.format(wholeMinor)}", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                            Text(androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_of_whole, money.format(wholeMinor)), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
                         }
                     }
                 }
@@ -321,11 +321,13 @@ fun AmountDialog(
     initialMinor: Long?,
     onDismiss: () -> Unit,
     onSave: (Long?) -> Unit,
-    label: String = "Limit per month",
+    label: String = "",
     removable: Boolean = initialMinor != null,
-    removeLabel: String = "Remove",
+    removeLabel: String = "",
 ) {
     val c = LocalAppColors.current
+    val resolvedLabel = label.ifEmpty { androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_limit_per_month) }
+    val resolvedRemove = removeLabel.ifEmpty { androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.common_remove) }
     var text by rememberSaveable { mutableStateOf(initialMinor?.let(AmountInput::fromMinor).orEmpty()) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -335,14 +337,14 @@ fun AmountDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(30.dp),
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = { MoneyField(text, { text = it }, label = label, large = true, focusRequester = focus) },
+        text = { MoneyField(text, { text = it }, label = resolvedLabel, large = true, focusRequester = focus) },
         confirmButton = {
-            TextButton(onClick = { onSave(minor) }, enabled = minor > 0) { Text("Save", color = if (minor > 0) c.textPrimary else c.textTertiary) }
+            TextButton(onClick = { onSave(minor) }, enabled = minor > 0) { Text(androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.common_save), color = if (minor > 0) c.textPrimary else c.textTertiary) }
         },
         dismissButton = {
             Row {
-                if (removable) TextButton(onClick = { onSave(null) }) { Text(removeLabel, color = c.negative) }
-                TextButton(onClick = onDismiss) { Text("Cancel", color = c.textSecondary) }
+                if (removable) TextButton(onClick = { onSave(null) }) { Text(resolvedRemove, color = c.negative) }
+                TextButton(onClick = onDismiss) { Text(androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.common_cancel), color = c.textSecondary) }
             }
         },
     )
@@ -963,14 +965,17 @@ internal fun billCards(
 }
 
 /** What a split bill's entry says under its title: how it was split, and the whole amount. */
-internal fun billSubtitle(whenText: String, line: BillLine.Entry): String = when {
-    line.part -> "part of the split"
-    line.later != null -> "$whenText · " + com.leftovers.app.data.unpaidWithOf(line.later)
-    line.ofBill -> "$whenText · part of a split"
-    // The whole amount is on the right, under this entry's share, so the line stays short enough to read.
-    line.shares.isNotEmpty() -> "$whenText · split with ${line.shares.size}"
-    line.parts.isNotEmpty() -> "$whenText · split"
-    else -> whenText
+internal fun billSubtitle(whenText: String, line: BillLine.Entry): String {
+    val isEs = java.util.Locale.getDefault().language.equals("es", ignoreCase = true)
+    return when {
+        line.part -> if (isEs) "parte del gasto compartido" else "part of the split"
+        line.later != null -> "$whenText · " + com.leftovers.app.data.unpaidWithOf(line.later)
+        line.ofBill -> if (isEs) "$whenText · parte de un gasto compartido" else "$whenText · part of a split"
+        // The whole amount is on the right, under this entry's share, so the line stays short enough to read.
+        line.shares.isNotEmpty() -> if (isEs) "$whenText · dividido con ${line.shares.size}" else "$whenText · split with ${line.shares.size}"
+        line.parts.isNotEmpty() -> if (isEs) "$whenText · dividido" else "$whenText · split"
+        else -> whenText
+    }
 }
 
 /** Whether [line] sits under a split bill: one of its parts, or a person's share. */
@@ -1043,9 +1048,10 @@ internal fun BillBreakdown(
     // Your share is solid white. Parts take clear colours from a set chosen to sit well together, none of them green
     // or the accent; people take distinct greens, as what's owed to you. Each pill's dot is its piece of the bar.
     data class Piece(val label: String, val amount: Long, val color: androidx.compose.ui.graphics.Color, val open: (() -> Unit)?, val tag: Modifier = Modifier, val settled: Boolean = false)
+    val youLabel = androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_you)
     val pieces = buildList {
         // Your share is the bill's own entry: it opens the bill, like its row.
-        add(Piece("You", main.item.amountMinor, c.textPrimary, { onPart(main.item) }))
+        add(Piece(youLabel, main.item.amountMinor, c.textPrimary, { onPart(main.item) }))
         main.parts.forEachIndexed { i, p ->
             val name = com.leftovers.app.data.noteText(p.note).takeIf { it.isNotBlank() && it != com.leftovers.app.data.noteText(main.item.note) } ?: p.categoryName
             add(Piece(name, p.amountMinor, BillPartColors[i % BillPartColors.size], { onPart(p) }, partModifier(p)))
@@ -1088,7 +1094,7 @@ internal fun BillBreakdown(
                     Spacer(Modifier.width(6.dp))
                     // A long name gives way, so the amount always shows and the pill never runs past the card.
                     Text(
-                        if (piece.settled) "${piece.label} · settled" else piece.label,
+                        if (piece.settled) androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_settled_suffix, piece.label) else piece.label,
                         style = MaterialTheme.typography.labelMedium, color = if (piece.settled) c.textTertiary else c.textSecondary,
                         maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
@@ -1166,9 +1172,9 @@ fun DayPickerDialog(
             androidx.compose.material3.TextButton(onClick = {
                 state.selectedDateMillis?.let { onPick(java.time.Instant.ofEpochMilli(it).atZone(utc).toLocalDate()) }
                 onDismiss()
-            }) { Text("Done", color = c.textPrimary) }
+            }) { Text(androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.common_done), color = c.textPrimary) }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel", color = c.textSecondary) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.common_cancel), color = c.textSecondary) } },
     ) {
         androidx.compose.material3.DatePicker(
             state,

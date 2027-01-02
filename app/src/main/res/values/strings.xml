@@ -1,8 +1,138 @@
 <resources>
     <string name="app_name">Leftovers</string>
     <string name="tile_add_expense">Add expense</string>
+    <string name="share_add_to_leftovers">Add to Leftovers</string>
+
+    <!-- Widgets (Manifest & Descriptions) -->
+    <string name="widget_safe_to_spend_label">Safe to spend</string>
+    <string name="widget_quick_add_label">Quick add</string>
+    <string name="widget_subscriptions_label">Subscriptions</string>
+    <string name="widget_month_budget_label">Left this month</string>
     <string name="month_widget_description">See what\'s left of this month\'s budget</string>
     <string name="subscriptions_widget_description">See which subscriptions and bills are charged next</string>
     <string name="quick_add_widget_description">Log a spend in one tap, without opening the app</string>
     <string name="widget_description">See what\'s safe to spend today and add a spend in one tap</string>
+
+    <!-- App Shortcuts -->
+    <string name="shortcut_add_spending">Add spending</string>
+    <string name="shortcut_add_income">Add income</string>
+    <string name="shortcut_shopping_list">Shopping list</string>
+
+    <!-- Common -->
+    <string name="common_save">Save</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_done">Done</string>
+    <string name="common_close">Close</string>
+    <string name="common_back">Back</string>
+    <string name="common_edit">Edit</string>
+    <string name="common_add">Add</string>
+    <string name="common_remove">Remove</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_reset">Reset</string>
+    <string name="common_undo">Undo</string>
+    <string name="common_dismiss">Dismiss</string>
+    <string name="common_search">Search</string>
+    <string name="common_all">All</string>
+    <string name="common_none">None</string>
+    <string name="common_today">Today</string>
+    <string name="common_yesterday">Yesterday</string>
+    <string name="common_tomorrow">Tomorrow</string>
+    <string name="common_another_day">Another day</string>
+    <string name="common_expense">Expense</string>
+    <string name="common_income">Income</string>
+    <string name="common_transfer">Transfer</string>
+    <string name="common_spending">Spending</string>
+    <string name="common_net">Net</string>
+    <string name="common_note">Note</string>
+    <string name="common_category">Category</string>
+    <string name="common_account">Account</string>
+    <string name="common_date">Date</string>
+    <string name="common_amount">Amount</string>
+    <string name="common_not_now">Not now</string>
+    <string name="common_continue">Continue</string>
+    <string name="common_see_all">See all</string>
+    <string name="common_view_all">View all</string>
+    <string name="common_apply">Apply</string>
+    <string name="common_keep">Keep</string>
+    <string name="common_skip">Skip</string>
+    <string name="common_ok">OK</string>
+
+    <!-- Navigation & Add Button -->
+    <string name="tab_home">Home</string>
+    <string name="tab_activity">Activity</string>
+    <string name="tab_insights">Insights</string>
+    <string name="tab_plan">Plan</string>
+    <string name="add_choice_speak">Speak it</string>
+    <string name="add_choice_photo">Photo</string>
+    <string name="add_choice_income">Income</string>
+    <string name="add_choice_transfer">Transfer</string>
+    <string name="add_entry_cd">Add entry</string>
+    <string name="add_more_ways_cd">More ways to add</string>
+    <string name="add_hold_tip_prefix">Hold +</string>
+    <string name="add_hold_tip_body"> to speak it, snap a receipt,\nor add income or a transfer</string>
+    <string name="add_hold_tip_cd">Tip: hold the add button to speak it, snap a receipt, or add income or a transfer. Tap to close.</string>
+    <string name="update_banner_dev">A new Dev build is out</string>
+    <string name="update_banner_release">Leftovers %1$s is out</string>
+    <string name="update_banner_subtitle">Tap to update</string>
+
+    <!-- Crash Report Dialog -->
+    <string name="crash_title">Leftovers closed unexpectedly</string>
+    <string name="crash_body">A short report would help fix it. It has the app and Android version, the phone model and the error, and nothing from your entries. You see it before anything is sent.</string>
+    <string name="crash_report_github">Report on GitHub</string>
+    <string name="crash_email">Email</string>
+
+    <!-- Welcome & Lock Screen -->
+    <string name="welcome_title">Know what\'s\nleft.</string>
+    <string name="welcome_body">Log a spend in two taps, see what\'s safe to spend today, and plan for the things you want.</string>
+    <string name="welcome_currency">Your currency</string>
+    <string name="welcome_continue_with">Continue with %1$s</string>
+    <string name="lock_title">Leftovers is locked</string>
+    <string name="lock_phone_prompt">Unlock with your fingerprint, face or screen lock.</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_checking">Checking…</string>
+    <string name="lock_too_many_tries">Too many tries. Try again in %1$d s.</string>
+    <string name="lock_wrong_pin">That PIN isn\'t right</string>
+    <string name="lock_wrong_password">That password isn\'t right</string>
+    <string name="lock_enter_pin">Enter your PIN</string>
+    <string name="lock_enter_password">Enter your password</string>
+    <string name="lock_pin_placeholder">PIN</string>
+    <string name="lock_password_placeholder">Password</string>
+    <string name="lock_use_biometric">Use fingerprint or face</string>
+    <string name="lock_forgot_pin">Forgot your PIN? Use the phone\'s screen lock</string>
+    <string name="lock_forgot_password">Forgot your password? Use the phone\'s screen lock</string>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_language_title">Language</string>
+    <string name="settings_language_subtitle">Choose the language for Leftovers</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_es">Español</string>
+
+    <!-- Home Screen (Legacy keys kept for compatibility) -->
+    <string name="home_safe_to_spend">Safe to spend today</string>
+    <string name="home_left_this_month">Left this month</string>
+    <string name="home_spent_today">Spent today</string>
+    <string name="home_over_budget">Over budget</string>
+    <string name="home_new_daily_limit">New daily limit</string>
+    <string name="home_over_todays_budget">Over today\'s budget</string>
+    <string name="home_add_expense">Add Expense</string>
+    <string name="home_add_income">Add Income</string>
+
+    <!-- Editor Screen (Legacy keys kept for compatibility) -->
+    <string name="editor_add">Add</string>
+    <string name="editor_repeat">Repeat</string>
+    <string name="editor_schedule">Schedule</string>
+    <string name="editor_add_expense">Add Expense</string>
+    <string name="editor_add_income">Add Income</string>
+    <string name="editor_edit_expense">Edit Expense</string>
+    <string name="editor_edit_income">Edit Income</string>
+    <string name="editor_amount">Amount</string>
+    <string name="editor_category">Category</string>
+    <string name="editor_note">Note</string>
+    <string name="editor_date">Date</string>
+    <string name="editor_save">Save</string>
+    <string name="editor_cancel">Cancel</string>
+    <string name="editor_delete">Delete</string>
 </resources>

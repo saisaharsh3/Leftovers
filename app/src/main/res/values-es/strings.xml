@@ -1,0 +1,138 @@
+<resources>
+    <string name="app_name">Leftovers</string>
+    <string name="tile_add_expense">Añadir gasto</string>
+    <string name="share_add_to_leftovers">Añadir a Leftovers</string>
+
+    <!-- Widgets (Manifest & Descriptions) -->
+    <string name="widget_safe_to_spend_label">Disponible hoy</string>
+    <string name="widget_quick_add_label">Añadir rápido</string>
+    <string name="widget_subscriptions_label">Suscripciones</string>
+    <string name="widget_month_budget_label">Restante este mes</string>
+    <string name="month_widget_description">Consulta cuánto te queda del presupuesto de este mes</string>
+    <string name="subscriptions_widget_description">Consulta qué suscripciones y recibos se cobran próximamente</string>
+    <string name="quick_add_widget_description">Anota un gasto con un toque, sin abrir la aplicación</string>
+    <string name="widget_description">Consulta cuánto puedes gastar hoy y anota un gasto con un toque</string>
+
+    <!-- App Shortcuts -->
+    <string name="shortcut_add_spending">Añadir gasto</string>
+    <string name="shortcut_add_income">Añadir ingreso</string>
+    <string name="shortcut_shopping_list">Lista de la compra</string>
+
+    <!-- Common -->
+    <string name="common_save">Guardar</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="common_delete">Eliminar</string>
+    <string name="common_done">Hecho</string>
+    <string name="common_close">Cerrar</string>
+    <string name="common_back">Atrás</string>
+    <string name="common_edit">Editar</string>
+    <string name="common_add">Añadir</string>
+    <string name="common_remove">Quitar</string>
+    <string name="common_clear">Limpiar</string>
+    <string name="common_reset">Restablecer</string>
+    <string name="common_undo">Deshacer</string>
+    <string name="common_dismiss">Descartar</string>
+    <string name="common_search">Buscar</string>
+    <string name="common_all">Todo</string>
+    <string name="common_none">Ninguno</string>
+    <string name="common_today">Hoy</string>
+    <string name="common_yesterday">Ayer</string>
+    <string name="common_tomorrow">Mañana</string>
+    <string name="common_another_day">Otro día</string>
+    <string name="common_expense">Gasto</string>
+    <string name="common_income">Ingreso</string>
+    <string name="common_transfer">Transferencia</string>
+    <string name="common_spending">Gastos</string>
+    <string name="common_net">Neto</string>
+    <string name="common_note">Nota</string>
+    <string name="common_category">Categoría</string>
+    <string name="common_account">Cuenta</string>
+    <string name="common_date">Fecha</string>
+    <string name="common_amount">Importe</string>
+    <string name="common_not_now">Ahora no</string>
+    <string name="common_continue">Continuar</string>
+    <string name="common_see_all">Ver todo</string>
+    <string name="common_view_all">Ver todo</string>
+    <string name="common_apply">Aplicar</string>
+    <string name="common_keep">Conservar</string>
+    <string name="common_skip">Omitir</string>
+    <string name="common_ok">Aceptar</string>
+
+    <!-- Navigation & Add Button -->
+    <string name="tab_home">Inicio</string>
+    <string name="tab_activity">Actividad</string>
+    <string name="tab_insights">Análisis</string>
+    <string name="tab_plan">Plan</string>
+    <string name="add_choice_speak">Dictar</string>
+    <string name="add_choice_photo">Foto</string>
+    <string name="add_choice_income">Ingreso</string>
+    <string name="add_choice_transfer">Transferencia</string>
+    <string name="add_entry_cd">Añadir movimiento</string>
+    <string name="add_more_ways_cd">Más formas de añadir</string>
+    <string name="add_hold_tip_prefix">Mantén +</string>
+    <string name="add_hold_tip_body"> para dictar, fotografiar un ticket,\no añadir un ingreso o transferencia</string>
+    <string name="add_hold_tip_cd">Consejo: mantén pulsado el botón añadir para dictar, fotografiar un ticket o añadir un ingreso o transferencia. Pulsa para cerrar.</string>
+    <string name="update_banner_dev">Hay una nueva versión Dev disponible</string>
+    <string name="update_banner_release">Leftovers %1$s ya está disponible</string>
+    <string name="update_banner_subtitle">Pulsa para actualizar</string>
+
+    <!-- Crash Report Dialog -->
+    <string name="crash_title">Leftovers se cerró inesperadamente</string>
+    <string name="crash_body">Un breve informe ayudaría a corregirlo. Incluye la versión de la app y de Android, el modelo del móvil y el error, sin ninguno de tus movimientos. Podrás verlo antes de enviarlo.</string>
+    <string name="crash_report_github">Informar en GitHub</string>
+    <string name="crash_email">Correo</string>
+
+    <!-- Welcome & Lock Screen -->
+    <string name="welcome_title">Sabe cuánto\nte queda.</string>
+    <string name="welcome_body">Anota un gasto en dos toques, mira cuánto puedes gastar hoy y planifica lo que quieres conseguir.</string>
+    <string name="welcome_currency">Tu divisa</string>
+    <string name="welcome_continue_with">Continuar con %1$s</string>
+    <string name="lock_title">Leftovers está bloqueada</string>
+    <string name="lock_phone_prompt">Desbloquea con tu huella, rostro o bloqueo de pantalla.</string>
+    <string name="lock_unlock">Desbloquear</string>
+    <string name="lock_checking">Comprobando…</string>
+    <string name="lock_too_many_tries">Demasiados intentos. Vuelve a intentarlo en %1$d s.</string>
+    <string name="lock_wrong_pin">Ese PIN no es correcto</string>
+    <string name="lock_wrong_password">Esa contraseña no es correcta</string>
+    <string name="lock_enter_pin">Introduce tu PIN</string>
+    <string name="lock_enter_password">Introduce tu contraseña</string>
+    <string name="lock_pin_placeholder">PIN</string>
+    <string name="lock_password_placeholder">Contraseña</string>
+    <string name="lock_use_biometric">Usar huella o rostro</string>
+    <string name="lock_forgot_pin">¿Olvidaste tu PIN? Usa el bloqueo de pantalla del móvil</string>
+    <string name="lock_forgot_password">¿Olvidaste tu contraseña? Usa el bloqueo de pantalla del móvil</string>
+
+    <!-- Settings & Language -->
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_language_title">Idioma</string>
+    <string name="settings_language_subtitle">Elige el idioma de Leftovers</string>
+    <string name="settings_language_system">Predeterminado del sistema</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_es">Español</string>
+
+    <!-- Home Screen -->
+    <string name="home_safe_to_spend">Disponible hoy</string>
+    <string name="home_left_this_month">Restante este mes</string>
+    <string name="home_spent_today">Gastado hoy</string>
+    <string name="home_over_budget">Presupuesto superado</string>
+    <string name="home_new_daily_limit">Nuevo límite diario</string>
+    <string name="home_over_todays_budget">Superado el presupuesto de hoy</string>
+    <string name="home_add_expense">Añadir gasto</string>
+    <string name="home_add_income">Añadir ingreso</string>
+
+    <!-- Editor Screen -->
+    <string name="editor_add">Añadir</string>
+    <string name="editor_repeat">Repetir</string>
+    <string name="editor_schedule">Programar</string>
+    <string name="editor_add_expense">Añadir gasto</string>
+    <string name="editor_add_income">Añadir ingreso</string>
+    <string name="editor_edit_expense">Editar gasto</string>
+    <string name="editor_edit_income">Editar ingreso</string>
+    <string name="editor_amount">Importe</string>
+    <string name="editor_category">Categoría</string>
+    <string name="editor_note">Nota</string>
+    <string name="editor_date">Fecha</string>
+    <string name="editor_save">Guardar</string>
+    <string name="editor_cancel">Cancelar</string>
+    <string name="editor_delete">Eliminar</string>
+</resources>

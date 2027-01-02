@@ -84,7 +84,8 @@ val LocalUse24Hour = staticCompositionLocalOf { true }
 private val time24 = DateTimeFormatter.ofPattern("HH:mm")
 private val time12 = DateTimeFormatter.ofPattern("h:mm a")
 
-fun timeFormatter(use24Hour: Boolean): DateTimeFormatter = if (use24Hour) time24 else time12
+fun timeFormatter(use24Hour: Boolean, locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    (if (use24Hour) time24 else time12).withLocale(locale)
 
 object AmountInput {
     private val pattern = Regex("""\d{0,9}(\.\d{0,2})?""")
@@ -108,13 +109,16 @@ private val dayOtherYear = DateTimeFormatter.ofPattern("d MMM yyyy")
 private val monthFormat = DateTimeFormatter.ofPattern("LLLL yyyy")
 private val shortDate = DateTimeFormatter.ofPattern("d MMM")
 
-fun LocalDate.friendlyLabel(today: LocalDate = LocalDate.now()): String = when (this) {
-    today -> "Today"
-    today.minusDays(1) -> "Yesterday"
-    else -> format(if (year == today.year) dayThisYear else dayOtherYear)
+fun LocalDate.friendlyLabel(today: LocalDate = LocalDate.now(), locale: Locale = Locale.getDefault()): String {
+    val isEs = locale.language.equals("es", ignoreCase = true)
+    return when (this) {
+        today -> if (isEs) "Hoy" else "Today"
+        today.minusDays(1) -> if (isEs) "Ayer" else "Yesterday"
+        else -> format((if (year == today.year) dayThisYear else dayOtherYear).withLocale(locale))
+    }
 }
 
-fun LocalDate.shortLabel(): String = format(shortDate)
+fun LocalDate.shortLabel(locale: Locale = Locale.getDefault()): String = format(shortDate.withLocale(locale))
 
 fun YearMonth.label(locale: java.util.Locale = java.util.Locale.getDefault()): String =
     format(monthFormat.withLocale(locale)).replaceFirstChar { it.titlecase(locale) }
@@ -128,19 +132,27 @@ private val popularCurrencyCodes = listOf(
     "QAR", "KWD", "OMR", "BHD",
 )
 
+@Volatile
+private var cachedCurrencies: Pair<Locale, List<CurrencyOption>>? = null
+
 /** The popular currencies first, then every other one the phone knows (Ghana cedi, Kenyan shilling...), by name. */
-val currencyOptions: List<CurrencyOption> by lazy {
-    fun option(code: String) = runCatching {
-        val c = Currency.getInstance(code)
-        CurrencyOption(code, c.getDisplayName(Locale.getDefault()), Money(code).symbol)
-    }.getOrNull()
-    // Old and fund codes (like XAU, gold) aren't money anyone spends; real currencies have a name that isn't the code.
-    val rest = Currency.getAvailableCurrencies()
-        .map { it.currencyCode }
-        .filter { it !in popularCurrencyCodes && !it.startsWith("X") }
-        .mapNotNull(::option)
-        // Retired currencies are named with their years, like "Ghanaian Cedi (1979–2007)".
-        .filter { it.name != it.code && !Regex("""\(\d{4}""").containsMatchIn(it.name) }
-        .sortedBy { it.name }
-    popularCurrencyCodes.mapNotNull(::option) + rest
-}
+val currencyOptions: List<CurrencyOption>
+    get() {
+        val locale = Locale.getDefault()
+        cachedCurrencies?.takeIf { it.first == locale }?.let { return it.second }
+        fun option(code: String) = runCatching {
+            val c = Currency.getInstance(code)
+            CurrencyOption(code, c.getDisplayName(locale), Money(code).symbol)
+        }.getOrNull()
+        // Old and fund codes (like XAU, gold) aren't money anyone spends; real currencies have a name that isn't the code.
+        val rest = Currency.getAvailableCurrencies()
+            .map { it.currencyCode }
+            .filter { it !in popularCurrencyCodes && !it.startsWith("X") }
+            .mapNotNull(::option)
+            // Retired currencies are named with their years, like "Ghanaian Cedi (1979–2007)".
+            .filter { it.name != it.code && !Regex("""\(\d{4}""").containsMatchIn(it.name) }
+            .sortedBy { it.name }
+        val built = popularCurrencyCodes.mapNotNull(::option) + rest
+        cachedCurrencies = locale to built
+        return built
+    }

@@ -19,7 +19,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.leftovers.app.R
 import com.leftovers.app.ui.components.Glass
 import com.leftovers.app.ui.components.PrimaryButton
 import com.leftovers.app.ui.components.appear
@@ -43,22 +45,22 @@ fun WelcomeScreen(defaultCurrency: String, onDone: (String) -> Unit) {
             Icon(Lucide.Wallet, contentDescription = null, tint = c.accent, modifier = Modifier.size(32.dp).align(Alignment.Center))
         }
         Spacer(Modifier.height(24.dp))
-        Text("Know what's\nleft.", style = MaterialTheme.typography.headlineLarge, color = c.textPrimary, modifier = Modifier.appear(1))
+        Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineLarge, color = c.textPrimary, modifier = Modifier.appear(1))
         Spacer(Modifier.height(10.dp))
         Text(
-            "Log a spend in two taps, see what's safe to spend today, and plan for the things you want.",
+            stringResource(R.string.welcome_body),
             style = MaterialTheme.typography.bodyLarge,
             color = c.textSecondary,
             modifier = Modifier.appear(2),
         )
         Spacer(Modifier.height(28.dp))
-        Text("Your currency", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.appear(3))
+        Text(stringResource(R.string.welcome_currency), style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.appear(3))
         Spacer(Modifier.height(10.dp))
         Glass(Modifier.weight(1f).fillMaxWidth().appear(3), shape = RoundedCornerShape(28.dp)) {
             CurrencyList(selected = selected, onSelect = { selected = it.code }, modifier = Modifier.padding(12.dp))
         }
         PrimaryButton(
-            "Continue with ${Money(selected).label}",
+            stringResource(R.string.welcome_continue_with, Money(selected).label),
             { onDone(selected) },
             Modifier
                 .fillMaxWidth()

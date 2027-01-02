@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -37,6 +38,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.leftovers.app.LeftoversApp
 import com.leftovers.app.MainActivity
+import com.leftovers.app.R
 import com.leftovers.app.data.RecurringItem
 import com.leftovers.app.data.TxType
 import com.leftovers.app.util.AppShortcuts
@@ -65,14 +67,32 @@ internal data class SubscriptionsState(
  * When it's next charged, in words: Today, Tomorrow, In 3 days, then the date, with its year only when that's a year
  * or so away. One whose day has passed is Due.
  */
-internal fun dueText(date: LocalDate, today: LocalDate): String {
+internal fun dueText(
+    date: LocalDate,
+    today: LocalDate,
+    locale: Locale = Locale.getDefault(),
+    context: Context? = null,
+): String {
+    val effectiveLocale = context?.resources?.configuration?.locales?.let {
+        if (it.isEmpty) locale else it[0]
+    } ?: locale
     val days = ChronoUnit.DAYS.between(today, date)
+    if (context != null) {
+        return when {
+            days < 0 -> context.getString(R.string.wdg_sub_due)
+            days == 0L -> context.getString(R.string.wdg_today)
+            days == 1L -> context.getString(R.string.wdg_tomorrow)
+            days < 7 -> context.getString(R.string.wdg_in_days, days.toInt())
+            else -> date.format(DateTimeFormatter.ofPattern(if (date.isBefore(today.plusMonths(11))) "d MMM" else "d MMM yyyy", effectiveLocale))
+        }
+    }
+    val es = effectiveLocale.language.equals("es", ignoreCase = true)
     return when {
-        days < 0 -> "Due"
-        days == 0L -> "Today"
-        days == 1L -> "Tomorrow"
-        days < 7 -> "In $days days"
-        else -> date.format(DateTimeFormatter.ofPattern(if (date.isBefore(today.plusMonths(11))) "d MMM" else "d MMM yyyy", Locale.getDefault()))
+        days < 0 -> if (es) "Vencido" else "Due"
+        days == 0L -> if (es) "Hoy" else "Today"
+        days == 1L -> if (es) "Mañana" else "Tomorrow"
+        days < 7 -> if (es) "En $days días" else "In $days days"
+        else -> date.format(DateTimeFormatter.ofPattern(if (date.isBefore(today.plusMonths(11))) "d MMM" else "d MMM yyyy", effectiveLocale))
     }
 }
 
@@ -80,7 +100,12 @@ internal fun dueText(date: LocalDate, today: LocalDate): String {
  * What the widget shows (#105): the subscriptions and bills being paid (not income, not a one-off for a later day,
  * not one that's ended), the next to be charged first.
  */
-internal fun subscriptionsState(items: List<RecurringItem>, today: LocalDate, money: Money): SubscriptionsState {
+internal fun subscriptionsState(
+    items: List<RecurringItem>,
+    today: LocalDate,
+    money: Money,
+    context: Context? = null,
+): SubscriptionsState {
     val paying = items.filter { it.active && it.type == TxType.EXPENSE && !it.once && !it.toRecurring().isOver }
     val next = paying.map { it to it.toRecurring().nextChargeDate(today) }.sortedWith(compareBy({ it.second }, { it.first.name.lowercase() }))
     val month = java.time.YearMonth.from(today)
@@ -88,7 +113,7 @@ internal fun subscriptionsState(items: List<RecurringItem>, today: LocalDate, mo
     val left = paying.sumOf { r -> r.toRecurring().pendingBetween(month.atDay(1), month.atEndOfMonth()).size * r.amountMinor }
     return SubscriptionsState(
         rows = next.map { (r, date) ->
-            DueRow(r.name.ifBlank { r.categoryName }, money.format(r.amountMinor), dueText(date, today), ChronoUnit.DAYS.between(today, date) <= 1, r.categoryColor)
+            DueRow(r.name.ifBlank { r.categoryName }, money.format(r.amountMinor), dueText(date, today, context = context), ChronoUnit.DAYS.between(today, date) <= 1, r.categoryColor)
         },
         monthly = money.formatWhole(paying.sumOf { it.toRecurring().monthlyShareMinor }),
         leftThisMonth = left.takeIf { it > 0 }?.let(money::formatWhole),
@@ -106,7 +131,7 @@ class SubscriptionsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = (context.applicationContext as LeftoversApp).container
         val s = container.settings.settings.first()
-        val state = subscriptionsState(container.planning.recurring.first(), LocalDate.now(), Money(s.currencyCode, s.exactAmounts))
+        val state = subscriptionsState(container.planning.recurring.first(), LocalDate.now(), Money(s.currencyCode, s.exactAmounts), context)
         val styles = container.settings.settings.map { it.widgetStyle }
         val first = styles.first()
         provideContent {
@@ -140,10 +165,11 @@ class SubscriptionsWidget : GlanceAppWidget() {
 
 @Composable
 private fun Empty(look: WidgetLook, wide: Boolean) {
-    Text("Subscriptions", style = TextStyle(color = ColorProvider(look.muted), fontSize = 12.sp, fontWeight = FontWeight.Medium))
+    val ctx = LocalContext.current
+    Text(ctx.getString(R.string.wdg_subscriptions), style = TextStyle(color = ColorProvider(look.muted), fontSize = 12.sp, fontWeight = FontWeight.Medium))
     Spacer(GlanceModifier.height(4.dp))
     Text(
-        if (wide) "None yet. Tap to add the ones you pay" else "None yet",
+        ctx.getString(if (wide) R.string.wdg_sub_none_wide else R.string.wdg_sub_none_compact),
         style = TextStyle(color = ColorProvider(look.text), fontSize = 14.sp),
         maxLines = 2,
     )
@@ -152,8 +178,9 @@ private fun Empty(look: WidgetLook, wide: Boolean) {
 /** The next one, small: when, what, and how much; and, with room [then], the names of the ones after it. */
 @Composable
 private fun NextUp(rows: List<DueRow>, look: WidgetLook, then: Int) {
+    val ctx = LocalContext.current
     val row = rows.first()
-    Text("Next · ${row.whenText}", style = TextStyle(color = ColorProvider(if (row.soon) look.bar else look.muted), fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+    Text(ctx.getString(R.string.wdg_sub_next_when, row.whenText), style = TextStyle(color = ColorProvider(if (row.soon) look.bar else look.muted), fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
     Spacer(GlanceModifier.height(2.dp))
     Text(row.name, style = TextStyle(color = ColorProvider(look.text), fontSize = 15.sp, fontWeight = FontWeight.Medium), maxLines = 1)
     Text(row.amount, style = TextStyle(color = ColorProvider(look.text), fontSize = 22.sp, fontWeight = FontWeight.Bold), maxLines = 1)
@@ -176,11 +203,12 @@ private fun NextUp(rows: List<DueRow>, look: WidgetLook, then: Int) {
 /** The next one, a row high: its mark and name, when, and the amount at the end. */
 @Composable
 private fun NextAcross(row: DueRow, look: WidgetLook) {
+    val ctx = LocalContext.current
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Dot(row.color)
         Spacer(GlanceModifier.width(10.dp))
         Column(GlanceModifier.defaultWeight()) {
-            Text("Next · ${row.whenText}", style = TextStyle(color = ColorProvider(if (row.soon) look.bar else look.muted), fontSize = 11.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+            Text(ctx.getString(R.string.wdg_sub_next_when, row.whenText), style = TextStyle(color = ColorProvider(if (row.soon) look.bar else look.muted), fontSize = 11.sp, fontWeight = FontWeight.Medium), maxLines = 1)
             Text(row.name, style = TextStyle(color = ColorProvider(look.text), fontSize = 15.sp, fontWeight = FontWeight.Medium), maxLines = 1)
         }
         Text(row.amount, style = TextStyle(color = ColorProvider(look.text), fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
@@ -190,10 +218,11 @@ private fun NextAcross(row: DueRow, look: WidgetLook) {
 /** The next few, under what they all cost a month; and, with [totals], what's still to pay this month. */
 @Composable
 private fun androidx.glance.layout.ColumnScope.Upcoming(state: SubscriptionsState, look: WidgetLook, max: Int, totals: Boolean) {
+    val ctx = LocalContext.current
     val muted = ColorProvider(look.muted)
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Subscriptions", style = TextStyle(color = muted, fontSize = 12.sp, fontWeight = FontWeight.Medium), modifier = GlanceModifier.defaultWeight())
-        Text("${state.monthly} a month", style = TextStyle(color = muted, fontSize = 12.sp), maxLines = 1)
+        Text(ctx.getString(R.string.wdg_subscriptions), style = TextStyle(color = muted, fontSize = 12.sp, fontWeight = FontWeight.Medium), modifier = GlanceModifier.defaultWeight())
+        Text(ctx.getString(R.string.wdg_sub_per_month, state.monthly), style = TextStyle(color = muted, fontSize = 12.sp), maxLines = 1)
     }
     Spacer(GlanceModifier.height(8.dp))
     // A column of their own: a widget's column draws only its first ten children.
@@ -214,8 +243,8 @@ private fun androidx.glance.layout.ColumnScope.Upcoming(state: SubscriptionsStat
         val more = state.count - max
         Spacer(GlanceModifier.defaultWeight())
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (more > 0) "$more more" else "", style = TextStyle(color = muted, fontSize = 12.sp), modifier = GlanceModifier.defaultWeight())
-            Text(state.leftThisMonth?.let { "$it left to pay this month" } ?: "All paid this month", style = TextStyle(color = muted, fontSize = 12.sp), maxLines = 1)
+            Text(if (more > 0) ctx.getString(R.string.wdg_sub_more, more) else "", style = TextStyle(color = muted, fontSize = 12.sp), modifier = GlanceModifier.defaultWeight())
+            Text(state.leftThisMonth?.let { ctx.getString(R.string.wdg_sub_left_this_month, it) } ?: ctx.getString(R.string.wdg_sub_all_paid), style = TextStyle(color = muted, fontSize = 12.sp), maxLines = 1)
         }
     }
 }

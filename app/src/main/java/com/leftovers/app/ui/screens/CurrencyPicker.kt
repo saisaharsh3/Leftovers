@@ -17,16 +17,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.leftovers.app.R
 import com.leftovers.app.ui.components.Chip
 import com.leftovers.app.ui.components.PrimaryButton
 import com.leftovers.app.ui.components.SecondaryButton
@@ -35,19 +37,35 @@ import com.leftovers.app.ui.icons.Lucide
 import com.leftovers.app.ui.theme.LocalAppColors
 import com.leftovers.app.util.CurrencyOption
 import com.leftovers.app.util.currencyOptions
+import kotlinx.coroutines.launch
+import java.util.Currency
+import java.util.Locale
+
+private fun CurrencyOption.localizedName(locale: Locale): String =
+    runCatching { Currency.getInstance(code).getDisplayName(locale) }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+        ?.replaceFirstChar { it.titlecase(locale) }
+        ?: name
 
 /** Searchable list of currencies, shared by onboarding and settings. */
 @Composable
 fun CurrencyList(selected: String, onSelect: (CurrencyOption) -> Unit, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val localizedNames = remember(locale) {
+        currencyOptions.associate { it.code to it.localizedName(locale) }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = currencyOptions.filter {
-        query.isBlank() || it.code.contains(query, true) || it.name.contains(query, true)
+        val display = localizedNames[it.code] ?: it.name
+        query.isBlank() || it.code.contains(query, true) || it.name.contains(query, true) || display.contains(query, true)
     }
     Column(modifier) {
-        GlassTextField(query, { query = it }, placeholder = "Search currency")
+        GlassTextField(query, { query = it }, placeholder = stringResource(R.string.cur_search_placeholder))
         LazyColumn(Modifier.padding(top = 8.dp)) {
             items(filtered, key = { it.code }) { option ->
+                val displayName = localizedNames[option.code] ?: option.name
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -57,7 +75,7 @@ fun CurrencyList(selected: String, onSelect: (CurrencyOption) -> Unit, modifier:
                 ) {
                     Text(option.symbol, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, modifier = Modifier.width(52.dp), maxLines = 1)
                     Column(Modifier.weight(1f)) {
-                        Text(option.name, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(displayName, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         // The code is already on the left when a currency has no symbol of its own.
                         if (!option.symbol.equals(option.code, ignoreCase = true)) {
                             Text(option.code, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
@@ -65,7 +83,7 @@ fun CurrencyList(selected: String, onSelect: (CurrencyOption) -> Unit, modifier:
                     }
                     if (option.code == selected) {
                         Spacer(Modifier.width(8.dp))
-                        Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(20.dp))
+                        Icon(Lucide.Check, contentDescription = stringResource(R.string.cur_selected_cd), tint = c.accent, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -77,7 +95,7 @@ fun CurrencyList(selected: String, onSelect: (CurrencyOption) -> Unit, modifier:
 fun CurrencyPickerSheet(selected: String, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
     GlassSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp)) {
-            Text("Currency", style = MaterialTheme.typography.headlineSmall, color = LocalAppColors.current.textPrimary, modifier = Modifier.padding(bottom = 14.dp))
+            Text(stringResource(R.string.cur_title), style = MaterialTheme.typography.headlineSmall, color = LocalAppColors.current.textPrimary, modifier = Modifier.padding(bottom = 14.dp))
             CurrencyList(selected, { onSelect(it.code) }, Modifier.heightIn(max = 520.dp))
         }
     }
@@ -86,7 +104,7 @@ fun CurrencyPickerSheet(selected: String, onDismiss: () -> Unit, onSelect: (Stri
 /** The rates kept for other currencies: code to one unit in the app's currency ("83.2"). */
 @Composable
 fun rememberRates(): Map<String, String> {
-    val settings = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.leftovers.app.LeftoversApp).container.settings
+    val settings = (LocalContext.current.applicationContext as com.leftovers.app.LeftoversApp).container.settings
     val s by settings.settings.collectAsState(initial = null)
     return s?.foreignRates.orEmpty()
 }
@@ -99,9 +117,10 @@ fun rememberRates(): Map<String, String> {
 @Composable
 fun PriceCurrencySheet(title: String, blurb: String, current: String?, onDismiss: () -> Unit, onDone: (String?) -> Unit) {
     val c = LocalAppColors.current
+    val context = LocalContext.current
     val home = com.leftovers.app.util.LocalMoney.current
     val homeCode = home.currency.currencyCode
-    val settings = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.leftovers.app.LeftoversApp).container.settings
+    val settings = (context.applicationContext as com.leftovers.app.LeftoversApp).container.settings
     val rates = rememberRates()
     var code by rememberSaveable { mutableStateOf(current?.takeIf { it != homeCode }) }
     var rate by rememberSaveable { mutableStateOf(current?.let { rates[it] }.orEmpty()) }
@@ -129,7 +148,7 @@ fun PriceCurrencySheet(title: String, blurb: String, current: String?, onDismiss
                 }, Modifier.heightIn(max = 420.dp))
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("1 $chosen =", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(stringResource(R.string.cur_rate_prefix, chosen), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                     Spacer(Modifier.width(10.dp))
                     GlassTextField(
                         rate,
@@ -141,29 +160,35 @@ fun PriceCurrencySheet(title: String, blurb: String, current: String?, onDismiss
                     )
                 }
                 Text(
-                    note ?: "Prices stay in $chosen. Totals and savings count them in $homeCode at this rate, kept for every price in $chosen.",
+                    note ?: stringResource(R.string.cur_rate_info, chosen, homeCode),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
-                Chip(if (fetching) "Getting today's rate…" else "Get today's rate", {
+                val noRateMsg = stringResource(R.string.cur_no_rate, chosen)
+                val rateFailedMsg = stringResource(R.string.cur_rate_failed)
+                Chip(if (fetching) stringResource(R.string.cur_getting_rate) else stringResource(R.string.cur_get_rate), {
                     if (fetching) return@Chip
                     fetching = true
                     note = null
                     scope.launch {
                         com.leftovers.app.util.ExchangeRates.fetch(homeCode, listOf(chosen))
-                            .onSuccess { found -> found[chosen]?.let { rate = it } ?: run { note = "No rate for $chosen today. Type the one you know." } }
-                            .onFailure { note = "Couldn't get today's rate. Check the internet connection, or type it in." }
+                            .onSuccess { found ->
+                                found[chosen]?.let { rate = it } ?: run {
+                                    note = noRateMsg
+                                }
+                            }
+                            .onFailure { note = rateFailedMsg }
                         fetching = false
                     }
                 }, icon = Lucide.RotateCcw)
-                PrimaryButton("Price it in $chosen", {
+                PrimaryButton(stringResource(R.string.cur_price_in, chosen), {
                     val r = rate.trim()
                     scope.launch { settings.setForeignRate(chosen, r) }
                     onDone(chosen)
                 }, Modifier.fillMaxWidth(), enabled = valid)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("Other currency", { picking = true }, Modifier.weight(1f))
-                    SecondaryButton("Back to $homeCode", { onDone(null) }, Modifier.weight(1f))
+                    SecondaryButton(stringResource(R.string.cur_other_currency), { picking = true }, Modifier.weight(1f))
+                    SecondaryButton(stringResource(R.string.cur_back_to, homeCode), { onDone(null) }, Modifier.weight(1f))
                 }
             }
         }

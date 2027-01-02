@@ -1,5 +1,8 @@
 package com.leftovers.app.ui.screens
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.leftovers.app.R
 import com.leftovers.app.data.bagTotals
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.verticalScroll
@@ -191,6 +194,7 @@ fun TransactionPeekCard(
     peek.share?.let { debt ->
         val owing by viewModel.debts.collectAsStateWithLifecycle()
         val accountList by viewModel.accounts.collectAsStateWithLifecycle()
+        val removedFromBillMsg = stringResource(R.string.peek_person_removed_from_bill, debt.person.trim())
         DebtEditor(
             initial = debt,
             people = owing.map { it.person.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() },
@@ -199,7 +203,7 @@ fun TransactionPeekCard(
             onSave = { viewModel.saveShare(it); peek.share = null },
             onDelete = { viewModel.deleteShare(debt); peek.share = null },
             onRemoveFromSplit = { spread ->
-                viewModel.removeFromSplit(debt, spread) { restore -> undoBar.show("${debt.person.trim()} taken off the bill", restore) }
+                viewModel.removeFromSplit(debt, spread) { restore -> undoBar.show(removedFromBillMsg, restore) }
                 peek.share = null
             },
             onSettle = { viewModel.settleShare(it); peek.share = null },
@@ -248,7 +252,7 @@ fun TransactionPeekCard(
                 )
                 Text(
                     listOfNotNull(item.categoryName.takeIf { com.leftovers.app.data.noteText(item.note).isNotBlank() }, account?.name?.takeIf { accounts.size > 1 }).joinToString(" · ")
-                        .ifBlank { if (income) "Income" else "Spending" },
+                        .ifBlank { stringResource(if (income) R.string.peek_type_income else R.string.peek_type_spending) },
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
@@ -277,18 +281,31 @@ fun TransactionPeekCard(
                 .border(1.dp, if (income) c.positive.copy(alpha = 0.22f) else c.glassStrong, RoundedCornerShape(22.dp))
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
-            Text(if (income) "Received" else "Spent", style = MaterialTheme.typography.labelLarge, color = if (income) c.positive else c.textSecondary)
+            Text(stringResource(if (income) R.string.peek_received else R.string.peek_spent), style = MaterialTheme.typography.labelLarge, color = if (income) c.positive else c.textSecondary)
             // "Spent" already says which way it went, so no minus sign.
             Text(if (income) "+" + money.format(item.amountMinor) else money.format(item.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = tone)
             val foreign = item.foreignMinor
             val code = item.foreignCurrency
+            val unpaidSuffix = later.firstOrNull { it.splitOf == main.id && !it.settled }?.let { d ->
+                val who = d.person.trim()
+                " · " + when {
+                    d.paidFor -> stringResource(R.string.peek_unpaid_paid_by, who)
+                    d.amountMinor < 0 -> stringResource(R.string.peek_unpaid_to_pay, who)
+                    else -> stringResource(R.string.peek_unpaid_person_to_pay, who)
+                }
+            } ?: ""
+            val lastsText = if (!income && item.lastsDays > 1) when (item.lastsDays) {
+                7 -> stringResource(R.string.peek_lasts_week)
+                14 -> stringResource(R.string.peek_lasts_two_weeks)
+                30 -> stringResource(R.string.peek_lasts_month)
+                else -> pluralStringResource(R.plurals.peek_lasts_days, item.lastsDays, item.lastsDays)
+            } else null
             Text(
                 listOfNotNull(
-                    item.date.friendlyLabel() + " · " + item.timeLabel() +
-                        (later.firstOrNull { it.splitOf == main.id && !it.settled }?.let { d -> " · " + com.leftovers.app.data.unpaidWithOf(d) } ?: ""),
-                    if (foreign != null && code != null) "paid ${Money(code).format(foreign)}" else null,
+                    item.date.friendlyLabel() + " · " + item.timeLabel() + unpaidSuffix,
+                    if (foreign != null && code != null) stringResource(R.string.peek_paid_foreign, Money(code).format(foreign)) else null,
                     // Bought to last (#106): Safe to spend takes it a share a day.
-                    if (!income && item.lastsDays > 1) "lasts ${lastsLabel(item.lastsDays).lowercase()}" else null,
+                    lastsText,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
@@ -311,7 +328,7 @@ fun TransactionPeekCard(
                 )
                 if (cut || allDetails) {
                     Text(
-                        if (allDetails) "Less" else "More",
+                        stringResource(if (allDetails) R.string.peek_less else R.string.peek_more),
                         style = MaterialTheme.typography.labelLarge,
                         color = c.accent,
                         modifier = Modifier.padding(top = 4.dp).pressable({ allDetails = !allDetails }),
@@ -339,15 +356,15 @@ fun TransactionPeekCard(
                     Text(bag, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(
-                            if (totals.count == 1) "1 entry" else "${totals.count} entries",
-                            totals.spent.takeIf { it > 0 }?.let { "${money.format(it)} spent" },
-                            totals.received.takeIf { it > 0 }?.let { "${money.format(it)} in" },
+                            pluralStringResource(R.plurals.hist_entries_count, totals.count, totals.count),
+                            totals.spent.takeIf { it > 0 }?.let { stringResource(R.string.peek_amount_spent, money.format(it)) },
+                            totals.received.takeIf { it > 0 }?.let { stringResource(R.string.peek_amount_in, money.format(it)) },
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary,
                     )
                 }
-                if (onOpenBag != null) androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = "See the group", tint = c.textTertiary, modifier = Modifier.size(16.dp))
+                if (onOpenBag != null) androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = stringResource(R.string.peek_cd_see_group), tint = c.textTertiary, modifier = Modifier.size(16.dp))
             }
         }
         // Part of a split bill: the whole bill, with this entry marked, and a way to split it up again.
@@ -356,9 +373,13 @@ fun TransactionPeekCard(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.glass).border(1.dp, c.borderBottom, RoundedCornerShape(22.dp)).padding(vertical = 8.dp),
             ) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val totalFormatted = money.format(bill.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })
                     Text(
-                        "Split bill · ${money.format(bill.sumOf { it.amountMinor } + shares.sumOf { it.amountMinor })} in all" +
-                            if (shares.isNotEmpty()) " · with ${shares.size} ${if (shares.size == 1) "other" else "others"}" else "",
+                        if (shares.isNotEmpty()) {
+                            pluralStringResource(R.plurals.peek_split_bill_total_with, shares.size, totalFormatted, shares.size)
+                        } else {
+                            stringResource(R.string.peek_split_bill_total, totalFormatted)
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = c.textSecondary,
                         modifier = Modifier.weight(1f),
@@ -367,10 +388,11 @@ fun TransactionPeekCard(
                     if (shares.any { it.amountMinor > 0 && !it.settled }) {
                         val context = androidx.compose.ui.platform.LocalContext.current
                         val shareScope = androidx.compose.runtime.rememberCoroutineScope()
-                        com.leftovers.app.ui.components.RoundButton(Lucide.Share2, "Share with the group", {
+                        val groupRecipient = stringResource(R.string.peek_the_group)
+                        com.leftovers.app.ui.components.RoundButton(Lucide.Share2, stringResource(R.string.peek_cd_share_group), {
                             shareScope.launch {
                                 com.leftovers.app.util.DebtReminder.groupWithLink(context, main.id, money.currency.currencyCode, money::format)
-                                    ?.let { com.leftovers.app.util.DebtReminder.share(context, it, "the group") }
+                                    ?.let { com.leftovers.app.util.DebtReminder.share(context, it, groupRecipient) }
                             }
                         }, size = 36.dp, tint = c.textPrimary)
                     }
@@ -391,7 +413,7 @@ fun TransactionPeekCard(
                         Spacer(Modifier.width(12.dp))
                         Text(
                             // With people, your share is "You".
-                            if (shares.isNotEmpty() && b.id == main.id) "You · ${b.categoryName}" else com.leftovers.app.data.noteText(b.note).ifBlank { b.categoryName },
+                            if (shares.isNotEmpty() && b.id == main.id) stringResource(R.string.peek_you_category, b.categoryName) else com.leftovers.app.data.noteText(b.note).ifBlank { b.categoryName },
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.textPrimary,
                             maxLines = 1,
@@ -399,7 +421,7 @@ fun TransactionPeekCard(
                             modifier = Modifier.weight(1f),
                         )
                         Text(money.format(b.amountMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                        androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = "Edit", tint = c.textTertiary, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                        androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = stringResource(R.string.common_edit), tint = c.textTertiary, modifier = Modifier.padding(start = 6.dp).size(16.dp))
                     }
                 }
                 (if (many && !allShares) shares.take(4) else shares).forEach { d ->
@@ -410,7 +432,7 @@ fun TransactionPeekCard(
                         com.leftovers.app.ui.components.IconTile(if (d.settled) Lucide.Check else Lucide.HandCoins, if (d.settled) c.textTertiary else c.positive, size = 30.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            "${d.person} · ${if (d.settled) "settled" else "owes you"}",
+                            stringResource(if (d.settled) R.string.peek_share_settled else R.string.peek_share_owes_you, d.person),
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.textPrimary,
                             maxLines = 1,
@@ -418,7 +440,7 @@ fun TransactionPeekCard(
                             modifier = Modifier.weight(1f),
                         )
                         Text(money.format(d.amountMinor), style = MaterialTheme.typography.titleSmall, color = if (d.settled) c.textTertiary else c.positive)
-                        androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = "Edit ${d.person}'s share", tint = c.textTertiary, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                        androidx.compose.material3.Icon(Lucide.ChevronRight, contentDescription = stringResource(R.string.peek_cd_edit_share, d.person), tint = c.textTertiary, modifier = Modifier.padding(start = 6.dp).size(16.dp))
                     }
                 }
                 }
@@ -428,7 +450,7 @@ fun TransactionPeekCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (allShares) "Show fewer" else "Show all ${shares.size} people",
+                            if (allShares) stringResource(R.string.peek_show_fewer) else pluralStringResource(R.plurals.peek_show_all_people, shares.size, shares.size),
                             style = MaterialTheme.typography.labelLarge,
                             color = c.accent,
                             modifier = Modifier.weight(1f),
@@ -438,22 +460,25 @@ fun TransactionPeekCard(
                 }
             }
         }
+        val entryDeletedMsg = stringResource(R.string.peek_entry_deleted)
+        val billDeletedMsg = stringResource(R.string.peek_bill_deleted)
+        val addedAgainMsg = stringResource(R.string.peek_added_again)
         if (askDelete) {
             // A split bill: all of it, or just this entry.
-            Text("Delete the whole bill, or only this entry?", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            Text(stringResource(R.string.peek_delete_bill_prompt), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton("Only this", {
+                SecondaryButton(stringResource(R.string.peek_delete_only_this), {
                     close {
                         viewModel.delete(listOf(item))
                         val back = later.filter { it.splitOf == item.id }
-                        undo.show("Entry deleted") { viewModel.restore(listOf(item)); viewModel.restoreShares(back) }
+                        undo.show(entryDeletedMsg) { viewModel.restore(listOf(item)); viewModel.restoreShares(back) }
                     }
                 }, Modifier.weight(1f))
-                PrimaryButton("Whole bill", {
+                PrimaryButton(stringResource(R.string.peek_delete_whole_bill), {
                     close {
                         viewModel.delete(bill)
                         viewModel.deleteShares(shares)
-                        undo.show("Bill deleted") { viewModel.restore(bill); viewModel.restoreShares(shares + later) }
+                        undo.show(billDeletedMsg) { viewModel.restore(bill); viewModel.restoreShares(shares + later) }
                     }
                 }, Modifier.weight(1f), icon = Lucide.Trash2)
             }
@@ -463,25 +488,25 @@ fun TransactionPeekCard(
             val round = if (narrow) 50.dp else 56.dp
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 10.dp)) {
                 // Round, like Add again, so the three fit side by side.
-                com.leftovers.app.ui.components.RoundButton(Lucide.Trash2, "Delete", {
+                com.leftovers.app.ui.components.RoundButton(Lucide.Trash2, stringResource(R.string.common_delete), {
                     if (isBill) askDelete = true
                     else close {
                         viewModel.delete(listOf(item))
-                        undo.show("Entry deleted") { viewModel.restore(listOf(item)); viewModel.restoreShares(later) }
+                        undo.show(entryDeletedMsg) { viewModel.restore(listOf(item)); viewModel.restoreShares(later) }
                     }
                 }, size = round)
                 // As text and a link a friend's Leftovers can add it from.
                 val shareContext = androidx.compose.ui.platform.LocalContext.current
                 val shareMoney = com.leftovers.app.util.LocalMoney.current
-                com.leftovers.app.ui.components.RoundButton(Lucide.Share2, "Share", {
+                com.leftovers.app.ui.components.RoundButton(Lucide.Share2, stringResource(R.string.peek_cd_share), {
                     com.leftovers.app.util.ShareEntries.open(shareContext, listOf(item), shareMoney)
                 }, size = round)
                 // The same again, for today.
-                com.leftovers.app.ui.components.RoundButton(Lucide.Repeat, "Add again for today", {
-                    close { viewModel.addAgain(item) { id -> undo.show("Added again for today") { viewModel.removeAgain(id) } } }
+                com.leftovers.app.ui.components.RoundButton(Lucide.Repeat, stringResource(R.string.peek_cd_add_again), {
+                    close { viewModel.addAgain(item) { id -> undo.show(addedAgainMsg) { viewModel.removeAgain(id) } } }
                 }, size = round)
                 PrimaryButton(
-                    if (isBill && oneBill) "Edit bill" else "Edit",
+                    stringResource(if (isBill && oneBill) R.string.peek_edit_bill else R.string.common_edit),
                     { close { onEdit(if (isBill && oneBill) main.id else item.id) } },
                     Modifier.weight(1f),
                     icon = if (narrow) null else Lucide.Pencil,
@@ -497,6 +522,7 @@ private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewMo
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val undo = LocalUndo.current
+    val transferDeletedMsg = stringResource(R.string.peek_transfer_deleted)
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<com.leftovers.app.data.Transfer?>(null) }
     editing?.let { transfer ->
@@ -520,7 +546,7 @@ private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewMo
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("${line.from} → ${line.to}", style = MaterialTheme.typography.titleLarge, color = c.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOf("Transfer", transfer.note).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                Text(listOf(stringResource(R.string.common_transfer), transfer.note).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
         }
         Column(
@@ -531,22 +557,22 @@ private fun TransferPeek(peek: TransactionPeek, viewModel: TransactionPeekViewMo
                 .border(1.dp, c.glassStrong, RoundedCornerShape(22.dp))
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
-            Text("Moved", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+            Text(stringResource(R.string.peek_moved), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
             Text(money.format(transfer.amountMinor), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
             Text(
-                java.time.LocalDate.ofEpochDay(transfer.epochDay).friendlyLabel() + " · not spending or income",
+                stringResource(R.string.peek_transfer_meta, java.time.LocalDate.ofEpochDay(transfer.epochDay).friendlyLabel()),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            com.leftovers.app.ui.components.RoundButton(Lucide.Trash2, "Delete", {
+            com.leftovers.app.ui.components.RoundButton(Lucide.Trash2, stringResource(R.string.common_delete), {
                 close {
                     viewModel.deleteTransfer(transfer)
-                    undo.show("Transfer deleted") { viewModel.restoreTransfer(transfer) }
+                    undo.show(transferDeletedMsg) { viewModel.restoreTransfer(transfer) }
                 }
             }, size = 56.dp)
-            PrimaryButton("Edit", { close { if (onEditTransfer != null) onEditTransfer(transfer.id) else editing = transfer } }, Modifier.weight(1f), icon = Lucide.Pencil)
+            PrimaryButton(stringResource(R.string.common_edit), { close { if (onEditTransfer != null) onEditTransfer(transfer.id) else editing = transfer } }, Modifier.weight(1f), icon = Lucide.Pencil)
         }
     }
 }

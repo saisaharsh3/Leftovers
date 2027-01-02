@@ -32,8 +32,8 @@ object Reminders {
     private const val WORK_NAME = "daily_reminder"
 
     fun createChannel(context: Context) {
-        val channel = NotificationChannel(CHANNEL_ID, "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "A gentle evening reminder to log today's spending"
+        val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.sh_reminder_channel_name), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = context.getString(R.string.sh_reminder_channel_desc)
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
@@ -69,9 +69,9 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val today = LocalDate.now().toEpochDay()
         val loggedToday = container.repository.getAllTransactions().count { it.epochDay == today }
         val text = if (loggedToday == 0) {
-            "Nothing logged today. Spent anything? It only takes a few seconds."
+            applicationContext.getString(R.string.sh_reminder_empty)
         } else {
-            "$loggedToday ${if (loggedToday == 1) "entry" else "entries"} today. Anything else to add before bed?"
+            applicationContext.resources.getQuantityString(R.plurals.sh_reminder_logged, loggedToday, loggedToday)
         }
         val openAdd = PendingIntent.getActivity(
             applicationContext, 7,
@@ -82,7 +82,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         )
         val notification = NotificationCompat.Builder(applicationContext, Reminders.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_wallet)
-            .setContentTitle("Logged everything today?")
+            .setContentTitle(applicationContext.getString(R.string.sh_reminder_title))
             .setContentText(text)
             .setContentIntent(openAdd)
             .setAutoCancel(true)

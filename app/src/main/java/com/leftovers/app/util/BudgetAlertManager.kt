@@ -28,8 +28,8 @@ class BudgetAlertManager(
     private val context = context.applicationContext
 
     fun createChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Warns you when you get close to or go over a budget"
+        val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.sh_budget_alert_channel_name), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = context.getString(R.string.sh_budget_alert_channel_desc)
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
@@ -48,7 +48,7 @@ class BudgetAlertManager(
         if (monthBudget > 0) {
             maybeNotify(
                 key = "${cycle.month}-all",
-                label = "monthly budget",
+                label = context.getString(R.string.sh_budget_alert_monthly_label),
                 spent = all.filter { it.type == com.leftovers.app.data.TxType.EXPENSE && !it.outOfBudget && it.date in cycle }.sumOf { it.amountMinor },
                 budget = monthBudget,
                 money = money,
@@ -61,7 +61,7 @@ class BudgetAlertManager(
         if (budget > 0) {
             maybeNotify(
                 key = "$month-cat${category.id}",
-                label = "${category.emoji} ${category.name} budget",
+                label = context.getString(R.string.sh_budget_alert_category_label, category.emoji, category.name),
                 spent = repository.expenseTotal(month, category.id),
                 budget = budget,
                 money = money,
@@ -88,11 +88,11 @@ class BudgetAlertManager(
         val title: String
         val text: String
         if (level == 100) {
-            title = "⚠️ You've gone over your $label"
-            text = "Spent ${money.format(spent)} of ${money.format(budget)} — over by ${money.format(spent - budget)}."
+            title = context.getString(R.string.sh_budget_alert_over_title, label)
+            text = context.getString(R.string.sh_budget_alert_over_text, money.format(spent), money.format(budget), money.format(spent - budget))
         } else {
-            title = "Heads up! 80% of your $label is used"
-            text = "Spent ${money.format(spent)} of ${money.format(budget)}. ${money.format(budget - spent)} left this month."
+            title = context.getString(R.string.sh_budget_alert_80_title, label)
+            text = context.getString(R.string.sh_budget_alert_80_text, money.format(spent), money.format(budget), money.format(budget - spent))
         }
         post(notificationId, title, text)
     }
@@ -119,8 +119,8 @@ class BudgetAlertManager(
             .setPublicVersion(
                 NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_wallet)
-                    .setContentTitle("Budget update")
-                    .setContentText("Unlock to see details")
+                    .setContentTitle(context.getString(R.string.sh_budget_alert_private_title))
+                    .setContentText(context.getString(R.string.sh_budget_alert_private_text))
                     .build(),
             )
             .build()

@@ -102,7 +102,7 @@ private fun RangeCalendar(
     val shown = YearMonth.parse(month)
     val first = LocalDate.ofEpochDay(start)
     val last = end?.let(LocalDate::ofEpochDay)
-    val fmt = DateTimeFormatter.ofPattern("d MMM yyyy")
+    val fmt = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault())
     // Tapping the month's name swaps the days for a grid of years, to jump far without stepping month by month.
     var picking by rememberSaveable { mutableStateOf(false) }
     // The first of the twelve years in the grid; its arrows move it by twelve.
@@ -121,14 +121,18 @@ private fun RangeCalendar(
         Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             Text(
-                if (last == null) "From ${first.format(fmt)}. Now tap the last day."
-                else "${first.format(fmt)} to ${last.format(fmt)} · ${ChronoUnit.DAYS.between(first, last) + 1} days",
+                if (last == null) androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.sh_range_from_prompt, first.format(fmt))
+                else {
+                    val days = (ChronoUnit.DAYS.between(first, last) + 1).toInt()
+                    androidx.compose.ui.res.pluralStringResource(com.leftovers.app.R.plurals.sh_range_summary, days, first.format(fmt), last.format(fmt), days)
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textSecondary,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(
-                    Lucide.ChevronLeft, if (picking) "Earlier years" else "Previous month",
+                    Lucide.ChevronLeft,
+                    androidx.compose.ui.res.stringResource(if (picking) com.leftovers.app.R.string.sh_earlier_years_cd else com.leftovers.app.R.string.sh_prev_month_cd),
                     { if (picking) page -= 12 else month = shown.minusMonths(1).toString() }, size = 44.dp,
                 )
                 AnimatedContent(
@@ -149,20 +153,21 @@ private fun RangeCalendar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (years) "$page – ${page + 11}" else m.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) + " " + m.year,
+                            if (years) "$page – ${page + 11}" else m.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()).replaceFirstChar { it.titlecase(Locale.getDefault()) } + " " + m.year,
                             style = MaterialTheme.typography.titleMedium, color = c.textPrimary,
                         )
                         Spacer(Modifier.width(4.dp))
                         androidx.compose.material3.Icon(
                             if (years) Lucide.ChevronUp else Lucide.ChevronDown,
-                            contentDescription = if (years) "Back to the days" else "Pick a year",
+                            contentDescription = androidx.compose.ui.res.stringResource(if (years) com.leftovers.app.R.string.sh_back_to_days_cd else com.leftovers.app.R.string.sh_pick_year_cd),
                             tint = c.textSecondary,
                             modifier = Modifier.size(16.dp),
                         )
                     }
                 }
                 RoundButton(
-                    Lucide.ChevronRight, if (picking) "Later years" else "Next month",
+                    Lucide.ChevronRight,
+                    androidx.compose.ui.res.stringResource(if (picking) com.leftovers.app.R.string.sh_later_years_cd else com.leftovers.app.R.string.sh_next_month_cd),
                     { if (picking) page += 12 else month = shown.plusMonths(1).toString() }, size = 44.dp,
                 )
             }
@@ -170,7 +175,7 @@ private fun RangeCalendar(
                 if (years) YearGrid(page, shown.year, first, last) { y -> month = shown.withYear(y).toString(); picking = false }
                 else Month(shown, first, last, onTap = ::tap)
             }
-            PrimaryButton("Done", { last?.let { onDone(first, it) } }, Modifier.fillMaxWidth(), enabled = last != null)
+            PrimaryButton(androidx.compose.ui.res.stringResource(com.leftovers.app.R.string.common_done), { last?.let { onDone(first, it) } }, Modifier.fillMaxWidth(), enabled = last != null)
         }
     }
 }
@@ -223,8 +228,16 @@ private fun Month(month: YearMonth, first: LocalDate, last: LocalDate?, onTap: (
     val shape = RoundedCornerShape(14.dp)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row {
-            listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = c.textTertiary, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            listOf(
+                com.leftovers.app.R.string.sh_day_mon,
+                com.leftovers.app.R.string.sh_day_tue,
+                com.leftovers.app.R.string.sh_day_wed,
+                com.leftovers.app.R.string.sh_day_thu,
+                com.leftovers.app.R.string.sh_day_fri,
+                com.leftovers.app.R.string.sh_day_sat,
+                com.leftovers.app.R.string.sh_day_sun,
+            ).forEach {
+                Text(androidx.compose.ui.res.stringResource(it), style = MaterialTheme.typography.labelSmall, color = c.textTertiary, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             }
         }
         cells.chunked(7).forEach { week ->

@@ -1,5 +1,8 @@
 package com.leftovers.app.ui.screens
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.leftovers.app.R
 import com.leftovers.app.data.billsToPay
 import com.leftovers.app.data.heldBack
 import com.leftovers.app.ui.components.privateAmount
@@ -107,6 +110,7 @@ import com.leftovers.app.ui.theme.LocalAppColors
 import com.leftovers.app.util.LocalMoney
 import com.leftovers.app.util.friendlyLabel
 import com.leftovers.app.util.label
+import com.leftovers.app.util.shortLabel
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -592,6 +596,7 @@ fun HomeScreen(
     val toBuy = shoppingItems.any { !it.inCart }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val c = LocalAppColors.current
+    val res = androidx.compose.ui.platform.LocalResources.current
     val versionContext = androidx.compose.ui.platform.LocalContext.current
     val freshInstall = remember { com.leftovers.app.util.WhatsNew.freshInstall(versionContext) }
     val update = remember(state.updateFound) {
@@ -634,9 +639,10 @@ fun HomeScreen(
                 if (selected != null) CategoryIcon(selected.icon, selected.color, size = 52.dp) else IconTile(Lucide.Wallet, c.textPrimary, size = 52.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(selected?.name ?: "Total balance", style = MaterialTheme.typography.titleLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(selected?.name ?: stringResource(R.string.hs_total_balance), style = MaterialTheme.typography.titleLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (selected != null) "One of ${state.accountCount} accounts" else if (state.accountCount == 1) "1 account" else "Across ${state.accountCount} accounts",
+                        if (selected != null) pluralStringResource(R.plurals.hs_one_of_accounts, state.accountCount, state.accountCount)
+                        else pluralStringResource(R.plurals.hs_across_accounts, state.accountCount, state.accountCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary,
                     )
@@ -650,13 +656,13 @@ fun HomeScreen(
                     .border(1.dp, c.glassStrong, RoundedCornerShape(22.dp))
                     .padding(horizontal = 18.dp, vertical = 16.dp),
             ) {
-                Text("Balance", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                Text(stringResource(R.string.hs_balance), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                 val own = state.selectedAccount?.takeIf { it.currency != null }
                 Text(own?.shownBalance(money) ?: money.format(balance), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = if (own?.shownNegative ?: (balance < 0)) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
                 state.forecast?.let { f ->
-                    val end = state.month.atEndOfMonth().format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+                    val end = state.month.atEndOfMonth().shortLabel()
                     Text(
-                        "About ${money.formatWhole(f)} by $end",
+                        stringResource(R.string.hs_forecast_by, money.formatWhole(f), end),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (f < 0) c.negative else c.textSecondary,
                         modifier = Modifier.padding(top = 2.dp).privateAmount(),
@@ -678,7 +684,7 @@ fun HomeScreen(
                         ) {
                             if (a != null) CategoryIcon(a.icon, a.color, size = 36.dp) else IconTile(Lucide.Wallet, c.textSecondary, size = 36.dp)
                             Spacer(Modifier.width(14.dp))
-                            Text(a?.name ?: "All accounts", style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(a?.name ?: stringResource(R.string.hs_all_accounts), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val amount = a?.balanceMinor ?: state.accounts.filterNot { it.outOfTotal }.sumOf { it.balanceMinor }
                             Text(
                                 a?.shownBalance(money, whole = true) ?: money.formatWhole(amount),
@@ -687,7 +693,7 @@ fun HomeScreen(
                                 modifier = Modifier.privateAmount(),
                             )
                             Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterEnd) {
-                                if (a?.id == selected?.id) Icon(Lucide.Check, contentDescription = "Showing", tint = c.accent, modifier = Modifier.size(18.dp))
+                                if (a?.id == selected?.id) Icon(Lucide.Check, contentDescription = stringResource(R.string.hs_showing_cd), tint = c.accent, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -704,11 +710,11 @@ fun HomeScreen(
                     balanceHidden = false
                     then()
                 }
-                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton("Accounts", { leave(onOpenAccounts) }, m) }
+                val accounts: @Composable (Modifier) -> Unit = { m -> SecondaryButton(stringResource(R.string.hs_accounts), { leave(onOpenAccounts) }, m) }
                 val transfer: @Composable () -> Unit = {
-                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, "Transfer between accounts", { leave { onTransfer(selected?.id) } }, size = 56.dp)
+                    if (state.accounts.size >= 2) RoundButton(Lucide.ArrowRightLeft, stringResource(R.string.hs_transfer_between_accounts_cd), { leave { onTransfer(selected?.id) } }, size = 56.dp)
                 }
-                val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton("Activity", { leave { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
+                val activity: @Composable (Modifier) -> Unit = { m -> PrimaryButton(stringResource(R.string.tab_activity), { leave { onOpenActivity(null, selected?.id) } }, m, icon = Lucide.ArrowUpRight) }
                 if (tight) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -747,12 +753,12 @@ fun HomeScreen(
                 onOpenSubscription(r)
             },
             onSetActive = { viewModel.setSubscriptionActive(r, it) },
-            onAddNow = { viewModel.addScheduledNow(r) { restore -> scheduledUndo.show("${r.name} added", restore) } },
-            onCancel = { viewModel.cancelScheduled(r) { restore -> scheduledUndo.show("${r.name} cancelled", restore) } },
+            onAddNow = { viewModel.addScheduledNow(r) { restore -> scheduledUndo.show(res.getString(R.string.hs_undo_added, r.name), restore) } },
+            onCancel = { viewModel.cancelScheduled(r) { restore -> scheduledUndo.show(res.getString(R.string.hs_undo_cancelled, r.name), restore) } },
             accounts = state.accounts,
             onPaidEarly = { amount, day, account, moveTo ->
                 viewModel.payEarly(r, amount, day, account, moveTo) { restore ->
-                    scheduledUndo.show(if (r.type == TxType.INCOME) "${r.name} received early" else "${r.name} paid early", restore)
+                    scheduledUndo.show(res.getString(if (r.type == TxType.INCOME) R.string.hs_undo_received_early else R.string.hs_undo_paid_early, r.name), restore)
                 }
             },
         )
@@ -773,12 +779,12 @@ fun HomeScreen(
         val paidBack = b.entries.filter { it.repayment }.sumOf { abs(it.amountMinor) }
         // How it adds up, when there's more than one kind of entry.
         val parts = listOfNotNull(
-            if (lent > 0) "Lent ${money.format(lent)}" else null,
-            if (borrowed > 0) "Borrowed ${money.format(borrowed)}" else null,
-            if (toReceive > 0) "To receive ${money.format(toReceive)}" else null,
-            if (toPay > 0) "To pay ${money.format(toPay)}" else null,
-            if (paidForYou > 0) "Paid for you ${money.format(paidForYou)}" else null,
-            if (paidBack > 0) "Paid back ${money.format(paidBack)}" else null,
+            if (lent > 0) stringResource(R.string.hs_owed_part_lent, money.format(lent)) else null,
+            if (borrowed > 0) stringResource(R.string.hs_owed_part_borrowed, money.format(borrowed)) else null,
+            if (toReceive > 0) stringResource(R.string.hs_owed_part_to_receive, money.format(toReceive)) else null,
+            if (toPay > 0) stringResource(R.string.hs_owed_part_to_pay, money.format(toPay)) else null,
+            if (paidForYou > 0) stringResource(R.string.hs_owed_part_paid_for_you, money.format(paidForYou)) else null,
+            if (paidBack > 0) stringResource(R.string.hs_owed_part_paid_back, money.format(paidBack)) else null,
         )
         MorphCard(from = owedFrom, onDismiss = { owedOpen = null; owedHidden = null }, onReveal = { owedHidden = null }, onShown = { owedHidden = owedOpen }) { close ->
                     // Who, and since when.
@@ -793,8 +799,11 @@ fun HomeScreen(
                         Column(Modifier.weight(1f)) {
                             Text(b.person, style = MaterialTheme.typography.titleLarge, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "Since " + LocalDate.ofEpochDay(b.entries.minOf { it.epochDay }).friendlyLabel() +
-                                    " · ${b.entries.size} ${if (b.entries.size == 1) "entry" else "entries"}",
+                                stringResource(
+                                    R.string.hs_owed_since_entries,
+                                    LocalDate.ofEpochDay(b.entries.minOf { it.epochDay }).friendlyLabel(),
+                                    pluralStringResource(R.plurals.hs_entry_count, b.entries.size, b.entries.size),
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.textSecondary,
                             )
@@ -809,8 +818,8 @@ fun HomeScreen(
                             .border(1.dp, tone.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                     ) {
-                        Text(if (theyOwe) "Owes you" else "You owe", style = MaterialTheme.typography.labelLarge, color = tone)
-                        if (b.pendingOnly) Text("Amount pending", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                        Text(stringResource(if (theyOwe) R.string.hs_owes_you else R.string.hs_you_owe), style = MaterialTheme.typography.labelLarge, color = tone)
+                        if (b.pendingOnly) Text(stringResource(R.string.hs_amount_pending), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                         else Text(money.format(abs(b.netMinor)), style = MaterialTheme.typography.displaySmall, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.displaySmall), color = c.textPrimary)
                         if (parts.size > 1) {
                             Text(
@@ -829,6 +838,11 @@ fun HomeScreen(
                         entries.forEachIndexed { i, d ->
                             if (i > 0) RowDivider(inset = 44.dp)
                             val out = d.amountMinor > 0
+                            val entryKind = stringResource(
+                                if (d.repayment) (if (d.amountMinor < 0) R.string.hs_received else if (d.unpaid) R.string.hs_paid else R.string.hs_paid_back)
+                                else if (d.unpaid) (if (out) R.string.hs_to_receive else R.string.hs_to_pay)
+                                else if (out) R.string.hs_lent else R.string.hs_borrowed,
+                            )
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -842,7 +856,7 @@ fun HomeScreen(
                                 ) {
                                     Icon(
                                         if (d.repayment) Lucide.Check else if (out) Lucide.ArrowUpRight else Lucide.ArrowDownLeft,
-                                        contentDescription = if (d.repayment) (if (d.amountMinor < 0) "Received" else if (d.unpaid) "Paid" else "Paid back") else if (d.unpaid) (if (out) "To receive" else "To pay") else if (out) "Lent" else "Borrowed",
+                                        contentDescription = entryKind,
                                         tint = if (d.repayment) c.textSecondary else if (out) c.positive else c.warning,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -850,23 +864,30 @@ fun HomeScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        d.note.ifBlank { if (d.repayment) (if (d.amountMinor < 0) "Received" else if (d.unpaid) "Paid" else "Paid back") else if (d.unpaid) (if (out) "To receive" else "To pay") else if (out) "Lent" else "Borrowed" },
+                                        d.note.ifBlank { entryKind },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = c.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, "Split bill".takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
+                                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, stringResource(R.string.hs_split_bill).takeIf { d.splitOf != null && !d.unpaid }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text(if (d.isPending) "Pending" else money.format(abs(d.amountMinor)), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                                    Text(if (d.isPending) stringResource(R.string.hs_pending) else money.format(abs(d.amountMinor)), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                                     // Without a note the title already says it, so it isn't said twice (#36).
                                     if (d.note.isNotBlank()) {
-                                        Text(if (d.repayment) (if (d.amountMinor < 0) "received" else "paid back") else if (out) "lent" else "borrowed", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                                        Text(
+                                            stringResource(
+                                                if (d.repayment) (if (d.amountMinor < 0) R.string.hs_received_lower else R.string.hs_paid_back_lower)
+                                                else if (out) R.string.hs_lent_lower else R.string.hs_borrowed_lower,
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.textTertiary,
+                                        )
                                     }
                                 }
                             }
@@ -889,11 +910,11 @@ fun HomeScreen(
                     ) {
                         Icon(Lucide.Gift, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Bought you something? Take it off", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                        Text(stringResource(R.string.hs_bought_you_something), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("Edit", {
+                    SecondaryButton(stringResource(R.string.common_edit), {
                         // One entry opens right here; several are easier to see on Money owed.
                         close { if (b.entries.size == 1) editingDebt = b.entries[0] else onOpenDebts() }
                     }, Modifier.weight(1f))
@@ -901,11 +922,20 @@ fun HomeScreen(
                     if (b.netMinor > 0) {
                         val context = androidx.compose.ui.platform.LocalContext.current
                         val remindScope = androidx.compose.runtime.rememberCoroutineScope()
-                        RoundButton(Lucide.Bell, "Remind ${b.person}", {
+                        RoundButton(Lucide.Bell, stringResource(R.string.hs_remind_person_cd, b.person), {
                             remindScope.launch { com.leftovers.app.util.DebtReminder.share(context, com.leftovers.app.util.DebtReminder.withLink(context, b, money.currency.currencyCode, money::format), b.person) }
                         }, size = 56.dp)
                     }
-                    PrimaryButton(if (b.netMinor > 0) "Received" else if (b.entries.filter { !it.repayment }.all { it.unpaid && !it.paidFor }) "Paid" else "Paid back", { close { settling = b.person } }, Modifier.weight(1.4f), icon = Lucide.Check)
+                    PrimaryButton(
+                        stringResource(
+                            if (b.netMinor > 0) R.string.hs_received
+                            else if (b.entries.filter { !it.repayment }.all { it.unpaid && !it.paidFor }) R.string.hs_paid
+                            else R.string.hs_paid_back,
+                        ),
+                        { close { settling = b.person } },
+                        Modifier.weight(1.4f),
+                        icon = Lucide.Check,
+                    )
                 }
             }
     }
@@ -932,7 +962,7 @@ fun HomeScreen(
                 editingDebt = null
             },
             onRemoveFromSplit = { spread ->
-                viewModel.removeFromSplit(debt, spread) { restore -> scheduledUndo.show("${debt.person.trim()} taken off the bill", restore) }
+                viewModel.removeFromSplit(debt, spread) { restore -> scheduledUndo.show(res.getString(R.string.hs_undo_taken_off_bill, debt.person.trim()), restore) }
                 editingDebt = null
             },
             onSettle = {
@@ -997,7 +1027,8 @@ fun HomeScreen(
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
                         // On a festival where the user lives, the greeting says so: "Happy Diwali 🪔 · Sun, 8 Nov".
                         val festival = remember(money) { com.leftovers.app.util.Festivals.on(LocalDate.now(), money.currency.currencyCode) }
-                        Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.bodyMedium))
+                        val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+                        Text((festival?.greeting ?: greeting()) + " · " + LocalDate.now().format(greetingDate.withLocale(locale)), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.bodyMedium))
                         // One line, a little smaller on a narrow phone, instead of breaking the month in two ("Novembe / r").
                         val title = MaterialTheme.typography.headlineLarge
                         Text(
@@ -1007,15 +1038,15 @@ fun HomeScreen(
                     }
                     // Notices: what's new, and a newer version when there is one. A red dot says one is out, until Notices is opened.
                     Box {
-                        RoundButton(Lucide.Bell, "Notices", onOpenNotices)
+                        RoundButton(Lucide.Bell, stringResource(R.string.hs_notices_cd), onOpenNotices)
                         if (update != null && state.updateFound != state.updateSeen) {
                             Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(10.dp).background(c.negative, CircleShape))
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    RoundButton(Lucide.BotMessageSquare, "AI assistant", onOpenAssistant)
+                    RoundButton(Lucide.BotMessageSquare, stringResource(R.string.hs_ai_assistant_cd), onOpenAssistant)
                     Spacer(Modifier.width(8.dp))
-                    RoundButton(Lucide.Settings, "Settings", onOpenSettings)
+                    RoundButton(Lucide.Settings, stringResource(R.string.settings_title), onOpenSettings)
                 }
             }
 
@@ -1026,8 +1057,9 @@ fun HomeScreen(
                             IconTile(Lucide.Sparkles, c.accent, size = 44.dp)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("Your ${month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())} recap", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                                Text("See how the month went", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                                val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+                                Text(stringResource(R.string.hs_recap_title, month.month.getDisplayName(java.time.format.TextStyle.FULL, locale)), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                                Text(stringResource(R.string.hs_recap_subtitle), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                             }
                             Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp))
                         }
@@ -1038,26 +1070,27 @@ fun HomeScreen(
             state.carryPrompt?.let { left ->
                 item {
                     val into = state.carryInto ?: state.month
-                    val prev = into.minusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-                    val next = into.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+                    val locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+                    val prev = into.minusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, locale).replaceFirstChar { it.titlecase(locale) }
+                    val next = into.month.getDisplayName(java.time.format.TextStyle.FULL, locale)
                     Glass(Modifier.fillMaxWidth().padding(bottom = 12.dp).appear(1), strong = true) {
                         Column(Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconTile(Lucide.PiggyBank, c.positive, size = 44.dp)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("$prev ended with ${money.format(left)} left", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                                    Text(stringResource(R.string.hs_carry_title, prev, money.format(left)), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                                     Text(
-                                        if (state.carryAdds < left) "Add ${money.format(state.carryAdds)} of it to $next's budget? A month takes in at most its own plan."
-                                        else "Add it to $next's budget?",
+                                        if (state.carryAdds < left) stringResource(R.string.hs_carry_partial_body, money.format(state.carryAdds), next)
+                                        else stringResource(R.string.hs_carry_full_body, next),
                                         style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
                                     )
                                 }
                             }
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SecondaryButton("No thanks", { viewModel.answerCarry(into, false) }, Modifier.weight(1f))
-                                PrimaryButton("Carry over", { viewModel.answerCarry(into, true) }, Modifier.weight(1f))
+                                SecondaryButton(stringResource(R.string.hs_no_thanks), { viewModel.answerCarry(into, false) }, Modifier.weight(1f))
+                                PrimaryButton(stringResource(R.string.hs_carry_over), { viewModel.answerCarry(into, true) }, Modifier.weight(1f))
                             }
                         }
                     }
@@ -1107,7 +1140,7 @@ fun HomeScreen(
                             IconTile(Lucide.Wallet, c.textPrimary, size = 44.dp)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(state.selectedAccount?.name ?: "Total balance", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                                Text(state.selectedAccount?.name ?: stringResource(R.string.hs_total_balance), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                                 val shown = state.selectedAccount?.takeIf { it.currency != null }
                                 RollingText(
                                     shown?.shownBalance(money, whole = true) ?: money.formatWhole(balance),
@@ -1116,9 +1149,9 @@ fun HomeScreen(
                                     modifier = Modifier.privateAmount(),
                                 )
                                 state.forecast?.let { f ->
-                                    val end = state.month.atEndOfMonth().format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+                                    val end = state.month.atEndOfMonth().shortLabel()
                                     Text(
-                                        "About ${money.formatWhole(f)} by $end",
+                                        stringResource(R.string.hs_forecast_by, money.formatWhole(f), end),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (f < 0) c.negative else c.textSecondary,
                                         modifier = Modifier.privateAmount(),
@@ -1128,7 +1161,7 @@ fun HomeScreen(
                             // On narrow phones the balance needs the room.
                             if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 400) {
                                 Text(
-                                    if (state.accountCount == 1) "1 account" else "${state.accountCount} accounts",
+                                    pluralStringResource(R.plurals.hs_account_count, state.accountCount, state.accountCount),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textSecondary,
                                 )
@@ -1148,8 +1181,8 @@ fun HomeScreen(
                 // The newest five; with more, See all opens every one, with Add all.
                 item {
                     SectionHeader(
-                        "Detected payments", Modifier.appear(2),
-                        action = if (state.smsSuggestions.size > HOME_DETECTED) "See all ${state.smsSuggestions.size}" else null,
+                        stringResource(R.string.hs_detected_payments), Modifier.appear(2),
+                        action = if (state.smsSuggestions.size > HOME_DETECTED) stringResource(R.string.hs_see_all_count, state.smsSuggestions.size) else null,
                         onAction = onOpenDetected,
                     )
                 }
@@ -1165,7 +1198,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     StatTile(
-                        label = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 400) "Spent this month" else "Spent",
+                        label = stringResource(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 400) R.string.hs_spent_this_month else R.string.hs_spent),
                         value = money.formatWhole(state.monthSpent),
                         icon = Lucide.ArrowUpRight,
                         iconTint = c.negative,
@@ -1174,7 +1207,7 @@ fun HomeScreen(
                         private = true,
                     )
                     StatTile(
-                        label = "Income",
+                        label = stringResource(R.string.hs_month_income),
                         value = money.formatWhole(state.monthIncome),
                         icon = Lucide.ArrowDownLeft,
                         iconTint = c.positive,
@@ -1187,7 +1220,7 @@ fun HomeScreen(
 
             // Paid by hand (#64): due now, waiting to be marked paid with what was really paid, or skipped.
             if (state.due.isNotEmpty()) {
-                item { SectionHeader("Due", Modifier.appear(3), action = "Manage", onAction = { onOpenSubscriptions(state.due.first().item.type == TxType.INCOME) }) }
+                item { SectionHeader(stringResource(R.string.hs_due), Modifier.appear(3), action = stringResource(R.string.hs_manage), onAction = { onOpenSubscriptions(state.due.first().item.type == TxType.INCOME) }) }
                 item {
                     Glass(Modifier.fillMaxWidth().appear(3)) {
                         Column(Modifier.padding(vertical = 6.dp)) {
@@ -1201,7 +1234,7 @@ fun HomeScreen(
             }
 
             if (state.upcoming.isNotEmpty() || state.upcomingTransfers.isNotEmpty()) {
-                item { SectionHeader("Upcoming", Modifier.appear(3), action = "Manage", onAction = { onOpenSubscriptions(false) }) }
+                item { SectionHeader(stringResource(R.string.hs_upcoming), Modifier.appear(3), action = stringResource(R.string.hs_manage), onAction = { onOpenSubscriptions(false) }) }
                 item {
                     // Subscriptions and transfers together, soonest first.
                     val today = LocalDate.now()
@@ -1220,28 +1253,28 @@ fun HomeScreen(
             }
 
             if (state.owed.isNotEmpty()) {
-                item { SectionHeader("Money owed", Modifier.appear(3), action = "See all", onAction = onOpenDebts) }
+                item { SectionHeader(stringResource(R.string.hs_money_owed), Modifier.appear(3), action = stringResource(R.string.common_see_all), onAction = onOpenDebts) }
                 item { OwedSummary(state.owed, Modifier.appear(3), open = owedHidden, onOpen = { person, at -> owedFrom = at; owedOpen = person }, onSeeAll = onOpenDebts) }
             }
 
             // The shopping list, while there's something on it to buy; tapping the card opens it.
             if (toBuy) {
-                item { SectionHeader("Shopping list", Modifier.appear(4)) }
+                item { SectionHeader(stringResource(R.string.hs_shopping_list), Modifier.appear(4)) }
                 item { ShoppingCard(onOpenShopping, Modifier.appear(4)) }
             }
 
             if (state.goals.isNotEmpty()) {
-                item { SectionHeader("Saving for", Modifier.appear(4), action = "All goals", onAction = onOpenGoals) }
+                item { SectionHeader(stringResource(R.string.hs_saving_for), Modifier.appear(4), action = stringResource(R.string.hs_all_goals), onAction = onOpenGoals) }
                 item {
                     CardStrip(state.goals, key = { it.id }, modifier = Modifier.appear(4)) { g, size -> GoalMiniCard(g, size ?: Modifier.width(200.dp)) { onOpenGoal(g.id) } }
                 }
             }
 
-            item { SectionHeader("Recent", Modifier.appear(5), action = if (state.recent.isNotEmpty() || state.recentLoans.isNotEmpty()) "See all" else null, onAction = { onOpenActivity(null, state.selectedAccount?.id) }) }
+            item { SectionHeader(stringResource(R.string.hs_recent), Modifier.appear(5), action = if (state.recent.isNotEmpty() || state.recentLoans.isNotEmpty()) stringResource(R.string.common_see_all) else null, onAction = { onOpenActivity(null, state.selectedAccount?.id) }) }
             item {
                 if (state.recent.isEmpty() && state.recentLoans.isEmpty()) {
                     Glass(Modifier.fillMaxWidth().appear(5)) {
-                        EmptyState(Lucide.Wallet, "Nothing logged yet", "Tap the + button below to add your first expense.")
+                        EmptyState(Lucide.Wallet, stringResource(R.string.hs_empty_title), stringResource(R.string.hs_empty_body))
                     }
                 } else {
                     // Each split bill on a card of its own, as in Activity (#36).
@@ -1251,12 +1284,15 @@ fun HomeScreen(
                             androidx.compose.runtime.LaunchedEffect(picking.active) {
                                 if (picking.active) viewModel.tipSeen(com.leftovers.app.data.Tips.PICK)
                             }
+                            val pickTipPrefix = stringResource(R.string.hs_pick_tip_prefix)
+                            val pickTipBody = stringResource(R.string.hs_pick_tip_body)
                             com.leftovers.app.ui.components.TipBubble(
                                 androidx.compose.ui.text.buildAnnotatedString {
-                                    withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { append("Hold an entry") }
-                                    append(" to pick a few, then group,\nmove or delete them together")
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { append(pickTipPrefix) }
+                                    append(" ")
+                                    append(pickTipBody)
                                 },
-                                description = "Tip: hold an entry to pick a few, then group, move or delete them together. Tap to close.",
+                                description = stringResource(R.string.hs_pick_tip_cd),
                                 onClose = { viewModel.tipSeen(com.leftovers.app.data.Tips.PICK) },
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
                             )
@@ -1343,12 +1379,15 @@ fun HomeScreen(
 /** Today next to the greeting: "Sat, 10 Oct". */
 private val greetingDate = java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM")
 
-private fun greeting(): String = when (LocalTime.now().hour) {
-    in 5..11 -> "Good morning"
-    in 12..16 -> "Good afternoon"
-    in 17..21 -> "Good evening"
-    else -> "Good night"
-}
+@Composable
+private fun greeting(): String = stringResource(
+    when (LocalTime.now().hour) {
+        in 5..11 -> R.string.hs_greeting_morning
+        in 12..16 -> R.string.hs_greeting_afternoon
+        in 17..21 -> R.string.hs_greeting_evening
+        else -> R.string.hs_greeting_night
+    },
+)
 
 /** Spent and income this month, side by side; each opens Activity filtered to it. */
 @Composable
@@ -1358,11 +1397,11 @@ private fun MonthSplit(state: HomeUiState, onOpenActivity: (TxType?, Long?) -> U
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 400
     // The rolling numbers can't be measured ahead, so the divider has a set height rather than matching the row.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        SplitHalf(if (wide) "Spent this month" else "Spent", money.formatWhole(state.monthSpent), Lucide.ArrowUpRight, c.negative, Modifier.weight(1f)) {
+        SplitHalf(stringResource(if (wide) R.string.hs_spent_this_month else R.string.hs_spent), money.formatWhole(state.monthSpent), Lucide.ArrowUpRight, c.negative, Modifier.weight(1f)) {
             onOpenActivity(TxType.EXPENSE, state.selectedAccount?.id)
         }
         Box(Modifier.width(1.dp).height(40.dp).background(c.borderTop.copy(alpha = c.borderTop.alpha * 0.6f)))
-        SplitHalf("Income", money.formatWhole(state.monthIncome), Lucide.ArrowDownLeft, c.positive, Modifier.weight(1f)) {
+        SplitHalf(stringResource(R.string.hs_month_income), money.formatWhole(state.monthIncome), Lucide.ArrowDownLeft, c.positive, Modifier.weight(1f)) {
             onOpenActivity(TxType.INCOME, state.selectedAccount?.id)
         }
     }
@@ -1398,11 +1437,11 @@ private fun TodayCard(state: HomeUiState, onClick: () -> Unit, modifier: Modifie
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
-                        budget == null -> "Spent today"
-                        usedUp -> "Over budget"
-                        newLimit != null -> "New daily limit"
-                        over -> "Over today's budget"
-                        else -> "Safe to spend today"
+                        budget == null -> stringResource(R.string.home_spent_today)
+                        usedUp -> stringResource(R.string.home_over_budget)
+                        newLimit != null -> stringResource(R.string.home_new_daily_limit)
+                        over -> stringResource(R.string.home_over_todays_budget)
+                        else -> stringResource(R.string.home_safe_to_spend)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = c.textSecondary,
@@ -1413,7 +1452,7 @@ private fun TodayCard(state: HomeUiState, onClick: () -> Unit, modifier: Modifie
                 val eyeView = androidx.compose.ui.platform.LocalView.current
                 Icon(
                     if (hiddenNow) Lucide.EyeOff else Lucide.Eye,
-                    contentDescription = if (hiddenNow) "Show amounts" else "Hide amounts",
+                    contentDescription = stringResource(if (hiddenNow) R.string.hs_show_amounts_cd else R.string.hs_hide_amounts_cd),
                     tint = if (hiddenNow) c.accent else c.textTertiary,
                     modifier = Modifier.size(40.dp).clip(CircleShape)
                         .pressable({ com.leftovers.app.ui.components.Haptics.select(eyeView); com.leftovers.app.util.PrivacyMode.toggle() }, pressedScale = 0.85f)
@@ -1448,23 +1487,23 @@ private fun TodayCard(state: HomeUiState, onClick: () -> Unit, modifier: Modifie
                         if (usedUp) {
                             // Bills still to come take their share too; say so, or "₹20,149 of ₹14,000" makes no sense.
                             val spent = budget.monthlyBudget - budget.monthLeft - budget.reserved
-                            if (budget.reserved > 0) "${money.formatWhole(spent)} spent + ${money.formatWhole(budget.reserved)} bills due, of ${money.formatWhole(budget.monthlyBudget)}"
-                            else "${money.formatWhole(spent)} of ${money.formatWhole(budget.monthlyBudget)}"
+                            if (budget.reserved > 0) stringResource(R.string.hs_budget_spent_with_bills, money.formatWhole(spent), money.formatWhole(budget.reserved), money.formatWhole(budget.monthlyBudget))
+                            else stringResource(R.string.hs_budget_of, money.formatWhole(spent), money.formatWhole(budget.monthlyBudget))
                         }
-                        else if (newLimit != null) "${money.formatWhole(abs(budget.leftToday))} over today · from tomorrow"
-                        else "${money.formatWhole(state.spentToday)} of ${money.formatWhole(budget.dailyLimit)}",
+                        else if (newLimit != null) stringResource(R.string.hs_budget_over_today_tomorrow, money.formatWhole(abs(budget.leftToday)))
+                        else stringResource(R.string.hs_budget_of, money.formatWhole(state.spentToday), money.formatWhole(budget.dailyLimit)),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        if (budget.byBalance && !usedUp && newLimit == null) "Up to your balance"
-                        else if (state.daysLeft == 1) "Last day" else "${state.daysLeft} days left",
+                        if (budget.byBalance && !usedUp && newLimit == null) stringResource(R.string.hs_up_to_balance)
+                        else if (state.daysLeft == 1) stringResource(R.string.hs_last_day) else pluralStringResource(R.plurals.hs_days_left, state.daysLeft, state.daysLeft),
                         style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
             } else {
                 Text(
-                    "Set a budget to see a daily allowance",
+                    stringResource(R.string.hs_set_budget_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
@@ -1546,7 +1585,7 @@ private fun UpcomingTransferCard(
     val to = accounts.firstOrNull { it.id == r.toAccountId }?.name ?: "?"
     val title = r.note.ifBlank { "$from → $to" }
     val sub = r.nextDate().friendlyLabel() + if (r.note.isBlank()) "" else " · $from → $to"
-    val amount = if (r.whole) "All of it" else money.format(r.amountMinor)
+    val amount = if (r.whole) stringResource(R.string.hs_all_of_it) else money.format(r.amountMinor)
     Glass(size, shape = RoundedCornerShape(24.dp), onClick = onClick) {
         if (size === WideCard) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1594,11 +1633,11 @@ private fun OwedSummary(
         Column(Modifier.padding(vertical = 6.dp)) {
             Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("You're owed", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                    Text(stringResource(R.string.hs_youre_owed), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                     Text(money.format(owedToYou), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = if (owedToYou > 0) c.positive else c.textPrimary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("You owe", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                    Text(stringResource(R.string.hs_you_owe), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                     Text(money.format(youOwe), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = c.textPrimary)
                 }
             }
@@ -1609,14 +1648,14 @@ private fun OwedSummary(
                 com.leftovers.app.ui.components.ListRow(
                     b.person,
                     subtitle = latest?.let { d ->
-                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, "Split".takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
-                            if (b.entries.size > 1) " · +${b.entries.size - 1} more" else ""
+                        listOfNotNull(com.leftovers.app.data.unpaidLabelOf(d).takeIf { d.unpaid && !d.repayment }, stringResource(R.string.hs_split_short).takeIf { d.splitOf != null && !d.unpaid }, d.note.ifBlank { null }, LocalDate.ofEpochDay(d.epochDay).friendlyLabel()).joinToString(" · ") +
+                            if (b.entries.size > 1) " · " + stringResource(R.string.hs_plus_more, b.entries.size - 1) else ""
                     },
                     leading = { IconTile(Lucide.HandCoins, if (theyOwe) c.positive else c.warning, size = 38.dp) },
                     trailing = {
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(if (b.pendingOnly) "Pending" else money.format(abs(b.netMinor)), style = MaterialTheme.typography.titleSmall, color = if (theyOwe) c.positive else c.textPrimary)
-                            Text(if (b.pendingOnly) "amount to come" else if (theyOwe) "owes you" else "you owe", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                            Text(if (b.pendingOnly) stringResource(R.string.hs_pending) else money.format(abs(b.netMinor)), style = MaterialTheme.typography.titleSmall, color = if (theyOwe) c.positive else c.textPrimary)
+                            Text(stringResource(if (b.pendingOnly) R.string.hs_amount_to_come else if (theyOwe) R.string.hs_owes_you_lower else R.string.hs_you_owe_lower), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
                         }
                     },
                     onClick = { onOpen(b.person, rows[b.person]) },
@@ -1627,7 +1666,7 @@ private fun OwedSummary(
             if (owed.size > shown.size) {
                 RowDivider(inset = 16.dp)
                 Text(
-                    "${owed.size - shown.size} more · See all",
+                    stringResource(R.string.hs_more_see_all, owed.size - shown.size),
                     style = MaterialTheme.typography.labelLarge,
                     color = c.textSecondary,
                     modifier = Modifier.fillMaxWidth().pressable(onSeeAll, pressedScale = 0.98f).padding(horizontal = 18.dp, vertical = 12.dp),
@@ -1650,12 +1689,12 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(g.name, style = MaterialTheme.typography.titleMedium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${(g.fraction * 100).toInt()}% saved", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        Text(stringResource(R.string.hs_percent_saved, (g.fraction * 100).toInt()), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(horizontalAlignment = Alignment.End) {
                         Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleLarge), color = c.textPrimary)
-                        Text("of ${g.money(money).format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        Text(stringResource(R.string.hs_of_amount, g.money(money).format(g.targetMinor)), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -1670,7 +1709,7 @@ private fun GoalMiniCard(g: GoalWithSaved, size: Modifier = Modifier.width(200.d
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(money.format(g.savedMinor), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleMedium), color = c.textPrimary)
-                Text("of ${g.money(money).format(g.targetMinor)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                Text(stringResource(R.string.hs_of_amount, g.money(money).format(g.targetMinor)), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 Spacer(Modifier.height(10.dp))
                 ProgressLine(g.fraction, color = Color(g.color), height = 5.dp)
             }
@@ -1693,30 +1732,31 @@ private fun DueRow(
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val undo = LocalUndo.current
+    val res = androidx.compose.ui.platform.LocalResources.current
     var paying by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val income = d.item.type == TxType.INCOME
     val today = LocalDate.now()
     ListRow(
         d.item.name,
-        subtitle = (if (d.date < today) "Was due " else "Due ") + d.date.friendlyLabel() + " · " + money.format(d.item.amountMinor),
+        subtitle = stringResource(if (d.date < today) R.string.hs_was_due_subtitle else R.string.hs_due_subtitle, d.date.friendlyLabel(), money.format(d.item.amountMinor)),
         leading = { CategoryIcon(d.item.categoryEmoji, d.item.categoryColor, size = 42.dp) },
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Paid settles it as it is, today (#64); the rest of the row opens the sheet to change it first.
-                com.leftovers.app.ui.components.Chip(if (income) "Received" else "Paid", onClick = {
+                com.leftovers.app.ui.components.Chip(stringResource(if (income) R.string.hs_received else R.string.hs_paid), onClick = {
                     onPaid(d.item.amountMinor, today.toEpochDay(), d.item.accountId ?: accounts.firstOrNull()?.id) { restore ->
-                        undo.show(if (income) "${d.item.name} received" else "${d.item.name} paid", restore)
+                        undo.show(res.getString(if (income) R.string.hs_undo_received else R.string.hs_undo_paid, d.item.name), restore)
                     }
                 }, icon = Lucide.Check)
                 Spacer(Modifier.width(6.dp))
-                RoundButton(Lucide.X, "Skip this time", { onSkip { restore -> undo.show("${d.item.name} skipped this time", restore) } }, size = 34.dp, tint = c.textTertiary)
+                RoundButton(Lucide.X, stringResource(R.string.hs_skip_this_time_cd), { onSkip { restore -> undo.show(res.getString(R.string.hs_undo_skipped, d.item.name), restore) } }, size = 34.dp, tint = c.textTertiary)
             }
         },
         onClick = { paying = true },
     )
     if (paying) {
         PayBillSheet(d.item, accounts, dueDate = d.date, onDismiss = { paying = false }) { amount, day, account, _ ->
-            onPaid(amount, day, account) { restore -> undo.show(if (income) "${d.item.name} received" else "${d.item.name} paid", restore) }
+            onPaid(amount, day, account) { restore -> undo.show(res.getString(if (income) R.string.hs_undo_received else R.string.hs_undo_paid, d.item.name), restore) }
         }
     }
 }
@@ -1739,26 +1779,27 @@ fun DetectedRows(
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val undo = LocalUndo.current
+    val res = androidx.compose.ui.platform.LocalResources.current
     val guessed by viewModel.detectedCategories.collectAsStateWithLifecycle()
     // What ✓ does: settled as a payback or a subscription's payment when it looks
     // like one, so it isn't counted as income or spending twice; otherwise added as it reads.
     fun confirm(s: SmsSuggestion) {
         // Money between your own accounts: a transfer. In another currency with no rate yet: opened to add one.
         com.leftovers.app.util.DetectedMoves.between(s, state.accounts, state.defaultAccountId)?.let { b ->
-            return viewModel.addMove(s, b) { restore -> undo.show("Moved to ${b.to.name}", restore) }
+            return viewModel.addMove(s, b) { restore -> undo.show(res.getString(R.string.hs_undo_moved_to, b.to.name), restore) }
         }
         if (com.leftovers.app.util.DetectedMoves.inAppCurrency(s, state.foreignRates) == null) return onReviewSms(s)
         val back = com.leftovers.app.util.Payback.find(s.merchant, s.amountMinor, s.isIncome, state.owed)
         val waits = if (back != null) null else com.leftovers.app.data.SubscriptionMatch.waiting(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring)
         val late = if (back != null || waits != null) null else com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries)
         when {
-            back != null -> viewModel.paidBack(s, back) { restore -> undo.show(if (s.isIncome) "${back.person} paid you back" else "Paid ${back.person} back", restore) }
-            waits != null -> viewModel.linkPayment(s, waits) { restore -> undo.show("${waits.subscription.name} ${if (s.isIncome) "received" else "paid"}", restore) }
-            late != null -> viewModel.movePayment(s, late) { restore -> undo.show("${late.subscription.name} moved to ${java.time.LocalDate.ofEpochDay(s.epochDay).friendlyLabel()}", restore) }
-            else -> viewModel.reviewAdd(s) { restore -> undo.show("Added ${s.merchant.ifBlank { "payment" }}", restore) }
+            back != null -> viewModel.paidBack(s, back) { restore -> undo.show(res.getString(if (s.isIncome) R.string.hs_undo_person_paid_back else R.string.hs_undo_paid_person_back, back.person), restore) }
+            waits != null -> viewModel.linkPayment(s, waits) { restore -> undo.show(res.getString(if (s.isIncome) R.string.hs_undo_received else R.string.hs_undo_paid, waits.subscription.name), restore) }
+            late != null -> viewModel.movePayment(s, late) { restore -> undo.show(res.getString(R.string.hs_undo_moved_to_date, late.subscription.name, java.time.LocalDate.ofEpochDay(s.epochDay).friendlyLabel()), restore) }
+            else -> viewModel.reviewAdd(s) { restore -> undo.show(if (s.merchant.isBlank()) res.getString(R.string.hs_undo_payment_added) else res.getString(R.string.hs_undo_added_detected, s.merchant), restore) }
         }
     }
-    fun dismiss(s: SmsSuggestion) = viewModel.reviewSkip(s) { restore -> undo.show("Dismissed ${s.merchant.ifBlank { "payment" }}", restore) }
+    fun dismiss(s: SmsSuggestion) = viewModel.reviewSkip(s) { restore -> undo.show(if (s.merchant.isBlank()) res.getString(R.string.hs_undo_payment_dismissed) else res.getString(R.string.hs_undo_dismissed_detected, s.merchant), restore) }
     Glass(modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 6.dp)) {
         items.forEachIndexed { i, s ->
@@ -1772,21 +1813,29 @@ fun DetectedRows(
             if (back != null || waits != null) null
             else com.leftovers.app.data.SubscriptionMatch.find(s.amountMinor, s.isIncome, s.merchant, s.epochDay, state.recurring, state.entries)
         }
-        val where = s.sender.ifBlank { if (s.source == SmsSuggestion.SOURCE_EMAIL) "email" else if (s.source == SmsSuggestion.SOURCE_APP) "payment app" else "bank SMS" }
+        val where = s.sender.ifBlank {
+            stringResource(
+                when (s.source) {
+                    SmsSuggestion.SOURCE_EMAIL -> R.string.hs_source_email
+                    SmsSuggestion.SOURCE_APP -> R.string.hs_source_payment_app
+                    else -> R.string.hs_source_bank_sms
+                },
+            )
+        }
         val move = remember(s, state.accounts, state.defaultAccountId) { com.leftovers.app.util.DetectedMoves.between(s, state.accounts, state.defaultAccountId) }
         val converted = remember(s, state.foreignRates) { com.leftovers.app.util.DetectedMoves.inAppCurrency(s, state.foreignRates) }
         ListRow(
-            title = s.merchant.ifBlank { if (s.isIncome) "Money in" else "Bank payment" },
+            title = s.merchant.ifBlank { stringResource(if (s.isIncome) R.string.hs_money_in else R.string.hs_bank_payment) },
             subtitle = if (move != null) {
-                "${move.from.name} → ${move.to.name} · " + where
+                "${move.from.name} → ${move.to.name} · $where"
             } else if (s.currency != null) {
-                (if (converted != null) "About ${money.format(converted)}" else "In ${s.currency}: tap to add the rate") + " · " + where
+                (if (converted != null) stringResource(R.string.hs_about_amount, money.format(converted)) else stringResource(R.string.hs_foreign_add_rate, s.currency)) + " · " + where
             } else if (back != null) {
-                (if (s.isIncome) "${back.person} paying you back?" else "Paying ${back.person} back?") + " · " + where
+                stringResource(if (s.isIncome) R.string.hs_paying_you_back_q else R.string.hs_paying_back_q, back.person) + " · " + where
             } else if (waits != null) {
-                "Your ${waits.subscription.name}? · " + where
+                stringResource(R.string.hs_your_subscription_q, waits.subscription.name) + " · " + where
             } else if (late != null) {
-                "Your ${late.subscription.name}, logged ${java.time.LocalDate.ofEpochDay(late.entry.epochDay).friendlyLabel()}?"
+                stringResource(R.string.hs_your_subscription_logged_q, late.subscription.name, java.time.LocalDate.ofEpochDay(late.entry.epochDay).friendlyLabel())
             } else {
                 java.time.LocalDate.ofEpochDay(s.epochDay).friendlyLabel() + " · " + where
             },
@@ -1817,17 +1866,17 @@ fun DetectedRows(
                     RoundButton(
                         Lucide.Check,
                         when {
-                            move != null -> "Add as a transfer to ${move.to.name}"
-                            converted == null -> "Add the rate for ${s.currency}"
-                            back != null -> if (s.isIncome) "${back.person} paid you back" else "You paid ${back.person} back"
-                            waits != null -> "That's ${waits.subscription.name}"
-                            late != null -> "Move ${late.subscription.name} to this day"
-                            else -> "Add it"
+                            move != null -> stringResource(R.string.hs_add_as_transfer_cd, move.to.name)
+                            converted == null -> stringResource(R.string.hs_add_rate_cd, s.currency.orEmpty())
+                            back != null -> stringResource(if (s.isIncome) R.string.hs_undo_person_paid_back else R.string.hs_you_paid_back_cd, back.person)
+                            waits != null -> stringResource(R.string.hs_thats_subscription_cd, waits.subscription.name)
+                            late != null -> stringResource(R.string.hs_move_subscription_day_cd, late.subscription.name)
+                            else -> stringResource(R.string.hs_add_it_cd)
                         },
                         { confirm(s) }, size = 34.dp, tint = c.onAccent, container = c.accent,
                     )
                     Spacer(Modifier.width(6.dp))
-                    RoundButton(Lucide.X, "Dismiss", { dismiss(s) }, size = 34.dp, tint = c.textTertiary)
+                    RoundButton(Lucide.X, stringResource(R.string.common_dismiss), { dismiss(s) }, size = 34.dp, tint = c.textTertiary)
                 }
             },
             onClick = { onReviewSms(s) },

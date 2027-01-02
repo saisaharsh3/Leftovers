@@ -232,24 +232,23 @@ class MainActivity : FragmentActivity() {
                                 val done = { com.leftovers.app.util.CrashReports.clear(this@MainActivity); crash = null }
                                 com.leftovers.app.ui.screens.GlassAlertDialog(
                                     onDismissRequest = done,
-                                    title = { androidx.compose.material3.Text("Leftovers closed unexpectedly") },
+                                    title = { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.crash_title)) },
                                     text = {
                                         androidx.compose.material3.Text(
-                                            "A short report would help fix it. It has the app and Android version, the phone model and the error, " +
-                                                "and nothing from your entries. You see it before anything is sent.",
+                                            androidx.compose.ui.res.stringResource(R.string.crash_body),
                                         )
                                     },
                                     confirmButton = {
                                         androidx.compose.material3.TextButton(onClick = { com.leftovers.app.util.CrashReports.openIssue(this@MainActivity, report); done() }) {
-                                            androidx.compose.material3.Text("Report on GitHub")
+                                            androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.crash_report_github))
                                         }
                                     },
                                     dismissButton = {
                                         androidx.compose.foundation.layout.Row {
                                             androidx.compose.material3.TextButton(onClick = { com.leftovers.app.util.CrashReports.email(this@MainActivity, report); done() }) {
-                                                androidx.compose.material3.Text("Email")
+                                                androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.crash_email))
                                             }
-                                            androidx.compose.material3.TextButton(onClick = done) { androidx.compose.material3.Text("Not now") }
+                                            androidx.compose.material3.TextButton(onClick = done) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.common_not_now)) }
                                         }
                                     },
                                 )

@@ -1,5 +1,10 @@
 package com.leftovers.app.ui.screens
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.leftovers.app.R
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
@@ -143,7 +148,11 @@ internal fun searchMatches(item: TransactionItem, query: String, accountName: St
             (amount != null && item.amountMinor == amount)
     }
 
-enum class TypeFilter(val label: String) { ALL("All"), EXPENSE("Spent"), INCOME("Income") }
+enum class TypeFilter(val label: String, @StringRes val labelRes: Int) {
+    ALL("All", R.string.common_all),
+    EXPENSE("Spent", R.string.hist_filter_spent),
+    INCOME("Income", R.string.hist_filter_income),
+}
 
 /** A day's entries; with [label], one list in another order (by amount) instead of a day. */
 data class DayGroup(
@@ -211,7 +220,11 @@ data class ActivityFilters(
 }
 
 /** The order entries are listed in: by day, newest first, or by amount. */
-enum class ActivitySort(val label: String) { NEWEST("Newest"), HIGHEST("Highest"), LOWEST("Lowest") }
+enum class ActivitySort(val label: String, @StringRes val labelRes: Int) {
+    NEWEST("Newest", R.string.hist_sort_newest),
+    HIGHEST("Highest", R.string.hist_sort_highest),
+    LOWEST("Lowest", R.string.hist_sort_lowest),
+}
 
 /** How another screen asks Activity to open: which tab, and optionally one account. */
 data class ActivityRequest(val filter: TypeFilter, val accountId: Long? = null, val tag: String? = null, val bag: String? = null)
@@ -325,7 +338,7 @@ class HistoryViewModel(
                         com.leftovers.app.data.transferDirection(fl.accountIds, t.fromAccountId, t.toAccountId),
                     )
                 }
-                .filter { line -> words.all { w -> "transfer ${line.from} ${line.to} ${line.transfer.note}".lowercase().contains(w) } }
+                .filter { line -> words.all { w -> "transfer transferencia ${line.from} ${line.to} ${line.transfer.note}".lowercase().contains(w) } }
                 .filter { line -> q.isBlank() || parsed.allows(line.transfer.amountMinor, LocalDate.ofEpochDay(line.transfer.epochDay)) }
                 .sortedByDescending { it.transfer.createdAt }
                 .toList()
@@ -334,14 +347,14 @@ class HistoryViewModel(
             else debts.moves()
                 .filter { if (q.isNotBlank() || fl.allTime) true else com.leftovers.app.data.BudgetMonths.of(LocalDate.ofEpochDay(it.epochDay), sd) == m }
                 .filter { fl.accountIds.isEmpty() || it.accountId in fl.accountIds }
-                .filter { d -> words.all { w -> "money owed lent borrowed paid back ${d.movedTitle} ${d.note}".lowercase().contains(w) } }
+                .filter { d -> words.all { w -> "money owed lent borrowed paid back deuda deudas prestado pedido devuelto ${d.movedTitle} ${d.note}".lowercase().contains(w) } }
                 .filter { d -> q.isBlank() || parsed.allows(kotlin.math.abs(d.amountMinor), LocalDate.ofEpochDay(d.epochDay)) }
             // Corrections to a balance (#104), on their day, the same way.
             val fixed = if (fl.sort != ActivitySort.NEWEST || f != TypeFilter.ALL || fl.categoryIds.isNotEmpty() || fl.grouped) emptyList()
             else corrections
                 .filter { if (q.isNotBlank() || fl.allTime) true else com.leftovers.app.data.BudgetMonths.of(LocalDate.ofEpochDay(it.epochDay), sd) == m }
                 .filter { fl.accountIds.isEmpty() || it.accountId in fl.accountIds }
-                .filter { k -> words.all { w -> "correction corrected balance ${names[k.accountId].orEmpty()} ${k.note}".lowercase().contains(w) } }
+                .filter { k -> words.all { w -> "correction corrected balance corrección correccion ajuste saldo ${names[k.accountId].orEmpty()} ${k.note}".lowercase().contains(w) } }
                 .filter { k -> q.isBlank() || parsed.allows(kotlin.math.abs(k.amountMinor), LocalDate.ofEpochDay(k.epochDay)) }
             HistoryUiState(
                 month = m,
@@ -453,6 +466,7 @@ fun HistoryScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val c = LocalAppColors.current
     val money = LocalMoney.current
+    val res = LocalResources.current
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     // What's typed lives here, so every key lands in the field at once; the list follows it.
     var typed by rememberSaveable { mutableStateOf("") }
@@ -481,7 +495,7 @@ fun HistoryScreen(
         val undo = com.leftovers.app.ui.components.LocalUndo.current
         RenameGroupSheet(group, state.bags, state.bagTotals, onDismiss = { renaming = null }, onRename = { to ->
             renaming = null
-            viewModel.renameGroup(group, to) { back -> undo.show("$group is now $to", Lucide.Pencil, back) }
+            viewModel.renameGroup(group, to) { back -> undo.show(res.getString(R.string.hist_group_renamed, group, to), Lucide.Pencil, back) }
         })
     }
     // A correction to a balance, opened to change or delete (#104).
@@ -491,8 +505,9 @@ fun HistoryScreen(
         val undo = com.leftovers.app.ui.components.LocalUndo.current
         val account = fullAccounts.firstOrNull { it.id == k.accountId }
         val app = LocalMoney.current
+        val correctionDeletedMsg = stringResource(R.string.hist_correction_deleted)
         CorrectionEditor(
-            k, account?.name ?: "Account",
+            k, account?.name ?: stringResource(R.string.common_account),
             money = account?.currency?.let { com.leftovers.app.util.Money(it, app.exact) } ?: app,
             rate = account?.currency?.let { viewModel.rateFor(it) },
             onDismiss = { correctionOpen = null },
@@ -500,7 +515,7 @@ fun HistoryScreen(
             onDelete = {
                 correctionOpen = null
                 viewModel.deleteCorrection(k)
-                undo.show("Correction deleted") { viewModel.saveCorrection(k) }
+                undo.show(correctionDeletedMsg) { viewModel.saveCorrection(k) }
             },
         )
     }
@@ -518,12 +533,12 @@ fun HistoryScreen(
     }
 
     GlassScreen(
-        title = "Activity",
+        title = stringResource(R.string.hist_title),
         onBack = null,
         actions = {
             RoundButton(
                 if (mode == ActivityView.LIST) Lucide.Calendar else Lucide.ReceiptText,
-                if (mode == ActivityView.LIST) "Calendar view" else "List view",
+                stringResource(if (mode == ActivityView.LIST) R.string.hist_cd_calendar_view else R.string.hist_cd_list_view),
                 {
                     mode = if (mode == ActivityView.LIST) ActivityView.CALENDAR else ActivityView.LIST
                     searchOpen = false
@@ -535,13 +550,13 @@ fun HistoryScreen(
                 val shareContext = androidx.compose.ui.platform.LocalContext.current
                 val shareMoney = com.leftovers.app.util.LocalMoney.current
                 val shown = state.groups.flatMap { it.items }
-                if (shown.isNotEmpty()) RoundButton(Lucide.Share2, "Share these entries", {
+                if (shown.isNotEmpty()) RoundButton(Lucide.Share2, stringResource(R.string.hist_cd_share_entries), {
                     com.leftovers.app.util.ShareEntries.open(shareContext, shown, shareMoney)
                 })
-                RoundButton(Lucide.ListFilter, "Filter", { filterSheet = true })
+                RoundButton(Lucide.ListFilter, stringResource(R.string.hist_filter), { filterSheet = true })
                 RoundButton(
                     if (searchOpen) Lucide.X else Lucide.Search,
-                    if (searchOpen) "Close search" else "Search",
+                    stringResource(if (searchOpen) R.string.hist_cd_close_search else R.string.common_search),
                     {
                         searchOpen = !searchOpen
                         if (!searchOpen) search("")
@@ -559,9 +574,9 @@ fun HistoryScreen(
             item(key = "top") {
                 Column(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = listMotion)) {
                 if (searchOpen) {
-                    GlassTextField(typed, ::search, placeholder = "Try: food >500 last month")
+                    GlassTextField(typed, ::search, placeholder = stringResource(R.string.hist_search_placeholder))
                     // What the search understood as filters, so "last month" visibly did something.
-                    state.search?.describe(money::formatWhole)?.let { understood ->
+                    state.search?.let { describeSearch(it, money::formatWhole) }?.let { understood ->
                         Row(Modifier.padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Lucide.SlidersHorizontal, contentDescription = null, tint = c.accent, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(6.dp))
@@ -571,10 +586,12 @@ fun HistoryScreen(
                 } else if (!state.filters.grouped || mode == ActivityView.CALENDAR) {
                     // One month at a time, or everything (on the list; the calendar is always one month).
                     if (mode == ActivityView.LIST) {
+                        val byMonthLabel = stringResource(R.string.hist_by_month)
+                        val allTimeLabel = stringResource(R.string.hist_all_time)
                         SegmentedToggle(
                             listOf(false, true),
                             state.filters.allTime,
-                            { if (it) "All time" else "By month" },
+                            { if (it) allTimeLabel else byMonthLabel },
                             { viewModel.setFilters(state.filters.copy(allTime = it)) },
                             Modifier.fillMaxWidth().padding(bottom = if (state.filters.allTime) 0.dp else 10.dp),
                         )
@@ -619,26 +636,28 @@ fun HistoryScreen(
                     Column(Modifier.padding(22.dp)) {
                         // On the Income tab the card leads with income instead of spending.
                         val incomeView = state.filter == TypeFilter.INCOME
-                        val what = if (incomeView) "Income" else "Spent"
                         val label = @Composable { text: String ->
                             Text(text, style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                         }
                         // Looking in a group: its name can be changed from here (#102).
-                        if (state.filters.bag != null && state.query.isBlank()) Row(
-                            Modifier.pressable({ renameTipSeen(); renaming = state.filters.bag }, pressedScale = 0.97f).padding(end = 56.dp),
+                        val filterBag = state.filters.bag
+                        val filterTag = state.filters.tag
+                        if (filterBag != null && state.query.isBlank()) Row(
+                            Modifier.pressable({ renameTipSeen(); renaming = filterBag }, pressedScale = 0.97f).padding(end = 56.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            label("$what in ${state.filters.bag}")
+                            label(stringResource(if (incomeView) R.string.hist_income_in_group else R.string.hist_spent_in_group, filterBag))
                             Spacer(Modifier.width(6.dp))
-                            androidx.compose.material3.Icon(Lucide.Pencil, contentDescription = "Rename the group", tint = c.textTertiary, modifier = Modifier.size(14.dp))
+                            androidx.compose.material3.Icon(Lucide.Pencil, contentDescription = stringResource(R.string.hist_cd_rename_group), tint = c.textTertiary, modifier = Modifier.size(14.dp))
                         } else Text(
                             when {
-                                state.query.isNotBlank() -> "$what in results"
-                                state.filters.bag != null -> "$what in ${state.filters.bag}"
-                                state.filters.tag != null -> "$what on #${state.filters.tag} · all time"
-                                state.filters.allTime -> "$what · all time" + if (state.filters.narrows) " · filtered" else ""
-                                state.filters.narrows -> "$what this month · filtered"
-                                else -> "$what this month"
+                                state.query.isNotBlank() -> stringResource(if (incomeView) R.string.hist_income_in_results else R.string.hist_spent_in_results)
+                                filterBag != null -> stringResource(if (incomeView) R.string.hist_income_in_group else R.string.hist_spent_in_group, filterBag)
+                                filterTag != null -> stringResource(if (incomeView) R.string.hist_income_on_tag else R.string.hist_spent_on_tag, filterTag)
+                                state.filters.allTime && state.filters.narrows -> stringResource(if (incomeView) R.string.hist_income_all_time_filtered else R.string.hist_spent_all_time_filtered)
+                                state.filters.allTime -> stringResource(if (incomeView) R.string.hist_income_all_time else R.string.hist_spent_all_time)
+                                state.filters.narrows -> stringResource(if (incomeView) R.string.hist_income_this_month_filtered else R.string.hist_spent_this_month_filtered)
+                                else -> stringResource(if (incomeView) R.string.hist_income_this_month else R.string.hist_spent_this_month)
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = c.textSecondary,
@@ -656,13 +675,13 @@ fun HistoryScreen(
                         Spacer(Modifier.height(10.dp))
                         Row {
                             Text(
-                                "${state.count} ${if (state.count == 1) "entry" else "entries"}",
+                                pluralStringResource(R.plurals.hist_entries_count, state.count, state.count),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.textSecondary,
                                 modifier = Modifier.weight(1f),
                             )
                             if (state.income > 0 && state.filter != TypeFilter.INCOME) {
-                                Text("+${money.format(state.income)} income", style = MaterialTheme.typography.bodySmall, color = c.positive)
+                                Text(stringResource(R.string.hist_income_plus, money.format(state.income)), style = MaterialTheme.typography.bodySmall, color = c.positive)
                             }
                         }
                     }
@@ -674,20 +693,25 @@ fun HistoryScreen(
                 // Once, in a group: its name can be changed (#102). Gone once closed or the name is tapped.
                 if (renameTip && state.filters.bag != null && state.query.isBlank()) {
                     Spacer(Modifier.height(10.dp))
-                    com.leftovers.app.ui.components.OnceTipBubble("Tap the group's name", "to rename it, or to join\nit with another group", renameTipSeen, Modifier.align(Alignment.CenterHorizontally))
+                    com.leftovers.app.ui.components.OnceTipBubble(stringResource(R.string.hist_rename_tip_title), stringResource(R.string.hist_rename_tip_body), renameTipSeen, Modifier.align(Alignment.CenterHorizontally))
                 }
                 Spacer(Modifier.height(12.dp))
-                SegmentedToggle(TypeFilter.entries, state.filter, { it.label }, viewModel::setFilter, Modifier.fillMaxWidth())
+                val typeLabels = TypeFilter.entries.associateWith { stringResource(it.labelRes) }
+                SegmentedToggle(TypeFilter.entries, state.filter, { typeLabels.getValue(it) }, viewModel::setFilter, Modifier.fillMaxWidth())
                 }
             }
 
             if (state.loaded && state.groups.isEmpty()) {
                 item {
                     if (state.query.isNotBlank() || state.filters.narrows) {
-                        EmptyState(Lucide.Search, "No matches", if (state.filters.narrows) "Nothing matches these filters." else "Try a different word.")
+                        EmptyState(
+                            Lucide.Search,
+                            stringResource(R.string.hist_empty_no_matches_title),
+                            stringResource(if (state.filters.narrows) R.string.hist_empty_filters_body else R.string.hist_empty_search_body),
+                        )
                     } else {
-                        if (state.filters.allTime) EmptyState(Lucide.ReceiptText, "No entries yet", "Tap the + button below to add your first one.")
-                        else EmptyState(Lucide.ReceiptText, "No entries this month", "Switch to the calendar view to add something you forgot.")
+                        if (state.filters.allTime) EmptyState(Lucide.ReceiptText, stringResource(R.string.hist_empty_all_time_title), stringResource(R.string.hist_empty_all_time_body))
+                        else EmptyState(Lucide.ReceiptText, stringResource(R.string.hist_empty_month_title), stringResource(R.string.hist_empty_month_body))
                     }
                 }
             }
@@ -697,6 +721,12 @@ fun HistoryScreen(
             paged.forEachIndexed { groupIndex, group ->
                 item(key = "header-${group.date}") {
                     val spent = group.items.filter { it.type == TxType.EXPENSE }.sumOf { it.amountMinor }
+                    val headerText = when {
+                        group.label == null -> group.date.friendlyLabel()
+                        state.filters.sort == ActivitySort.HIGHEST -> stringResource(R.string.hist_sort_highest_first)
+                        state.filters.sort == ActivitySort.LOWEST -> stringResource(R.string.hist_sort_lowest_first)
+                        else -> group.label
+                    }
                     Row(
                         Modifier
                             .animateItem(fadeInSpec = tween(220), placementSpec = listMotion, fadeOutSpec = tween(160))
@@ -704,7 +734,7 @@ fun HistoryScreen(
                             .padding(start = 6.dp, end = 6.dp, top = 22.dp, bottom = 8.dp)
                             .appear(groupIndex + 1),
                     ) {
-                        Text(group.label ?: group.date.friendlyLabel(), style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.weight(1f))
+                        Text(headerText, style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.weight(1f))
                         if (spent > 0) Text(money.format(spent), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
                     }
                 }
@@ -942,29 +972,41 @@ internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: 
                 )
                 Text(
                     listOfNotNull(
-                        if (shown.size == 1) "1 entry going in" else "${shown.size} entries going in",
-                        received.takeIf { it > 0 && spent > 0 }?.let { "+${money.format(it)} in" },
+                        pluralStringResource(R.plurals.hist_entries_going_in, shown.size, shown.size),
+                        received.takeIf { it > 0 && spent > 0 }?.let { stringResource(R.string.hist_amount_in_plus, money.format(it)) },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
             }
             GlassTextField(
-                name, { name = it }, placeholder = "Name the group",
+                name, { name = it }, placeholder = stringResource(R.string.hist_bag_name_placeholder),
                 textStyle = MaterialTheme.typography.titleLarge,
                 onDone = { chosen?.let(::put) },
             )
             // A few names to start from, until something's typed.
-            val ideas = listOf("Trip", "Party", "Wedding", "Moving house", "Festival").filter { idea -> bags.none { it.equals(idea, ignoreCase = true) } }.take(4)
+            val ideas = listOf(
+                stringResource(R.string.hist_bag_idea_trip),
+                stringResource(R.string.hist_bag_idea_party),
+                stringResource(R.string.hist_bag_idea_wedding),
+                stringResource(R.string.hist_bag_idea_moving),
+                stringResource(R.string.hist_bag_idea_festival),
+            ).filter { idea -> bags.none { it.equals(idea, ignoreCase = true) } }.take(4)
             androidx.compose.animation.AnimatedVisibility(name.isBlank() && ideas.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ideas.forEach { idea -> Chip(idea, { name = idea }) }
                 }
             }
-            PrimaryButton(chosen?.let { "Group as $it" } ?: "Group them", { chosen?.let(::put) }, Modifier.fillMaxWidth(), icon = Lucide.Layers, enabled = chosen != null && !dropping)
+            PrimaryButton(
+                chosen?.let { stringResource(R.string.hist_bag_group_as, it) } ?: stringResource(R.string.hist_bag_group_them),
+                { chosen?.let(::put) },
+                Modifier.fillMaxWidth(),
+                icon = Lucide.Layers,
+                enabled = chosen != null && !dropping,
+            )
             // Bags already there, with what's in them: a tap adds these.
             if (bags.isNotEmpty()) {
-                com.leftovers.app.ui.components.FormLabel("Or add to a group you have")
+                com.leftovers.app.ui.components.FormLabel(stringResource(R.string.hist_bag_add_existing))
                 Glass(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
                     Column {
                         bags.forEachIndexed { i, b ->
@@ -981,7 +1023,7 @@ internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: 
                                     if (t != null) {
                                         Text(
                                             listOfNotNull(
-                                                if (t.count == 1) "1 entry" else "${t.count} entries",
+                                                pluralStringResource(R.plurals.hist_entries_count, t.count, t.count),
                                                 t.spent.takeIf { it > 0 }?.let { money.format(it) },
                                                 t.received.takeIf { it > 0 }?.let { "+${money.format(it)}" },
                                             ).joinToString(" · "),
@@ -990,7 +1032,7 @@ internal fun BagSheet(items: List<TransactionItem>, bags: List<String>, totals: 
                                         )
                                     }
                                 }
-                                Icon(Lucide.Plus, contentDescription = "Add to $b", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                                Icon(Lucide.Plus, contentDescription = stringResource(R.string.hist_cd_add_to_group, b), tint = c.textSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1010,7 +1052,7 @@ private fun ActiveFilters(state: HistoryUiState, onChange: (ActivityFilters) -> 
         state.categories.filter { it.id in f.categoryIds }.forEach { cat -> Chip(cat.name, { onChange(f.copy(categoryIds = f.categoryIds - cat.id)) }, icon = Lucide.X, selected = true) }
         f.tag?.let { Chip("#$it", { onChange(f.copy(tag = null)) }, icon = Lucide.X, selected = true) }
         f.bag?.let { Chip(it, { onChange(f.copy(bag = null)) }, icon = Lucide.X, selected = true) }
-        if (f.sort != ActivitySort.NEWEST) Chip(f.sort.label, { onChange(f.copy(sort = ActivitySort.NEWEST)) }, icon = Lucide.X, selected = true)
+        if (f.sort != ActivitySort.NEWEST) Chip(stringResource(f.sort.labelRes), { onChange(f.copy(sort = ActivitySort.NEWEST)) }, icon = Lucide.X, selected = true)
     }
 }
 
@@ -1019,59 +1061,65 @@ private fun ActiveFilters(state: HistoryUiState, onChange: (ActivityFilters) -> 
 private fun FilterSheet(state: HistoryUiState, onChange: (ActivityFilters) -> Unit, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
     val f = state.filters
+    val sortLabels = ActivitySort.entries.associateWith { stringResource(it.labelRes) }
+    val allTagsLabel = stringResource(R.string.hist_all_tags)
+    val allGroupsLabel = stringResource(R.string.hist_all_groups)
     GlassSheet(onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Filter", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(stringResource(R.string.hist_filter), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             // Each a rail, with All first to stop filtering by it.
-            com.leftovers.app.ui.components.FormLabel("Sort")
+            com.leftovers.app.ui.components.FormLabel(stringResource(R.string.hist_sort))
             com.leftovers.app.ui.components.ChoiceRail(
-                ActivitySort.entries, f.sort, { it.label }, { onChange(f.copy(sort = it)) },
+                ActivitySort.entries, f.sort, { sortLabels.getValue(it) }, { onChange(f.copy(sort = it)) },
                 icon = { o -> when (o) { ActivitySort.NEWEST -> Lucide.Calendar; ActivitySort.HIGHEST -> Lucide.TrendingUp; ActivitySort.LOWEST -> Lucide.TrendingDown } },
             )
             // Accounts as cards and categories on the wheel, as when adding a subscription, each with All first.
             if (state.accounts.isNotEmpty()) {
-                com.leftovers.app.ui.components.FormLabel("Account")
+                com.leftovers.app.ui.components.FormLabel(stringResource(R.string.common_account))
                 com.leftovers.app.ui.components.AccountCards(
-                    listOf(com.leftovers.app.ui.components.AccountChoice(null, "All accounts", Lucide.LayoutGrid, c.textSecondary, null)) +
+                    listOf(com.leftovers.app.ui.components.AccountChoice(null, stringResource(R.string.hist_all_accounts), Lucide.LayoutGrid, c.textSecondary, null)) +
                         state.accounts.map { com.leftovers.app.ui.components.AccountChoice(it.id, it.name, CategoryIcons[it.icon], Color(it.color), null) },
                     f.accountIds,
                     { id -> onChange(f.copy(accountIds = if (id == null) emptySet() else f.accountIds.toggled(id))) },
                 )
             }
             // Categories as chips, so several can be picked at once; All lets go of them.
-            com.leftovers.app.ui.components.FormLabel(if (f.categoryIds.isEmpty()) "Category" else "Category · ${f.categoryIds.size} picked")
+            com.leftovers.app.ui.components.FormLabel(
+                if (f.categoryIds.isEmpty()) stringResource(R.string.common_category)
+                else pluralStringResource(R.plurals.hist_category_picked, f.categoryIds.size, f.categoryIds.size),
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("All", { onChange(f.copy(categoryIds = emptySet())) }, icon = Lucide.LayoutGrid, selected = f.categoryIds.isEmpty())
+                Chip(stringResource(R.string.hist_all_categories), { onChange(f.copy(categoryIds = emptySet())) }, icon = Lucide.LayoutGrid, selected = f.categoryIds.isEmpty())
                 state.categories.forEach { cat ->
                     Chip(cat.name, { onChange(f.copy(categoryIds = f.categoryIds.toggled(cat.id))) }, icon = CategoryIcons[cat.icon], iconTint = Color(cat.color), selected = cat.id in f.categoryIds)
                 }
             }
-            com.leftovers.app.ui.components.FormLabel("Tag")
+            com.leftovers.app.ui.components.FormLabel(stringResource(R.string.hist_tag))
             if (state.tags.isEmpty()) {
                 Text(
-                    "Add #tags to notes, like \"Dinner #goa\", to group entries across categories and months.",
+                    stringResource(R.string.hist_tags_empty_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textTertiary,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             } else {
-                com.leftovers.app.ui.components.ChoiceRail(listOf<String?>(null) + state.tags, f.tag, { it?.let { t -> "#$t" } ?: "All" }, { onChange(f.copy(tag = it)) })
+                com.leftovers.app.ui.components.ChoiceRail(listOf<String?>(null) + state.tags, f.tag, { it?.let { t -> "#$t" } ?: allTagsLabel }, { onChange(f.copy(tag = it)) })
             }
             // Bags (#102), once there are any: entries put together by holding them.
             if (state.bags.isNotEmpty()) {
-                com.leftovers.app.ui.components.FormLabel("Group")
+                com.leftovers.app.ui.components.FormLabel(stringResource(R.string.hist_group))
                 com.leftovers.app.ui.components.ChoiceRail(
-                    listOf<String?>(null) + state.bags, f.bag, { it ?: "All" }, { onChange(f.copy(bag = it)) },
+                    listOf<String?>(null) + state.bags, f.bag, { it ?: allGroupsLabel }, { onChange(f.copy(bag = it)) },
                     icon = { if (it == null) Lucide.LayoutGrid else Lucide.Layers },
                 )
             }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton("Clear", { onChange(ActivityFilters()) }, Modifier.weight(1f))
-                PrimaryButton("Done", onDismiss, Modifier.weight(1f))
+                SecondaryButton(stringResource(R.string.common_clear), { onChange(ActivityFilters()) }, Modifier.weight(1f))
+                PrimaryButton(stringResource(R.string.common_done), onDismiss, Modifier.weight(1f))
             }
         }
     }
@@ -1133,8 +1181,16 @@ private fun MonthCalendar(
     Glass(modifier.fillMaxWidth(), shape = RoundedCornerShape(30.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row {
-                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = c.textTertiary, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                listOf(
+                    R.string.hist_day_mon,
+                    R.string.hist_day_tue,
+                    R.string.hist_day_wed,
+                    R.string.hist_day_thu,
+                    R.string.hist_day_fri,
+                    R.string.hist_day_sat,
+                    R.string.hist_day_sun,
+                ).forEach {
+                    Text(stringResource(it), style = MaterialTheme.typography.labelSmall, color = c.textTertiary, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 }
             }
             cells.chunked(7).forEach { week ->
@@ -1207,12 +1263,12 @@ private fun DayPanel(day: LocalDate, items: List<TransactionItem>, onAdd: () -> 
                 Column(Modifier.weight(1f)) {
                     Text(d.friendlyLabel(), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                     Text(
-                        if (spent > 0) "${money.format(spent)} spent" else "Nothing spent",
+                        if (spent > 0) stringResource(R.string.hist_day_spent, money.format(spent)) else stringResource(R.string.hist_day_nothing_spent),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary,
                     )
                 }
-                Chip("Add for this day", onClick = onAdd, icon = Lucide.Plus, selected = true)
+                Chip(stringResource(R.string.hist_add_for_day), onClick = onAdd, icon = Lucide.Plus, selected = true)
             }
             Spacer(Modifier.height(12.dp))
             Glass(Modifier.fillMaxWidth()) {
@@ -1225,7 +1281,7 @@ private fun DayPanel(day: LocalDate, items: List<TransactionItem>, onAdd: () -> 
                     }
                 } else {
                     Text(
-                        "Forgot to log something? Add it here and it will be saved on this date.",
+                        stringResource(R.string.hist_day_empty_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.textSecondary,
                         modifier = Modifier.padding(18.dp),
@@ -1266,6 +1322,39 @@ private data class Books(
     val corrections: List<com.leftovers.app.data.BalanceCorrection> = emptyList(),
 )
 
+@Composable
+private fun describeSearch(search: com.leftovers.app.util.SearchQuery, format: (Long) -> String): String? {
+    if (!search.hasFilters) return null
+    val parts = buildList {
+        search.min?.let {
+            add(stringResource(if (search.minStrict) R.string.hist_search_over else R.string.hist_search_at_least, format(it)))
+        }
+        search.max?.let {
+            add(stringResource(if (search.maxStrict) R.string.hist_search_under else R.string.hist_search_up_to, format(it)))
+        }
+        search.dateLabel?.let { raw ->
+            val lastDaysMatch = Regex("""^last (\d+) days$""").matchEntire(raw)
+            val localized = when {
+                raw == "today" -> stringResource(R.string.common_today).lowercase()
+                raw == "yesterday" -> stringResource(R.string.common_yesterday).lowercase()
+                raw == "this week" -> stringResource(R.string.hist_search_this_week)
+                raw == "last week" -> stringResource(R.string.hist_search_last_week)
+                raw == "this month" -> stringResource(R.string.hist_search_this_month)
+                raw == "last month" -> stringResource(R.string.hist_search_last_month)
+                raw == "this year" -> stringResource(R.string.hist_search_this_year)
+                raw == "last year" -> stringResource(R.string.hist_search_last_year)
+                lastDaysMatch != null -> {
+                    val n = lastDaysMatch.groupValues[1].toInt()
+                    pluralStringResource(R.plurals.hist_search_last_days, n, n)
+                }
+                else -> raw
+            }
+            add(localized)
+        }
+    }
+    return parts.joinToString(" · ").replaceFirstChar { it.titlecase() }
+}
+
 /** A correction to an account's balance (#104): neutral like a transfer, with + or − for what it did to it. */
 @Composable
 fun CorrectionRow(correction: com.leftovers.app.data.BalanceCorrection, account: com.leftovers.app.data.AccountWithBalance?, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -1274,10 +1363,10 @@ fun CorrectionRow(correction: com.leftovers.app.data.BalanceCorrection, account:
     val money = account?.currency?.let { com.leftovers.app.util.Money(it, app.exact) } ?: app
     val amount = correction.nativeMinor ?: correction.amountMinor
     com.leftovers.app.ui.components.ListRow(
-        title = "${account?.name ?: "Balance"} corrected",
+        title = account?.name?.let { stringResource(R.string.hist_account_corrected, it) } ?: stringResource(R.string.hist_balance_corrected),
         modifier = modifier,
         onClick = onClick,
-        subtitle = listOf("Correction", correction.note).filter { it.isNotBlank() }.joinToString(" · "),
+        subtitle = listOf(stringResource(R.string.hist_correction), correction.note).filter { it.isNotBlank() }.joinToString(" · "),
         leading = { com.leftovers.app.ui.components.IconTile(Lucide.SlidersHorizontal, c.textSecondary, size = 42.dp) },
         trailing = {
             Text((if (amount < 0) "−" else "+") + money.format(kotlin.math.abs(amount)), style = MaterialTheme.typography.titleSmall, color = c.textSecondary)
@@ -1302,17 +1391,24 @@ fun LoanRow(
 ) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
+    val who = debt.person.trim()
+    val titleText = when {
+        debt.repayment && debt.cameIn -> stringResource(R.string.hist_loan_paid_you_back, who)
+        debt.repayment -> stringResource(R.string.hist_loan_paid_back, who)
+        debt.cameIn -> stringResource(R.string.hist_loan_borrowed_from, who)
+        else -> stringResource(R.string.hist_loan_lent_to, who)
+    }
     com.leftovers.app.ui.components.ListRow(
-        title = debt.movedTitle,
+        title = titleText,
         modifier = modifier,
         onClick = onClick,
         onLongClick = onLongClick,
-        subtitle = listOfNotNull(date, "Money owed", accountName, debt.note.takeIf { it.isNotBlank() && it != "Paid back" }).joinToString(" · "),
+        subtitle = listOfNotNull(date, stringResource(R.string.hist_money_owed), accountName, debt.note.takeIf { it.isNotBlank() && it != "Paid back" }).joinToString(" · "),
         leading = {
             androidx.compose.animation.Crossfade(selected, label = "picked") { on ->
                 if (on) {
                     Box(Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                        Icon(Lucide.Check, contentDescription = "Picked", tint = c.onAccent, modifier = Modifier.size(22.dp))
+                        Icon(Lucide.Check, contentDescription = stringResource(R.string.hist_cd_picked), tint = c.onAccent, modifier = Modifier.size(22.dp))
                     }
                 } else {
                     com.leftovers.app.ui.components.IconTile(Lucide.HandCoins, c.textSecondary, size = 42.dp)
@@ -1334,7 +1430,7 @@ private fun TransferRow(line: TransferLine, onClick: () -> Unit, modifier: Modif
         title = "${line.from} → ${line.to}",
         modifier = modifier,
         onClick = onClick,
-        subtitle = listOf("Transfer", line.transfer.note).filter { it.isNotBlank() }.joinToString(" · "),
+        subtitle = listOf(stringResource(R.string.common_transfer), line.transfer.note).filter { it.isNotBlank() }.joinToString(" · "),
         leading = { com.leftovers.app.ui.components.IconTile(Lucide.Repeat, c.textSecondary, size = 42.dp) },
         trailing = {
             val sign = when (line.sign) { -1 -> "−"; 1 -> "+"; else -> "" }

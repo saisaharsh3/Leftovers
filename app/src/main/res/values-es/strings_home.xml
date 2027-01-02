@@ -1,0 +1,164 @@
+<resources>
+    <!-- Greeting & Header -->
+    <string name="hs_greeting_morning">Buenos días</string>
+    <string name="hs_greeting_afternoon">Buenas tardes</string>
+    <string name="hs_greeting_evening">Buenas tardes</string>
+    <string name="hs_greeting_night">Buenas noches</string>
+    <string name="hs_notices_cd">Avisos</string>
+    <string name="hs_ai_assistant_cd">Asistente de IA</string>
+
+    <!-- Recap & Carry-Over Cards -->
+    <string name="hs_recap_title">Tu resumen de %1$s</string>
+    <string name="hs_recap_subtitle">Mira cómo fue el mes</string>
+    <string name="hs_carry_title">%1$s terminó con %2$s sobrantes</string>
+    <string name="hs_carry_partial_body">¿Añadir %1$s al presupuesto de %2$s? Un mes admite como máximo su propio importe.</string>
+    <string name="hs_carry_full_body">¿Añadirlo al presupuesto de %1$s?</string>
+    <string name="hs_no_thanks">No, gracias</string>
+    <string name="hs_carry_over">Traspasar</string>
+
+    <!-- Balance & Accounts -->
+    <string name="hs_total_balance">Saldo total</string>
+    <string name="hs_balance">Saldo</string>
+    <string name="hs_forecast_by">Aprox. %1$s para el %2$s</string>
+    <string name="hs_all_accounts">Todas las cuentas</string>
+    <string name="hs_showing_cd">Mostrando</string>
+    <string name="hs_accounts">Cuentas</string>
+    <string name="hs_transfer_between_accounts_cd">Transferir entre cuentas</string>
+    <string name="hs_spent_this_month">Gastado este mes</string>
+    <string name="hs_spent">Gastado</string>
+    <string name="hs_month_income">Ingresos</string>
+
+    <plurals name="hs_one_of_accounts">
+        <item quantity="one">Una de %1$d cuenta</item>
+        <item quantity="many">Una de %1$d cuentas</item>
+        <item quantity="other">Una de %1$d cuentas</item>
+    </plurals>
+    <plurals name="hs_across_accounts">
+        <item quantity="one">%1$d cuenta</item>
+        <item quantity="many">En %1$d cuentas</item>
+        <item quantity="other">En %1$d cuentas</item>
+    </plurals>
+    <plurals name="hs_account_count">
+        <item quantity="one">%1$d cuenta</item>
+        <item quantity="many">%1$d cuentas</item>
+        <item quantity="other">%1$d cuentas</item>
+    </plurals>
+
+    <!-- Sections & Empty State -->
+    <string name="hs_detected_payments">Pagos detectados</string>
+    <string name="hs_see_all_count">Ver todos (%1$d)</string>
+    <string name="hs_due">Pendientes</string>
+    <string name="hs_manage">Gestionar</string>
+    <string name="hs_upcoming">Próximos</string>
+    <string name="hs_money_owed">Deudas</string>
+    <string name="hs_shopping_list">Lista de la compra</string>
+    <string name="hs_saving_for">Ahorrando para</string>
+    <string name="hs_all_goals">Todas las metas</string>
+    <string name="hs_recent">Recientes</string>
+    <string name="hs_empty_title">Aún no hay movimientos</string>
+    <string name="hs_empty_body">Pulsa el botón + de abajo para añadir tu primer gasto.</string>
+    <string name="hs_pick_tip_prefix">Mantén pulsado un movimiento</string>
+    <string name="hs_pick_tip_body">para seleccionar varios,\nagruparlos, moverlos o eliminarlos</string>
+    <string name="hs_pick_tip_cd">Consejo: mantén pulsado un movimiento para seleccionar varios, agruparlos, moverlos o eliminarlos. Pulsa para cerrar.</string>
+
+    <!-- Today Budget Hero Card -->
+    <string name="hs_show_amounts_cd">Mostrar importes</string>
+    <string name="hs_hide_amounts_cd">Ocultar importes</string>
+    <string name="hs_budget_spent_with_bills">%1$s gastados + %2$s en recibos, de %3$s</string>
+    <string name="hs_budget_of">%1$s de %2$s</string>
+    <string name="hs_budget_over_today_tomorrow">%1$s de más hoy · desde mañana</string>
+    <string name="hs_up_to_balance">Hasta tu saldo</string>
+    <string name="hs_last_day">Último día</string>
+    <string name="hs_set_budget_hint">Fija un presupuesto para ver tu límite diario</string>
+
+    <plurals name="hs_days_left">
+        <item quantity="one">Queda %1$d día</item>
+        <item quantity="many">Quedan %1$d días</item>
+        <item quantity="other">Quedan %1$d días</item>
+    </plurals>
+
+    <!-- Upcoming Transfers & Goals -->
+    <string name="hs_all_of_it">Todo</string>
+    <string name="hs_percent_saved">%1$d%% ahorrado</string>
+    <string name="hs_of_amount">de %1$s</string>
+
+    <!-- Money Owed -->
+    <string name="hs_youre_owed">Te deben</string>
+    <string name="hs_owes_you">Te debe</string>
+    <string name="hs_you_owe">Debes</string>
+    <string name="hs_owes_you_lower">te debe</string>
+    <string name="hs_you_owe_lower">debes</string>
+    <string name="hs_amount_pending">Importe pendiente</string>
+    <string name="hs_amount_to_come">importe pendiente</string>
+    <string name="hs_pending">Pendiente</string>
+    <string name="hs_split_bill">Gasto compartido</string>
+    <string name="hs_split_short">Dividido</string>
+    <string name="hs_plus_more">+%1$d más</string>
+    <string name="hs_more_see_all">%1$d más · Ver todo</string>
+    <string name="hs_owed_since_entries">Desde %1$s · %2$s</string>
+    <string name="hs_owed_part_lent">Prestaste %1$s</string>
+    <string name="hs_owed_part_borrowed">Te prestó %1$s</string>
+    <string name="hs_owed_part_to_receive">Por cobrar %1$s</string>
+    <string name="hs_owed_part_to_pay">Por pagar %1$s</string>
+    <string name="hs_owed_part_paid_for_you">Pagó por ti %1$s</string>
+    <string name="hs_owed_part_paid_back">Devuelto %1$s</string>
+    <string name="hs_received">Recibido</string>
+    <string name="hs_paid">Pagado</string>
+    <string name="hs_paid_back">Devuelto</string>
+    <string name="hs_to_receive">Por cobrar</string>
+    <string name="hs_to_pay">Por pagar</string>
+    <string name="hs_lent">Prestado</string>
+    <string name="hs_borrowed">Te prestó</string>
+    <string name="hs_received_lower">recibido</string>
+    <string name="hs_paid_back_lower">devuelto</string>
+    <string name="hs_lent_lower">prestado</string>
+    <string name="hs_borrowed_lower">te prestó</string>
+    <string name="hs_bought_you_something">¿Te compró algo? Descuéntalo</string>
+    <string name="hs_remind_person_cd">Recordar a %1$s</string>
+
+    <plurals name="hs_entry_count">
+        <item quantity="one">%1$d movimiento</item>
+        <item quantity="many">%1$d movimientos</item>
+        <item quantity="other">%1$d movimientos</item>
+    </plurals>
+
+    <!-- Due Bills & Undo Messages -->
+    <string name="hs_was_due_subtitle">Venció %1$s · %2$s</string>
+    <string name="hs_due_subtitle">Vence %1$s · %2$s</string>
+    <string name="hs_skip_this_time_cd">Omitir esta vez</string>
+    <string name="hs_undo_added">%1$s añadido</string>
+    <string name="hs_undo_cancelled">%1$s cancelado</string>
+    <string name="hs_undo_received_early">%1$s recibido por adelantado</string>
+    <string name="hs_undo_paid_early">%1$s pagado por adelantado</string>
+    <string name="hs_undo_taken_off_bill">Se quitó a %1$s del gasto</string>
+    <string name="hs_undo_received">%1$s recibido</string>
+    <string name="hs_undo_paid">%1$s pagado</string>
+    <string name="hs_undo_skipped">%1$s omitido esta vez</string>
+
+    <!-- Detected Payments -->
+    <string name="hs_undo_moved_to">Movido a %1$s</string>
+    <string name="hs_undo_person_paid_back">%1$s te pagó</string>
+    <string name="hs_undo_paid_person_back">Pagado a %1$s</string>
+    <string name="hs_undo_moved_to_date">%1$s movido a %2$s</string>
+    <string name="hs_undo_added_detected">Añadido: %1$s</string>
+    <string name="hs_undo_payment_added">Pago añadido</string>
+    <string name="hs_undo_dismissed_detected">Descartado: %1$s</string>
+    <string name="hs_undo_payment_dismissed">Pago descartado</string>
+    <string name="hs_source_email">correo</string>
+    <string name="hs_source_payment_app">app de pago</string>
+    <string name="hs_source_bank_sms">SMS bancario</string>
+    <string name="hs_money_in">Ingreso</string>
+    <string name="hs_bank_payment">Pago bancario</string>
+    <string name="hs_about_amount">Aprox. %1$s</string>
+    <string name="hs_foreign_add_rate">En %1$s: pulsa para añadir el cambio</string>
+    <string name="hs_paying_you_back_q">¿%1$s te devuelve dinero?</string>
+    <string name="hs_paying_back_q">¿Le devuelves a %1$s?</string>
+    <string name="hs_your_subscription_q">¿Tu %1$s?</string>
+    <string name="hs_your_subscription_logged_q">¿Tu %1$s, registrado %2$s?</string>
+    <string name="hs_add_as_transfer_cd">Añadir como transferencia a %1$s</string>
+    <string name="hs_add_rate_cd">Añadir tipo de cambio para %1$s</string>
+    <string name="hs_you_paid_back_cd">Pagaste a %1$s</string>
+    <string name="hs_thats_subscription_cd">Es %1$s</string>
+    <string name="hs_move_subscription_day_cd">Mover %1$s a este día</string>
+    <string name="hs_add_it_cd">Añadir</string>
+</resources>

@@ -1,5 +1,11 @@
 package com.leftovers.app.ui.screens
 
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.leftovers.app.R
 import com.leftovers.app.data.matchFor
 import com.leftovers.app.data.allBags
 import com.leftovers.app.data.openBalances
@@ -210,7 +216,7 @@ class EditorViewModel(
         viewModelScope.launch {
             val undo = planning.recordPayback(match.person, amount, settledAccount(), date.toEpochDay())
             if (smsId > 0) sms.dismiss(smsId)
-            onDone(if (income) "${match.person} paid you back" else "Paid ${match.person} back", undo)
+            onDone(app.getString(if (income) R.string.ed_payback_received else R.string.ed_payback_paid, match.person), undo)
         }
     }
 
@@ -257,7 +263,7 @@ class EditorViewModel(
                 )
             }.onSuccess { r ->
                 if (r == null) {
-                    receiptMessage = "Couldn't find a total on that photo"
+                    receiptMessage = app.getString(R.string.ed_receipt_no_total)
                 } else {
                     if (r.isIncome != (type == TxType.INCOME)) onTypeChange(if (r.isIncome) TxType.INCOME else TxType.EXPENSE)
                     amountText = AmountInput.fromMinor(r.amountMinor)
@@ -269,15 +275,15 @@ class EditorViewModel(
                     if (note.isBlank()) r.note?.let { note = it }
                     // "Paid by UPI" goes to a bank account, "cash" to cash, as the bill says.
                     com.leftovers.app.ai.ReceiptReader.pickAccount(r, accounts.value.map { Triple(it.id, it.name, it.icon) }, accountId)?.let { accountId = it }
-                    receiptMessage = "Filled in from the photo · check it before adding"
+                    receiptMessage = app.getString(R.string.ed_receipt_filled)
                 }
             }.onFailure {
                 // One short line: the service's full error text is long and would push the screen around.
                 val short = when {
-                    (it as? com.leftovers.app.ai.AiException)?.status == 429 -> "The AI's usage limit is reached for now"
-                    else -> (it.message ?: "Couldn't read the photo").substringBefore(':').substringBefore(". ").take(80)
+                    (it as? com.leftovers.app.ai.AiException)?.status == 429 -> app.getString(R.string.ed_receipt_ai_limit)
+                    else -> (it.message ?: app.getString(R.string.ed_receipt_read_failed)).substringBefore(':').substringBefore(". ").take(80)
                 }
-                receiptMessage = "$short · tap to try again"
+                receiptMessage = app.getString(R.string.ed_receipt_retry, short)
                 receiptFailed = true
             }
             readingReceipt = false
@@ -316,7 +322,7 @@ class EditorViewModel(
         val all = repository.categories.first().filter { !it.hidden }
         val heard = com.leftovers.app.util.VoiceEntry.read(text, all.map { it.name }, LocalDate.now())
         if (heard.amountMinor == null && heard.note.isBlank()) {
-            messageHint = "Didn't catch that. Try something like \"250 coffee yesterday\"."
+            messageHint = app.getString(R.string.ed_speech_didnt_catch)
             return@launch
         }
         val named = heard.category?.let { n -> all.filter { it.name == n }.let { same -> same.firstOrNull { (it.type == TxType.INCOME) == heard.isIncome } ?: same.firstOrNull() } }
@@ -336,17 +342,17 @@ class EditorViewModel(
                 .map { com.leftovers.app.util.MerchantMemory.Past(it.note, it.type, it.categoryId, it.epochDay, it.createdAt) }
             com.leftovers.app.util.MerchantMemory.categoryFor(note, type, past)?.let { pick(it) }
         }
-        messageHint = if (heard.amountMinor == null) "Didn't catch an amount: type it in." else null
+        messageHint = if (heard.amountMinor == null) app.getString(R.string.ed_speech_no_amount) else null
     }
 
     /** Speech closed without words: nothing to fill in. */
     fun heardNothing() {
-        messageHint = "Didn't hear anything. Type it in, or hold + and try again."
+        messageHint = app.getString(R.string.ed_speech_nothing)
     }
 
     /** No speech input on this phone. */
     fun noSpeech() {
-        messageHint = "This phone has no speech input. Type it in instead."
+        messageHint = app.getString(R.string.ed_speech_unavailable)
     }
     /** New entries can start on a specific day, e.g. when adding from the calendar. */
     var date by mutableStateOf(savedState.get<Long>("day")?.takeIf { it >= 0 }?.let(LocalDate::ofEpochDay) ?: LocalDate.now())
@@ -399,7 +405,7 @@ class EditorViewModel(
             messageHint = null
             return@launch
         }
-        messageHint = fillFromMessage(text)?.let { "Couldn't read that message. $it" }
+        messageHint = fillFromMessage(text)?.let { app.getString(R.string.ed_message_read_error, it) }
     }
     var receiptPath by mutableStateOf<String?>(null)
         private set
@@ -955,7 +961,7 @@ class EditorViewModel(
         // already happened, so it can't move to a later day.
         val later = !repeat && editing == null && !isEditing && day > LocalDate.now()
         if (!repeat && !later && day > LocalDate.now()) {
-            messageHint = "A saved transfer can't move to a later day. Pick today or earlier."
+            messageHint = app.getString(R.string.ed_transfer_no_future_edit)
             return false
         }
         // All of it, for one that waits: everything the From account holds on the day, interest and all.
@@ -963,7 +969,7 @@ class EditorViewModel(
         val text = note.trim()
         viewModelScope.launch {
             val names = accounts.value.associate { it.id to it.name }
-            val moved = "${describe(amount)} from ${names[from].orEmpty()} to ${names[to].orEmpty()}"
+            val moved = app.getString(R.string.ed_transfer_moved, describe(amount), names[from].orEmpty(), names[to].orEmpty())
             if (repeat || later) {
                 // Every month on its day from this one (this month's goes now if its day has come), or once on it.
                 accountRepository.saveRepeating(
@@ -974,9 +980,15 @@ class EditorViewModel(
                     ),
                 )
                 accountRepository.postDueTransfers()
-                val what = if (whole) "All of ${names[from].orEmpty()} to ${names[to].orEmpty()}" else moved
-                val until = transferEndsOn?.takeIf { repeat }?.let { " until ${untilText(LocalDate.parse(it))}" }.orEmpty()
-                onDone(if (later) "$what on ${day.friendlyLabel()}" else "$what ${everyText(transferEvery)} on the ${day.dayOfMonth.ordinalText()}$until")
+                val what = if (whole) app.getString(R.string.ed_transfer_all_of, names[from].orEmpty(), names[to].orEmpty()) else moved
+                val untilDate = transferEndsOn?.takeIf { repeat }?.let { untilText(LocalDate.parse(it)) }
+                onDone(
+                    when {
+                        later -> app.getString(R.string.ed_transfer_scheduled_done, what, day.friendlyLabel())
+                        untilDate != null -> app.getString(R.string.ed_transfer_repeat_done_until, what, editorEveryText(app, transferEvery), dayOfMonthText(app, day.dayOfMonth), untilDate)
+                        else -> app.getString(R.string.ed_transfer_repeat_done, what, editorEveryText(app, transferEvery), dayOfMonthText(app, day.dayOfMonth))
+                    },
+                )
             } else if (editing != null) {
                 accountRepository.saveTransfer(
                     editing.copy(
@@ -984,7 +996,7 @@ class EditorViewModel(
                         fromNativeMinor = fromNative, toNativeMinor = toNative,
                     ),
                 )
-                onDone("Transfer saved")
+                onDone(app.getString(R.string.ed_transfer_saved))
             } else {
                 accountRepository.saveTransfer(
                     com.leftovers.app.data.Transfer(
@@ -995,8 +1007,8 @@ class EditorViewModel(
                 // An entry edited into a transfer: it was money moved, not spent or earned, so the entry goes.
                 if (isEditing) {
                     repository.getTransaction(id)?.let { repository.removeTransaction(it) }
-                    onDone("Now a transfer: $moved")
-                } else onDone("$moved")
+                    onDone(app.getString(R.string.ed_now_transfer, moved))
+                } else onDone(moved)
             }
         }
         return true
@@ -1069,7 +1081,7 @@ class EditorViewModel(
                 val account = settledAccount()
                 people.forEach { planning.saveDebt(Debt(person = it, amountMinor = 0, note = text, epochDay = day, receiptPath = receiptPath, accountId = account, pending = way)) }
                 if (isEditing) repository.getTransaction(id)?.let { repository.removeTransaction(it) }
-                onDone("Saved for ${people.joinToString(" and ")} · amount pending, in Money owed")
+                onDone(app.getString(R.string.ed_owed_pending_saved, joinWithAnd(app, people)))
             }
             return true
         }
@@ -1095,10 +1107,12 @@ class EditorViewModel(
             // An entry edited into lent or borrowed is now in Money owed, so the expense or income goes.
             if (isEditing) repository.getTransaction(id)?.let { repository.removeTransaction(it) }
             if (smsId > 0) sms.dismiss(smsId)
-            val names = shares.map { it.first }.let { if (it.size == 1) it[0] else it.dropLast(1).joinToString(", ") + " and " + it.last() }
+            val names = joinWithAnd(app, shares.map { it.first })
             val same = shares.map { it.second }.distinct().size == 1
-            val amount = if (same) describe(shares[0].second) + if (shares.size > 1) " each" else "" else describe(shares.sumOf { it.second })
-            onDone(if (wasLent) "$amount lent to $names · in Money owed" else "$amount borrowed from $names · in Money owed")
+            val amount = if (same) {
+                if (shares.size > 1) app.getString(R.string.ed_amount_each, describe(shares[0].second)) else describe(shares[0].second)
+            } else describe(shares.sumOf { it.second })
+            onDone(app.getString(if (wasLent) R.string.ed_owed_lent_saved else R.string.ed_owed_borrowed_saved, amount, names))
         }
         return true
     }
@@ -1171,7 +1185,7 @@ class EditorViewModel(
                     startMonth = YearMonth.from(savedDate).toString(), everyMonths = 0, accountId = account,
                 ),
             )
-            onDone("${describe(amount)} scheduled for ${savedDate.friendlyLabel()}")
+            onDone(app.getString(R.string.ed_scheduled_saved, describe(amount), savedDate.friendlyLabel()))
         }
         return true
     }
@@ -1288,20 +1302,33 @@ class EditorViewModel(
             }
             if (savedType == TxType.EXPENSE) budgetAlerts.checkAfterExpense(savedDate, category)
             val name = categories.value.find { it.id == category }?.name.orEmpty()
-            val whenText = if (savedDate == LocalDate.now()) "" else " · ${savedDate.friendlyLabel()}"
             onDone(
                 when {
-                    isEditing && sharers.isEmpty() -> "Changes saved"
-                    party != null && savedType == TxType.EXPENSE && paidBy -> "${describe(whole)} added · paid by $party, in Money owed"
-                    party != null && savedType == TxType.EXPENSE -> "${describe(whole)} added · to pay $party later, in Accounts"
-                    party != null -> "${describe(whole)} added · $party still to pay you, in Accounts"
-                    sharers.isNotEmpty() && sharers.map { it.second }.distinct().size == 1 -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
-                        "${sharers.joinToString(" and ") { it.first }} ${if (sharers.size == 1) "owes" else "owe"} you ${describe(sharers[0].second)}${if (sharers.size > 1) " each" else ""}"
-                    sharers.isNotEmpty() -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} added · " +
-                        "owed to you: " + sharers.joinToString(", ") { "${it.first} ${describe(it.second)}" }
-                    parts.isNotEmpty() -> "${describe(savedAmount + parts.sumOf { it.amountMinor })} split across ${parts.size + 1} categories"
-                    repeats -> "${describe(savedAmount)} added · repeats every ${ordinal(savedDate.dayOfMonth)}"
-                    else -> "${describe(savedAmount)} added to $name$whenText"
+                    isEditing && sharers.isEmpty() -> app.getString(R.string.ed_changes_saved)
+                    party != null && savedType == TxType.EXPENSE && paidBy -> app.getString(R.string.ed_added_paid_by, describe(whole), party)
+                    party != null && savedType == TxType.EXPENSE -> app.getString(R.string.ed_added_to_pay_later, describe(whole), party)
+                    party != null -> app.getString(R.string.ed_added_still_to_pay_you, describe(whole), party)
+                    sharers.isNotEmpty() && sharers.map { it.second }.distinct().size == 1 -> app.resources.getQuantityString(
+                        R.plurals.ed_added_split_equal,
+                        sharers.size,
+                        describe(savedAmount + parts.sumOf { it.amountMinor }),
+                        joinWithAnd(app, sharers.map { it.first }),
+                        describe(sharers[0].second),
+                    )
+                    sharers.isNotEmpty() -> app.getString(
+                        R.string.ed_added_split_custom,
+                        describe(savedAmount + parts.sumOf { it.amountMinor }),
+                        sharers.joinToString(", ") { "${it.first} ${describe(it.second)}" },
+                    )
+                    parts.isNotEmpty() -> app.resources.getQuantityString(
+                        R.plurals.ed_added_split_categories,
+                        parts.size + 1,
+                        describe(savedAmount + parts.sumOf { it.amountMinor }),
+                        parts.size + 1,
+                    )
+                    repeats -> app.getString(R.string.ed_added_repeats, describe(savedAmount), dayOfMonthText(app, savedDate.dayOfMonth))
+                    savedDate == LocalDate.now() -> app.getString(R.string.ed_added_to_category, describe(savedAmount), name)
+                    else -> app.getString(R.string.ed_added_to_category_date, describe(savedAmount), name, savedDate.friendlyLabel())
                 },
             )
         }
@@ -1427,7 +1454,7 @@ class EditorViewModel(
             }
             // Opened with a message shared from another app (#76): read it now the account and the rest are set.
             if (sharedText.isNotBlank() && !isEditing) {
-                messageHint = fillFromMessage(sharedText)?.let { "Couldn't read that message. $it" }
+                messageHint = fillFromMessage(sharedText)?.let { app.getString(R.string.ed_message_read_error, it) }
             }
             // Back after Android closed the app in the background: the screen as it was left, not a fresh one.
             savedState.get<String>(DRAFT)?.let { restoreDraft(it) }
@@ -1437,13 +1464,20 @@ class EditorViewModel(
     }
 }
 
-private val stripDay = DateTimeFormatter.ofPattern("EEE")
-
 /** With several people: each owes the whole amount, it's split evenly, or each has their own amount. */
-enum class OwedSplit(val label: String) { EACH("Each"), SPLIT("Split"), BY_AMOUNT("By amount") }
+enum class OwedSplit(val label: String, @StringRes val labelRes: Int) {
+    EACH("Each", R.string.ed_owed_split_each),
+    SPLIT("Split", R.string.ed_owed_split_even),
+    BY_AMOUNT("By amount", R.string.ed_owed_split_by_amount),
+}
 
 /** What the add screen is logging. Swiping across the amount moves between expense and income; the lent or borrowed button sets owed. */
-enum class EntryKind(val label: String) { EXPENSE("Spending"), INCOME("Income"), TRANSFER("Transfer"), OWED("Lent or borrowed") }
+enum class EntryKind(val label: String, @StringRes val labelRes: Int) {
+    EXPENSE("Spending", R.string.ed_tab_expense),
+    INCOME("Income", R.string.ed_tab_income),
+    TRANSFER("Transfer", R.string.ed_tab_transfer),
+    OWED("Lent or borrowed", R.string.ed_tab_owed),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1534,10 +1568,12 @@ fun EditorScreen(
         val said = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (said.isNullOrBlank()) viewModel.heardNothing() else viewModel.fillFromSpeech(said)
     }
+    val speechPrompt = stringResource(R.string.ed_speech_prompt)
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
     fun popUp() {
         val ask = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say it, like \u201c250 coffee yesterday\u201d")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, speechPrompt)
         runCatching { listen.launch(ask) }.onFailure { viewModel.noSpeech() }
     }
     var listening by rememberSaveable { mutableStateOf(false) }
@@ -1589,7 +1625,7 @@ fun EditorScreen(
                     if (!ok) Haptics.feel(view, HapticFeedbackConstants.REJECT)
                 },
                 confirmEnabled = viewModel.amountMinor > 0,
-                confirmLabel = if (viewModel.isEditing || viewModel.editingTransfer != null) "Save" else if (viewModel.transfer && viewModel.repeatTransfer) "Repeat" else if (viewModel.scheduled) "Schedule" else "Add",
+                confirmLabel = if (viewModel.isEditing || viewModel.editingTransfer != null) stringResource(R.string.editor_save) else if (viewModel.transfer && viewModel.repeatTransfer) stringResource(R.string.editor_repeat) else if (viewModel.scheduled) stringResource(R.string.editor_schedule) else stringResource(R.string.editor_add),
                 modifier = Modifier
                     .navigationBarsPadding()
                     .padding(16.dp),
@@ -1621,12 +1657,13 @@ fun EditorScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // In lent or borrowed, this goes back to the expense or income it came from.
-            if (viewModel.owed) RoundButton(Lucide.ChevronLeft, "Back", viewModel::leaveOwed) else RoundButton(Lucide.X, "Close", onClose)
+            if (viewModel.owed) RoundButton(Lucide.ChevronLeft, stringResource(R.string.common_back), viewModel::leaveOwed) else RoundButton(Lucide.X, stringResource(R.string.common_close), onClose)
             Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
+            val kindLabels = kinds.associateWith { stringResource(it.labelRes) }
             if (viewModel.owed) {
-                Text("Lent or borrowed", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Text(stringResource(R.string.ed_tab_owed), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
             } else if (viewModel.editingTransfer != null) {
-                Text("Edit transfer", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Text(stringResource(R.string.ed_edit_transfer), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
             } else if (kinds.size > 2) {
                 // Three take all the room between the buttons, so a small phone isn't squeezed; a big one keeps
                 // them a sensible width, in the middle.
@@ -1634,7 +1671,7 @@ fun EditorScreen(
                     SegmentedToggle(
                         options = kinds,
                         selected = viewModel.kind,
-                        label = { it.label },
+                        label = { kindLabels[it].orEmpty() },
                         onSelect = viewModel::selectKind,
                         modifier = Modifier.widthIn(max = 330.dp).fillMaxWidth(),
                     )
@@ -1643,14 +1680,14 @@ fun EditorScreen(
                 SegmentedToggle(
                     options = kinds,
                     selected = viewModel.kind,
-                    label = { it.label },
+                    label = { kindLabels[it].orEmpty() },
                     onSelect = viewModel::selectKind,
                     modifier = Modifier.width(210.dp),
                 )
             }
             Spacer(if (kinds.size > 2 && !viewModel.owed) Modifier.width(10.dp) else Modifier.weight(1f))
             if (viewModel.isEditing || viewModel.editingTransfer != null) {
-                RoundButton(Lucide.Trash2, "Delete", { confirmDelete = true }, tint = c.negative)
+                RoundButton(Lucide.Trash2, stringResource(R.string.common_delete), { confirmDelete = true }, tint = c.negative)
             } else {
                 // Balances the button on the left, so a title or two-way toggle sits in the middle.
                 if (kinds.size <= 2 || viewModel.owed) Spacer(Modifier.size(44.dp))
@@ -1753,7 +1790,7 @@ fun EditorScreen(
                     ) {
                         Icon(Lucide.ClipboardPaste, contentDescription = null, tint = if (has) c.textPrimary else c.textTertiary, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (has) "Paste" else "Nothing to paste", style = MaterialTheme.typography.labelLarge, color = if (has) c.textPrimary else c.textTertiary)
+                        Text(stringResource(if (has) R.string.ed_paste else R.string.ed_nothing_to_paste), style = MaterialTheme.typography.labelLarge, color = if (has) c.textPrimary else c.textTertiary)
                     }
                 }
             }
@@ -1776,7 +1813,7 @@ fun EditorScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         color = if (viewModel.foreignCurrency != null) c.accent else c.textTertiary,
                     )
-                    Icon(Lucide.ChevronDown, contentDescription = "Change currency", tint = c.textTertiary, modifier = Modifier.size(16.dp))
+                    Icon(Lucide.ChevronDown, contentDescription = stringResource(R.string.ed_change_currency_cd), tint = c.textTertiary, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(6.dp))
                 val raw = viewModel.amountText
@@ -1817,7 +1854,7 @@ fun EditorScreen(
                 val undo = LocalUndo.current
                 Spacer(Modifier.height(10.dp))
                 Chip(
-                    if (viewModel.type == TxType.INCOME) "${payback.person} paying you back? Record it" else "Paying ${payback.person} back? Record it",
+                    stringResource(if (viewModel.type == TxType.INCOME) R.string.ed_payback_suggest_income else R.string.ed_payback_suggest_expense, payback.person),
                     onClick = {
                         viewModel.recordPayback(payback) { said, restore ->
                             undo.show(said, restore)
@@ -1835,7 +1872,7 @@ fun EditorScreen(
                 val on = viewModel.inEnvelope(envelopeTag)
                 Spacer(Modifier.height(10.dp))
                 Chip(
-                    if (on) "In the #$envelopeTag budget" else "Count in the #$envelopeTag budget",
+                    stringResource(if (on) R.string.ed_envelope_in else R.string.ed_envelope_add, envelopeTag),
                     onClick = { viewModel.setInEnvelope(envelopeTag, !on) },
                     icon = if (on) Lucide.Check else Lucide.PiggyBank,
                     iconTint = if (on) null else c.textSecondary,
@@ -1852,7 +1889,7 @@ fun EditorScreen(
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(
-                        viewModel.bag?.let { "In $it" } ?: "Group",
+                        viewModel.bag?.let { stringResource(R.string.ed_in_group, it) } ?: stringResource(R.string.ed_group),
                         onClick = { pickingBag = true },
                         icon = Lucide.Layers,
                         iconTint = if (viewModel.bag != null) null else c.textSecondary,
@@ -1861,7 +1898,7 @@ fun EditorScreen(
                     if (viewModel.type == TxType.EXPENSE) {
                         val lasts = viewModel.lastsDays
                         Chip(
-                            if (lasts > 1) "Lasts ${lastsLabel(lasts).lowercase()}" else "Lasts",
+                            if (lasts > 1) stringResource(R.string.ed_lasts_value, localizedLastsLabel(lasts).lowercase(locale)) else stringResource(R.string.ed_lasts),
                             onClick = { pickingLasts = true; lastsTipSeen() },
                             icon = Lucide.CalendarClock,
                             iconTint = if (lasts > 1) null else c.textSecondary,
@@ -1872,13 +1909,13 @@ fun EditorScreen(
                 // Once, after the update: what Lasts is for. Gone for good once closed or once Lasts is opened.
                 if (lastsTip && viewModel.type == TxType.EXPENSE && !viewModel.isEditing) {
                     Spacer(Modifier.height(10.dp))
-                    com.leftovers.app.ui.components.OnceTipBubble("Bought to last?", "Tap Lasts, and Safe to spend\ntakes a share of it each day", lastsTipSeen)
+                    com.leftovers.app.ui.components.OnceTipBubble(stringResource(R.string.ed_tip_lasts_title), stringResource(R.string.ed_tip_lasts_body), lastsTipSeen)
                 }
                 // Then, once: a friend can have paid it. Gone once closed or once it's picked.
                 val (paidByTip, paidByTipSeen) = com.leftovers.app.ui.components.rememberOnceTip(com.leftovers.app.data.Tips.PAID_BY)
                 if (!lastsTip && paidByTip && viewModel.type == TxType.EXPENSE && !viewModel.isEditing && !viewModel.paidBy) {
                     Spacer(Modifier.height(10.dp))
-                    com.leftovers.app.ui.components.OnceTipBubble("A friend paid for it?", "Tap the account, then\nPaid by someone: it comes off what they owe", paidByTipSeen)
+                    com.leftovers.app.ui.components.OnceTipBubble(stringResource(R.string.ed_tip_paid_by_title), stringResource(R.string.ed_tip_paid_by_body), paidByTipSeen)
                 }
                 if (viewModel.paidBy && paidByTip) androidx.compose.runtime.LaunchedEffect(Unit) { paidByTipSeen() }
                 if (pickingBag) {
@@ -1919,7 +1956,7 @@ fun EditorScreen(
                             .border(1.dp, c.borderBottom, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Lucide.ArrowRightLeft, contentDescription = "Swap from and to", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                        Icon(Lucide.ArrowRightLeft, contentDescription = stringResource(R.string.ed_swap_accounts_cd), tint = c.textSecondary, modifier = Modifier.size(18.dp))
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         AccountPicker(accounts, viewModel.transferTo) { id ->
@@ -1987,7 +2024,11 @@ fun EditorScreen(
                         viewModel.arrivesText,
                         { viewModel.arrivesText = it },
                         modifier = Modifier.padding(horizontal = 24.dp),
-                        label = "Arrives in ${to.name} as" + (estimate?.let { " (about ${com.leftovers.app.util.Money(toCode).format(it)} today)" } ?: ""),
+                        label = if (estimate != null) {
+                            stringResource(R.string.ed_transfer_arrives_as_est, to.name, com.leftovers.app.util.Money(toCode).format(estimate))
+                        } else {
+                            stringResource(R.string.ed_transfer_arrives_as, to.name)
+                        },
                         symbol = com.leftovers.app.util.Money(toCode).symbol,
                     )
                 }
@@ -2010,8 +2051,8 @@ fun EditorScreen(
                 ) {
                     if (viewModel.editingTransfer == null && !viewModel.isEditing) NamedRound(
                         Lucide.Repeat,
-                        "Repeat",
-                        if (viewModel.repeatTransfer) "Don't repeat" else "Repeat every month",
+                        stringResource(R.string.editor_repeat),
+                        stringResource(if (viewModel.repeatTransfer) R.string.ed_dont_repeat_cd else R.string.ed_repeat_monthly_cd),
                         { viewModel.repeatTransfer = !viewModel.repeatTransfer },
                         tint = if (viewModel.repeatTransfer) c.onAccent else c.textSecondary,
                         container = if (viewModel.repeatTransfer) c.accent else null,
@@ -2020,15 +2061,23 @@ fun EditorScreen(
                         val on = viewModel.totalMinor == payOff
                         NamedRound(
                             // Tapped again, it's off: the amount clears.
-                            Lucide.CreditCard, "Pay off", if (on) "Clear amount" else "Pay off ${money.format(payOff)}", { viewModel.toggleQuickAmount(payOff, on) },
-                            tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
+                            Lucide.CreditCard,
+                            stringResource(R.string.ed_pay_off),
+                            if (on) stringResource(R.string.ed_clear_amount_cd) else stringResource(R.string.ed_pay_off_amount_cd, money.format(payOff)),
+                            { viewModel.toggleQuickAmount(payOff, on) },
+                            tint = if (on) c.onAccent else c.textSecondary,
+                            container = if (on) c.accent else null,
                         )
                     }
                     if (all != null) {
                         val on = viewModel.totalMinor == all
                         NamedRound(
-                            Lucide.Wallet, "All of it", if (on) "Clear amount" else "Move all ${money.format(all)}", { viewModel.toggleQuickAmount(all, on) },
-                            tint = if (on) c.onAccent else c.textSecondary, container = if (on) c.accent else null,
+                            Lucide.Wallet,
+                            stringResource(R.string.ed_all_of_it),
+                            if (on) stringResource(R.string.ed_clear_amount_cd) else stringResource(R.string.ed_move_all_cd, money.format(all)),
+                            { viewModel.toggleQuickAmount(all, on) },
+                            tint = if (on) c.onAccent else c.textSecondary,
+                            container = if (on) c.accent else null,
                         )
                     }
                     // Just the latest, so nothing hangs off the edge of the screen.
@@ -2042,12 +2091,21 @@ fun EditorScreen(
                 // When it goes, for one that waits; with All of it, what's in the account then, not now.
                 val waits = viewModel.editingTransfer == null && !viewModel.isEditing && viewModel.date > LocalDate.now()
                 if (viewModel.repeatTransfer || waits) {
-                    val whole = if (viewModel.allOfIt(viewModel.accountId)) " · all that's in ${from?.name.orEmpty()} then" else ""
+                    val everyTitle = editorEveryText(viewModel.transferEvery).replaceFirstChar { it.titlecase(locale) }
+                    val base = if (viewModel.repeatTransfer) {
+                        val monthName = viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, locale)
+                        stringResource(R.string.ed_transfer_repeat_summary, everyTitle, dayOfMonthText(viewModel.date.dayOfMonth), monthName)
+                    } else {
+                        stringResource(R.string.ed_transfer_once_summary, viewModel.date.friendlyLabel())
+                    }
+                    val withWhole = if (viewModel.allOfIt(viewModel.accountId)) {
+                        stringResource(R.string.ed_transfer_whole_suffix, base, from?.name.orEmpty())
+                    } else base
+                    val fullSummary = if (viewModel.repeatTransfer && viewModel.transferEndsOn != null) {
+                        stringResource(R.string.ed_transfer_until_part, withWhole, untilText(LocalDate.parse(viewModel.transferEndsOn!!)))
+                    } else withWhole
                     Text(
-                        if (viewModel.repeatTransfer) {
-                            "${everyText(viewModel.transferEvery).replaceFirstChar { it.uppercase() }} on the ${viewModel.date.dayOfMonth.ordinalText()}, from ${viewModel.date.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}$whole" +
-                                (viewModel.transferEndsOn?.let { " · until ${untilText(LocalDate.parse(it))}" } ?: "")
-                        } else "Once, on ${viewModel.date.friendlyLabel()}$whole",
+                        fullSummary,
                         style = MaterialTheme.typography.labelMedium,
                         color = c.textSecondary,
                         textAlign = TextAlign.Center,
@@ -2059,9 +2117,9 @@ fun EditorScreen(
                             Modifier.fillMaxWidth().padding(top = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         ) {
-                            Chip(everyText(viewModel.transferEvery).replaceFirstChar { it.uppercase() }, onClick = { pickingCycle = true }, icon = Lucide.Repeat)
+                            Chip(everyTitle, onClick = { pickingCycle = true }, icon = Lucide.Repeat)
                             Chip(
-                                viewModel.transferEndsOn?.let { "Until ${untilText(LocalDate.parse(it))}" } ?: "No end",
+                                viewModel.transferEndsOn?.let { stringResource(R.string.ed_until_date, untilText(LocalDate.parse(it))) } ?: stringResource(R.string.ed_no_end),
                                 onClick = { pickingTransferEnd = true },
                                 icon = Lucide.Calendar,
                                 selected = viewModel.transferEndsOn != null,
@@ -2081,16 +2139,18 @@ fun EditorScreen(
                 if (viewModel.owed) {
                     RoundButton(
                         Lucide.HandCoins,
-                        "Not lent or borrowed",
+                        stringResource(R.string.ed_not_owed_cd),
                         viewModel::leaveOwed,
                         size = 40.dp,
                         tint = c.onAccent,
                         container = c.accent,
                     )
+                    val lentLabel = stringResource(R.string.ed_i_lent)
+                    val borrowedLabel = stringResource(R.string.ed_i_borrowed)
                     SegmentedToggle(
                         options = listOf(true, false),
                         selected = viewModel.lent,
-                        label = { if (it) "I lent" else "I borrowed" },
+                        label = { if (it) lentLabel else borrowedLabel },
                         onSelect = { viewModel.lent = it },
                         modifier = Modifier.width(200.dp),
                     )
@@ -2099,11 +2159,15 @@ fun EditorScreen(
                     val expense = viewModel.type == TxType.EXPENSE
                     AccountPicker(
                         accounts, viewModel.accountId,
-                        later = if (expense) "Not paid yet" else "Not received yet",
+                        later = stringResource(if (expense) R.string.ed_not_paid_yet else R.string.ed_not_received_yet),
                         laterSelected = viewModel.later && !(expense && viewModel.paidBy),
                         onLater = { viewModel.chooseLater() },
                         // A friend paid it for you: no account, and off what they owe you.
-                        paidBy = if (expense) viewModel.laterParty.trim().takeIf { viewModel.paidBy && it.isNotEmpty() }?.let { "Paid by $it" } ?: "Paid by someone" else null,
+                        paidBy = if (expense) {
+                            viewModel.laterParty.trim().takeIf { viewModel.paidBy && it.isNotEmpty() }
+                                ?.let { stringResource(R.string.ed_paid_by_person, it) }
+                                ?: stringResource(R.string.ed_paid_by_someone)
+                        } else null,
                         paidBySelected = expense && viewModel.later && viewModel.paidBy,
                         onPaidBy = { viewModel.chooseLater(byThem = true) },
                     ) { viewModel.chooseAccount(it) }
@@ -2112,8 +2176,8 @@ fun EditorScreen(
                     val repeating = viewModel.repeatMonthly
                     if (!viewModel.isEditing) NamedRound(
                         Lucide.Repeat,
-                        "Repeat",
-                        if (repeating) "Don't repeat" else "Repeat every month",
+                        stringResource(R.string.editor_repeat),
+                        stringResource(if (repeating) R.string.ed_dont_repeat_cd else R.string.ed_repeat_monthly_cd),
                         {
                             viewModel.repeatMonthly = !repeating
                             if (!repeating) {
@@ -2131,20 +2195,20 @@ fun EditorScreen(
                         val split = viewModel.splits.isNotEmpty() || (viewModel.people.isNotEmpty() && viewModel.type == TxType.EXPENSE)
                         NamedRound(
                             Lucide.Split,
-                            "Split",
-                            "Split this",
+                            stringResource(R.string.ed_split),
+                            stringResource(R.string.ed_split_cd),
                             { showSplit = true },
                             tint = if (split) c.onAccent else c.textSecondary,
                             container = if (split) c.accent else null,
                         )
                     }
-                    NamedRound(Lucide.HandCoins, "Lent", "Lent or borrowed", { viewModel.selectKind(EntryKind.OWED) }, tint = c.textSecondary)
+                    NamedRound(Lucide.HandCoins, stringResource(R.string.ed_lent_short), stringResource(R.string.ed_tab_owed), { viewModel.selectKind(EntryKind.OWED) }, tint = c.textSecondary)
                 }
                 }
                 val path = viewModel.receiptPath
                 if (path == null) {
-                    if (viewModel.owed) RoundButton(Lucide.Camera, "Attach receipt", { receiptMenu = true }, size = 40.dp, tint = c.textSecondary)
-                    else NamedRound(Lucide.Camera, "Photo", "Attach receipt", { receiptMenu = true }, tint = c.textSecondary)
+                    if (viewModel.owed) RoundButton(Lucide.Camera, stringResource(R.string.ed_attach_receipt_cd), { receiptMenu = true }, size = 40.dp, tint = c.textSecondary)
+                    else NamedRound(Lucide.Camera, stringResource(R.string.ed_photo), stringResource(R.string.ed_attach_receipt_cd), { receiptMenu = true }, tint = c.textSecondary)
                 } else {
                     ReceiptThumb(path, onOpen = { viewReceipt = true })
                 }
@@ -2157,7 +2221,7 @@ fun EditorScreen(
                     val byThem = expense && viewModel.paidBy
                     if (viewModel.needParty) {
                         Text(
-                            if (byThem) "Add who paid" else if (expense) "Add who you'll pay" else "Add who'll pay you",
+                            stringResource(if (byThem) R.string.ed_need_who_paid else if (expense) R.string.ed_need_who_to_pay else R.string.ed_need_who_pays_you),
                             color = c.warning,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(start = 20.dp),
@@ -2172,7 +2236,7 @@ fun EditorScreen(
                             GlassTextField(
                                 viewModel.laterParty,
                                 viewModel::typeParty,
-                                placeholder = if (byThem) "Who paid, e.g. Arjun" else if (expense) "To pay, e.g. Bike shop" else "Who pays, e.g. Client",
+                                placeholder = stringResource(if (byThem) R.string.ed_placeholder_who_paid else if (expense) R.string.ed_placeholder_to_pay else R.string.ed_placeholder_who_pays),
                                 modifier = Modifier.width(210.dp),
                             )
                         }
@@ -2190,8 +2254,8 @@ fun EditorScreen(
             }
             viewModel.foreignCurrency?.let { code ->
                 Text(
-                    if (viewModel.totalMinor > 0) "≈ ${money.format(viewModel.totalMinor)} · 1 $code = ${money.symbol}${viewModel.rateText}"
-                    else "Set the rate for $code",
+                    if (viewModel.totalMinor > 0) stringResource(R.string.ed_foreign_preview, money.format(viewModel.totalMinor), code, money.symbol, viewModel.rateText)
+                    else stringResource(R.string.ed_set_rate_for, code),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelMedium,
                     color = c.textSecondary,
@@ -2211,9 +2275,9 @@ fun EditorScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         when {
-                            viewModel.readingReceipt -> "Reading the photo…"
+                            viewModel.readingReceipt -> stringResource(R.string.ed_reading_photo)
                             message != null -> message
-                            else -> "Fill in from this photo"
+                            else -> stringResource(R.string.ed_fill_from_photo)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = c.accent,
@@ -2224,12 +2288,21 @@ fun EditorScreen(
             AnimatedVisibility(splitting, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 val share = viewModel.personShare
                 Text(
-                    "Your share ${money.format(viewModel.totalMinor - viewModel.othersOwe)} · " +
-                        if (viewModel.equalSplit) {
-                            viewModel.people.joinToString(", ") + if (viewModel.people.size == 1) " owes ${money.format(share)}" else " owe ${money.format(share)} each"
-                        } else {
-                            viewModel.people.joinToString(", ") { "$it ${money.format(viewModel.shareOf(it))}" }
-                        },
+                    if (viewModel.equalSplit) {
+                        pluralStringResource(
+                            R.plurals.ed_split_people_equal,
+                            viewModel.people.size,
+                            money.format(viewModel.totalMinor - viewModel.othersOwe),
+                            viewModel.people.joinToString(", "),
+                            money.format(share),
+                        )
+                    } else {
+                        stringResource(
+                            R.string.ed_split_people_custom,
+                            money.format(viewModel.totalMinor - viewModel.othersOwe),
+                            viewModel.people.joinToString(", ") { "$it ${money.format(viewModel.shareOf(it))}" },
+                        )
+                    },
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelMedium,
                     color = c.accent,
@@ -2242,14 +2315,15 @@ fun EditorScreen(
                 val many = people.size > 1
                 val names = people.joinToString(", ")
                 val byAmount = many && viewModel.owedSplit == OwedSplit.BY_AMOUNT
-                val amount = money.format(shares.maxOfOrNull { it.second } ?: viewModel.totalMinor) + if (many) " each" else ""
+                val singleAmount = money.format(shares.maxOfOrNull { it.second } ?: viewModel.totalMinor)
+                val baseSummary = when {
+                    people.isEmpty() || viewModel.totalMinor <= 0 -> stringResource(R.string.ed_owed_summary_empty)
+                    byAmount -> shares.joinToString(", ") { "${it.first} ${money.format(it.second)}" }
+                    viewModel.lent -> pluralStringResource(R.plurals.ed_owed_summary_lent, people.size, names, singleAmount)
+                    else -> pluralStringResource(R.plurals.ed_owed_summary_borrowed, people.size, names, singleAmount)
+                }
                 Text(
-                    when {
-                        people.isEmpty() || viewModel.totalMinor <= 0 -> "Saved to Money owed · kept out of your budget"
-                        byAmount -> shares.joinToString(", ") { "${it.first} ${money.format(it.second)}" }
-                        viewModel.lent -> "$names ${if (many) "owe" else "owes"} you $amount"
-                        else -> "You owe $names $amount"
-                    } + if (many && viewModel.totalMinor > 0) " · tap to change" else "",
+                    if (many && viewModel.totalMinor > 0) stringResource(R.string.ed_tap_to_change_suffix, baseSummary) else baseSummary,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelMedium,
                     color = if (viewModel.needAmounts) c.warning else c.accent,
@@ -2261,9 +2335,9 @@ fun EditorScreen(
             AnimatedVisibility(viewModel.repeatMonthly, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Text(
                     if (viewModel.date > LocalDate.now()) {
-                        "First logged on ${viewModel.date.friendlyLabel()}, then the ${ordinal(viewModel.date.dayOfMonth)} of every month · tap the calendar to change"
+                        stringResource(R.string.ed_repeat_monthly_future, viewModel.date.friendlyLabel(), dayOfMonthText(viewModel.date.dayOfMonth))
                     } else {
-                        "Logged now and again on the ${ordinal(viewModel.date.dayOfMonth)} of every month · tap the calendar to pick any day"
+                        stringResource(R.string.ed_repeat_monthly_now, dayOfMonthText(viewModel.date.dayOfMonth))
                     },
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelMedium,
@@ -2286,7 +2360,7 @@ fun EditorScreen(
         } else if (viewModel.owed) {
             AnimatedVisibility(viewModel.needPerson, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Text(
-                    if (viewModel.lent) "Add who you lent it to" else "Add who you borrowed it from",
+                    stringResource(if (viewModel.lent) R.string.ed_need_lent_to else R.string.ed_need_borrowed_from),
                     color = c.warning,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
@@ -2302,12 +2376,12 @@ fun EditorScreen(
                     GlassTextField(
                         viewModel.owedName,
                         viewModel::typeName,
-                        placeholder = if (viewModel.lent) "Lent to" else "Borrowed from",
+                        placeholder = stringResource(if (viewModel.lent) R.string.ed_placeholder_lent_to else R.string.ed_placeholder_borrowed_from),
                         modifier = Modifier.width(170.dp),
                     )
                 }
                 if (viewModel.owedName.isNotBlank()) {
-                    item(key = "add") { Chip("Add", onClick = viewModel::addTypedName, icon = Lucide.Plus, selected = true) }
+                    item(key = "add") { Chip(stringResource(R.string.common_add), onClick = viewModel::addTypedName, icon = Lucide.Plus, selected = true) }
                 }
                 val choices = (viewModel.owedPeople + knownPeople).distinctBy { it.lowercase() }
                 items(choices, key = { it.lowercase() }) { name ->
@@ -2318,7 +2392,7 @@ fun EditorScreen(
         } else {
         AnimatedVisibility(viewModel.needCategory, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Text(
-                "Choose a category to save",
+                stringResource(R.string.ed_need_category),
                 color = c.warning,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
@@ -2356,7 +2430,7 @@ fun EditorScreen(
                 items(com.leftovers.app.data.Bucket.entries, key = { "bucket-${it.name}" }) { b ->
                     // Choosing the group is enough to save: Needs, Wants or Savings on its own. A narrower category is optional.
                     Chip(
-                        text = b.label,
+                        text = stringResource(bucketLabelRes(b)),
                         onClick = { group = b.name; viewModel.selectBucket(b) },
                         icon = when (b) {
                             com.leftovers.app.data.Bucket.NEED -> Lucide.House
@@ -2371,7 +2445,7 @@ fun EditorScreen(
                     // The group itself, chosen while no narrower category is; tapped, back to the three groups.
                     item(key = "bucket-back") {
                         Chip(
-                            com.leftovers.app.data.Bucket.entries.first { it.name == group }.label,
+                            stringResource(bucketLabelRes(com.leftovers.app.data.Bucket.entries.first { it.name == group })),
                             onClick = { group = null },
                             icon = Lucide.ChevronLeft,
                             iconTint = c.textSecondary,
@@ -2390,8 +2464,8 @@ fun EditorScreen(
             }
             }
             // Many categories: all of them at once, in a grid with a search, instead of a long way sideways.
-            if (sorted.size > 6) item(key = "all") { Chip("All", onClick = { showAll = true }, icon = Lucide.LayoutGrid, iconTint = c.textSecondary) }
-            item { Chip("Edit", onClick = onManageCategories, icon = Lucide.SlidersHorizontal, iconTint = c.textSecondary) }
+            if (sorted.size > 6) item(key = "all") { Chip(stringResource(R.string.common_all), onClick = { showAll = true }, icon = Lucide.LayoutGrid, iconTint = c.textSecondary) }
+            item { Chip(stringResource(R.string.common_edit), onClick = onManageCategories, icon = Lucide.SlidersHorizontal, iconTint = c.textSecondary) }
         }
         }
         Spacer(Modifier.height(14.dp))
@@ -2418,10 +2492,12 @@ fun EditorScreen(
         var withPeople by rememberSaveable { mutableStateOf(expense && (viewModel.people.isNotEmpty() || viewModel.splits.isEmpty())) }
         val header: @Composable () -> Unit = {
             if (expense) {
+                val withPeopleLabel = stringResource(R.string.ed_split_with_people)
+                val acrossCategoriesLabel = stringResource(R.string.ed_split_across_categories)
                 SegmentedToggle(
                     options = listOf(true, false),
                     selected = withPeople,
-                    label = { if (it) "With people" else "Across categories" },
+                    label = { if (it) withPeopleLabel else acrossCategoriesLabel },
                     onSelect = { withPeople = it },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -2466,13 +2542,17 @@ fun EditorScreen(
     if (pickingCycle) {
         GlassSheet(onDismiss = { pickingCycle = false }) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Repeat", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                Text(stringResource(R.string.editor_repeat), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                 listOf(1, 3, 6, 12).forEach { months ->
                     val on = viewModel.transferEvery == months
                     Glass(Modifier.fillMaxWidth(), onClick = { viewModel.transferEvery = months; pickingCycle = false }) {
                         com.leftovers.app.ui.components.ListRow(
-                            everyText(months).replaceFirstChar { it.uppercase() },
-                            subtitle = when (months) { 1 -> null; 12 -> "Once a year"; else -> "${12 / months} times a year" },
+                            editorEveryText(months).replaceFirstChar { it.titlecase(locale) },
+                            subtitle = when (months) {
+                                1 -> null
+                                12 -> stringResource(R.string.ed_once_a_year)
+                                else -> pluralStringResource(R.plurals.ed_times_a_year, 12 / months, 12 / months)
+                            },
                             trailing = { if (on) Icon(Lucide.Check, null, tint = c.accent) },
                         )
                     }
@@ -2484,18 +2564,18 @@ fun EditorScreen(
     if (pickingTransferEnd) {
         GlassSheet(onDismiss = { pickingTransferEnd = false }) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Ends", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                Text(stringResource(R.string.ed_ends_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                 Text(
-                    "For a recurring deposit, pick its last instalment's day. Nothing moves after it, and it's done.",
+                    stringResource(R.string.ed_ends_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
                 Glass(Modifier.fillMaxWidth(), onClick = { viewModel.transferEndsOn = null; pickingTransferEnd = false }) {
-                    com.leftovers.app.ui.components.ListRow("No end", trailing = { if (viewModel.transferEndsOn == null) Icon(Lucide.Check, null, tint = c.accent) })
+                    com.leftovers.app.ui.components.ListRow(stringResource(R.string.ed_no_end), trailing = { if (viewModel.transferEndsOn == null) Icon(Lucide.Check, null, tint = c.accent) })
                 }
                 Glass(Modifier.fillMaxWidth(), onClick = { pickingEndDay = true }) {
                     com.leftovers.app.ui.components.ListRow(
-                        "On a day",
+                        stringResource(R.string.ed_on_a_day),
                         subtitle = viewModel.transferEndsOn?.let { untilText(LocalDate.parse(it)) },
                         leading = { Icon(Lucide.Calendar, null, tint = c.textPrimary) },
                         trailing = { if (viewModel.transferEndsOn != null) Icon(Lucide.Check, null, tint = c.accent) },
@@ -2507,7 +2587,7 @@ fun EditorScreen(
     if (pickingEndDay) {
         DayPickerDialog(
             viewModel.transferEndsOn?.let { LocalDate.parse(it) } ?: viewModel.date.plusYears(1),
-            "Last day",
+            stringResource(R.string.ed_last_day),
             onPick = { d -> viewModel.transferEndsOn = maxOf(d, viewModel.date).toString(); pickingTransferEnd = false },
             onDismiss = { pickingEndDay = false },
             latest = null,
@@ -2517,17 +2597,17 @@ fun EditorScreen(
     if (receiptMenu) {
         GlassSheet(onDismiss = { receiptMenu = false }) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Attach a receipt", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                Text(stringResource(R.string.ed_attach_receipt_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                 Glass(Modifier.fillMaxWidth(), onClick = {
                     receiptMenu = false
                     val (uri, file) = ReceiptStore.newCameraUri(context)
                     cameraFile = file
                     takePhoto.launch(uri)
-                }) { com.leftovers.app.ui.components.ListRow("Take a photo", leading = { Icon(Lucide.Camera, null, tint = c.textPrimary) }) }
+                }) { com.leftovers.app.ui.components.ListRow(stringResource(R.string.ed_take_photo), leading = { Icon(Lucide.Camera, null, tint = c.textPrimary) }) }
                 Glass(Modifier.fillMaxWidth(), onClick = {
                     receiptMenu = false
                     pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) { com.leftovers.app.ui.components.ListRow("Choose from gallery", leading = { Icon(Lucide.ReceiptText, null, tint = c.textPrimary) }) }
+                }) { com.leftovers.app.ui.components.ListRow(stringResource(R.string.ed_choose_from_gallery), leading = { Icon(Lucide.ReceiptText, null, tint = c.textPrimary) }) }
             }
         }
     }
@@ -2552,9 +2632,9 @@ fun EditorScreen(
                 TextButton(enabled = !laterDay, onClick = {
                     pickerState.selectedDateMillis?.let { viewModel.date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
                     showCalendar = false
-                }) { Text("Done", color = if (laterDay) c.textTertiary else c.textPrimary) }
+                }) { Text(stringResource(R.string.common_done), color = if (laterDay) c.textTertiary else c.textPrimary) }
             },
-            dismissButton = { TextButton(onClick = { showCalendar = false }) { Text("Cancel", color = c.textSecondary) } },
+            dismissButton = { TextButton(onClick = { showCalendar = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
         ) {
             DatePicker(
                 pickerState,
@@ -2564,21 +2644,20 @@ fun EditorScreen(
                     val schedules = picked != null && picked > LocalDate.now() && !viewModel.repeatMonthly && !laterDay
                     if (schedules) {
                         Text(
-                            "Scheduled: it's added by itself on that day, and set aside from your budget until then.",
+                            stringResource(R.string.ed_calendar_scheduled_hint),
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.textSecondary,
                             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
                         )
                     } else if (laterDay) {
                         Text(
-                            if (viewModel.isEditing) "An entry already logged can't move to a later day. Add a new one on that day to schedule it."
-                            else "A split bill or money lent can't be scheduled. Pick today or an earlier day.",
+                            stringResource(if (viewModel.isEditing) R.string.ed_calendar_no_future_edit else R.string.ed_calendar_no_future_split_owed),
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.warning,
                             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
                         )
                     } else {
-                        Text(if (viewModel.repeatMonthly) "Which day does it repeat from?" else "Which day was it?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 24.dp, top = 20.dp))
+                        Text(stringResource(if (viewModel.repeatMonthly) R.string.ed_calendar_repeat_from else R.string.ed_calendar_which_day), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 24.dp, top = 20.dp))
                     }
                 },
                 // The dialog's own colour, not see-through: the year list is drawn over the days in this colour.
@@ -2607,23 +2686,23 @@ fun EditorScreen(
             onDismissRequest = { showNote = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(30.dp),
-            title = { Text("Note", style = MaterialTheme.typography.titleLarge) },
+            title = { Text(stringResource(R.string.common_note), style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassTextField(
                         draft,
                         { next -> if (next.text.length <= 120) draft = next },
-                        placeholder = "e.g. Lunch with friends",
+                        placeholder = stringResource(R.string.ed_note_placeholder),
                         focusRequester = focus,
                     )
                     // Anything more (#62): who it was with, an import's purpose line. Shown when the entry is opened, not in lists.
                     GlassTextField(
                         detailsDraft,
                         { detailsDraft = it.take(500) },
-                        placeholder = "More details (optional)",
+                        placeholder = stringResource(R.string.ed_details_placeholder),
                         singleLine = false,
                     )
-                    Text("Tags", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+                    Text(stringResource(R.string.ed_tags_label), style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
                     if (tags.isNotEmpty()) {
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             tags.forEach { tag -> Chip("#$tag", { tags = tags - tag }, icon = Lucide.X, selected = true) }
@@ -2636,7 +2715,7 @@ fun EditorScreen(
                             if (next.endsWith(' ') || next.endsWith(',')) next.split(' ', ',').forEach { if (it.isNotBlank()) addTag(it) }
                             else tagDraft = next.take(60)
                         },
-                        placeholder = "Add a tag, like trip or work",
+                        placeholder = stringResource(R.string.ed_tag_placeholder),
                         prefix = "#",
                     )
                     // Tags used before: the ones starting like what's typed, or the most used.
@@ -2658,25 +2737,26 @@ fun EditorScreen(
                     viewModel.note = com.leftovers.app.data.withTags(words, all).take(160)
                     viewModel.details = detailsDraft.trim()
                     showNote = false
-                }) { Text("Done", color = c.textPrimary) }
+                }) { Text(stringResource(R.string.common_done), color = c.textPrimary) }
             },
-            dismissButton = { TextButton(onClick = { showNote = false }) { Text("Cancel", color = c.textSecondary) } },
+            dismissButton = { TextButton(onClick = { showNote = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
         )
     }
 
     if (confirmDelete && viewModel.editingTransfer != null) {
+        val transferDeletedMsg = stringResource(R.string.ed_transfer_deleted)
         GlassAlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this transfer?") },
-            text = { Text("Both accounts go back to their balances without it.", color = c.textSecondary) },
+            title = { Text(stringResource(R.string.ed_delete_transfer_title)) },
+            text = { Text(stringResource(R.string.ed_delete_transfer_body), color = c.textSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     Haptics.delete(view)
-                    viewModel.deleteTransfer { onSaved("Transfer deleted") }
-                }) { Text("Delete", color = c.negative) }
+                    viewModel.deleteTransfer { onSaved(transferDeletedMsg) }
+                }) { Text(stringResource(R.string.common_delete), color = c.negative) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = c.textSecondary) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
         )
     } else if (confirmDelete) {
         val linked by produceState<RecurringItem?>(null) { value = viewModel.linkedSubscription() }
@@ -2685,17 +2765,17 @@ fun EditorScreen(
             onDismissRequest = { confirmDelete = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(30.dp),
-            title = { Text("Delete this entry?") },
+            title = { Text(stringResource(R.string.ed_delete_entry_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("You can restore it later from Settings → Backup & data → Deleted entries.", color = c.textSecondary)
+                    Text(stringResource(R.string.ed_delete_entry_body), color = c.textSecondary)
                     linked?.let { r ->
                         Row(
                             Modifier.fillMaxWidth().pressable({ stopRepeating = !stopRepeating }, pressedScale = 0.98f),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "Also stop the ${if (r.type == TxType.INCOME) "recurring income" else "subscription"} \"${r.name}\"",
+                                stringResource(if (r.type == TxType.INCOME) R.string.ed_stop_recurring_income else R.string.ed_stop_subscription, r.name),
                                 color = c.textPrimary,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
@@ -2714,9 +2794,9 @@ fun EditorScreen(
                     confirmDelete = false
                     Haptics.delete(view)
                     viewModel.delete(linked?.takeIf { stopRepeating }, onClose)
-                }) { Text("Delete", color = c.negative) }
+                }) { Text(stringResource(R.string.common_delete), color = c.negative) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = c.textSecondary) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
         )
     }
 }
@@ -2742,7 +2822,7 @@ private fun NotePill(note: String, onClick: () -> Unit, modifier: Modifier = Mod
         Icon(Lucide.PenLine, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            shown.ifBlank { "Add a note" },
+            shown.ifBlank { stringResource(R.string.ed_add_note) },
             style = MaterialTheme.typography.labelLarge,
             color = if (shown.isBlank()) c.textTertiary else c.textPrimary,
             maxLines = 1,
@@ -2795,13 +2875,14 @@ private fun AccountPicker(
                 modifier = Modifier.widthIn(max = 110.dp),
             )
             Spacer(Modifier.width(4.dp))
-            Icon(Lucide.ChevronDown, contentDescription = "Change account", tint = c.textTertiary, modifier = Modifier.size(14.dp))
+            Icon(Lucide.ChevronDown, contentDescription = stringResource(R.string.ed_change_account_cd), tint = c.textTertiary, modifier = Modifier.size(14.dp))
         }
         // A long list (more than six) opens as a sheet with a search, rather than a menu to scroll through.
         if (open && accounts.size > ACCOUNTS_IN_MENU) {
+            val paidBySomeone = stringResource(R.string.ed_paid_by_someone)
             AccountSheet(
                 accounts, current.id.takeUnless { showLater || showPaidBy }, later = later, laterSelected = showLater, onLater = { onLater(); open = false },
-                paidBy = paidBy?.let { "Paid by someone" }, paidBySelected = showPaidBy, onPaidBy = { onPaidBy(); open = false },
+                paidBy = paidBy?.let { paidBySomeone }, paidBySelected = showPaidBy, onPaidBy = { onPaidBy(); open = false },
                 onDismiss = { open = false },
             ) {
                 onSelect(it)
@@ -2814,6 +2895,7 @@ private fun AccountPicker(
             shape = RoundedCornerShape(20.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
+            val selectedCd = stringResource(R.string.ed_selected_cd)
             accounts.forEach { a ->
                 DropdownMenuItem(
                     // Each with its balance, to see where money can come from.
@@ -2831,7 +2913,7 @@ private fun AccountPicker(
                     },
                     leadingIcon = { Icon(CategoryIcons[a.icon], contentDescription = null, tint = Color(a.color), modifier = Modifier.size(18.dp)) },
                     trailingIcon = if (a.id == current.id && !showLater && !showPaidBy) {
-                        { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
+                        { Icon(Lucide.Check, contentDescription = selectedCd, tint = c.accent, modifier = Modifier.size(18.dp)) }
                     } else {
                         null
                     },
@@ -2847,12 +2929,12 @@ private fun AccountPicker(
                     text = {
                         Column {
                             Text(later, color = c.textPrimary, maxLines = 1)
-                            Text("Settle it later from any account", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
+                            Text(stringResource(R.string.ed_settle_later_subtitle), style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
                         }
                     },
                     leadingIcon = { Icon(Lucide.CalendarClock, contentDescription = null, tint = c.warning, modifier = Modifier.size(18.dp)) },
                     trailingIcon = if (showLater) {
-                        { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
+                        { Icon(Lucide.Check, contentDescription = selectedCd, tint = c.accent, modifier = Modifier.size(18.dp)) }
                     } else {
                         null
                     },
@@ -2866,13 +2948,13 @@ private fun AccountPicker(
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text("Paid by someone", color = c.textPrimary, maxLines = 1)
-                            Text("A friend paid: off what they owe you", style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
+                            Text(stringResource(R.string.ed_paid_by_someone), color = c.textPrimary, maxLines = 1)
+                            Text(stringResource(R.string.ed_paid_by_subtitle), style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1)
                         }
                     },
                     leadingIcon = { Icon(Lucide.HandCoins, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp)) },
                     trailingIcon = if (showPaidBy) {
-                        { Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp)) }
+                        { Icon(Lucide.Check, contentDescription = selectedCd, tint = c.accent, modifier = Modifier.size(18.dp)) }
                     } else {
                         null
                     },
@@ -2905,7 +2987,7 @@ internal fun ReceiptThumb(path: String, onOpen: () -> Unit, size: androidx.compo
             .background(c.glass)
             .border(1.dp, glassBorder(c), RoundedCornerShape(12.dp)),
     ) {
-        bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Receipt photo, tap to view", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        bitmap?.let { Image(it.asImageBitmap(), contentDescription = stringResource(R.string.ed_receipt_thumb_cd), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
 
@@ -2924,7 +3006,7 @@ internal fun ReceiptViewer(path: String, onDismiss: () -> Unit, onRemove: (() ->
             bitmap?.let {
                 Image(
                     it.asImageBitmap(),
-                    contentDescription = "Receipt photo",
+                    contentDescription = stringResource(R.string.ed_receipt_photo_cd),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -2933,7 +3015,7 @@ internal fun ReceiptViewer(path: String, onDismiss: () -> Unit, onRemove: (() ->
                         .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
                 )
             }
-            RoundButton(Lucide.X, "Close", onDismiss, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp), tint = Color.White)
+            RoundButton(Lucide.X, stringResource(R.string.common_close), onDismiss, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp), tint = Color.White)
             if (onRemove != null) {
                 Row(
                     Modifier
@@ -2948,7 +3030,7 @@ internal fun ReceiptViewer(path: String, onDismiss: () -> Unit, onRemove: (() ->
                 ) {
                     Icon(Lucide.Trash2, contentDescription = null, tint = Color(0xFFF58A8A), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Remove photo", style = MaterialTheme.typography.labelLarge, color = Color(0xFFF58A8A))
+                    Text(stringResource(R.string.ed_remove_photo), style = MaterialTheme.typography.labelLarge, color = Color(0xFFF58A8A))
                 }
             }
         }
@@ -2963,6 +3045,9 @@ internal fun ReceiptViewer(path: String, onDismiss: () -> Unit, onRemove: (() ->
 private fun DateStrip(selected: LocalDate, onSelect: (LocalDate) -> Unit, onOpenCalendar: () -> Unit) {
     val c = LocalAppColors.current
     val today = LocalDate.now()
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
+    val stripDayFormatter = remember(locale) { DateTimeFormatter.ofPattern("EEE", locale) }
+    val todayLabel = stringResource(R.string.common_today)
     // The last few weeks; a day picked from the calendar outside them (a later one, to schedule it) is shown too.
     val days = remember(today, selected) {
         ((0L until 45L).map { today.minusDays(it) } + listOf(selected).filter { it > today || it < today.minusDays(44) }).sortedDescending()
@@ -2995,7 +3080,7 @@ private fun DateStrip(selected: LocalDate, onSelect: (LocalDate) -> Unit, onOpen
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        if (day == today) "Today" else day.format(stripDay),
+                        if (day == today) todayLabel else day.format(stripDayFormatter),
                         style = MaterialTheme.typography.labelSmall,
                         color = fg.copy(alpha = 0.7f),
                         maxLines = 1,
@@ -3005,7 +3090,7 @@ private fun DateStrip(selected: LocalDate, onSelect: (LocalDate) -> Unit, onOpen
                 }
             }
         }
-        RoundButton(Lucide.Calendar, "Pick a date", onOpenCalendar, size = 52.dp, modifier = Modifier.padding(end = 16.dp))
+        RoundButton(Lucide.Calendar, stringResource(R.string.ed_pick_date_cd), onOpenCalendar, size = 52.dp, modifier = Modifier.padding(end = 16.dp))
     }
 }
 
@@ -3018,23 +3103,24 @@ private fun OwedAmountsBody(viewModel: EditorViewModel, onDone: () -> Unit) {
     val shares = viewModel.owedShares()
     val byAmount = viewModel.owedSplit == OwedSplit.BY_AMOUNT
     val typed = shares.sumOf { it.second }
+    val splitLabels = OwedSplit.entries.associateWith { stringResource(it.labelRes) }
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(if (viewModel.lent) "How much each one owes" else "How much you owe each", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+        Text(stringResource(if (viewModel.lent) R.string.ed_owed_how_much_each_owes else R.string.ed_owed_how_much_you_owe_each), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
         SegmentedToggle(
             options = OwedSplit.entries,
             selected = viewModel.owedSplit,
-            label = { it.label },
+            label = { splitLabels[it].orEmpty() },
             onSelect = viewModel::chooseOwedSplit,
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
             when (viewModel.owedSplit) {
-                OwedSplit.EACH -> "Each one ${if (viewModel.lent) "owes you" else "is owed"} the whole ${money.format(total)}."
-                OwedSplit.SPLIT -> "${money.format(total)} split evenly between them."
-                OwedSplit.BY_AMOUNT -> "Type each amount. Together they make the ${money.format(total)}."
+                OwedSplit.EACH -> stringResource(if (viewModel.lent) R.string.ed_owed_each_lent_desc else R.string.ed_owed_each_borrowed_desc, money.format(total))
+                OwedSplit.SPLIT -> stringResource(R.string.ed_owed_split_desc, money.format(total))
+                OwedSplit.BY_AMOUNT -> stringResource(R.string.ed_owed_by_amount_desc, money.format(total))
             },
             style = MaterialTheme.typography.bodySmall,
             color = c.textSecondary,
@@ -3058,12 +3144,13 @@ private fun OwedAmountsBody(viewModel: EditorViewModel, onDone: () -> Unit) {
         }
         if (byAmount && typed != total) {
             Text(
-                if (typed < total) "${money.format(total - typed)} still to give someone" else "That's ${money.format(typed - total)} more than ${money.format(total)}",
+                if (typed < total) stringResource(R.string.ed_owed_remaining, money.format(total - typed))
+                else stringResource(R.string.ed_owed_over, money.format(typed - total), money.format(total)),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.negative,
             )
         }
-        PrimaryButton("Done", onDone, Modifier.fillMaxWidth())
+        PrimaryButton(stringResource(R.string.common_done), onDone, Modifier.fillMaxWidth())
     }
 }
 
@@ -3101,21 +3188,25 @@ private fun SplitBody(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             header()
-            Text(if (total > 0) "Split ${money.format(total)} across categories" else "Split across categories", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(
+                if (total > 0) stringResource(R.string.ed_split_amount_categories, money.format(total)) else stringResource(R.string.ed_split_categories_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = c.textPrimary,
+            )
             if (total <= 0) {
-                Text("Type the full amount first, then split it here.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                Text(stringResource(R.string.ed_split_type_first), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 return@Column
             }
             Text(
-                "Each part is its own entry on the same day, shown under this one. Give a part its own note, or it keeps this entry's.",
+                stringResource(R.string.ed_split_categories_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
             Glass(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     com.leftovers.app.ui.components.ListRow(
-                        mainCategory?.name ?: "Main category",
-                        subtitle = if (mainCategory == null) "Pick one on the add screen" else "Keeps the rest",
+                        mainCategory?.name ?: stringResource(R.string.ed_main_category),
+                        subtitle = stringResource(if (mainCategory == null) R.string.ed_pick_on_add_screen else R.string.ed_keeps_the_rest),
                         leading = { if (mainCategory != null) CategoryIcon(mainCategory.emoji, mainCategory.color, size = 38.dp) },
                         trailing = { Text(money.format(rest), style = MaterialTheme.typography.titleSmall, color = if (rest > 0) c.textPrimary else c.negative) },
                     )
@@ -3123,7 +3214,7 @@ private fun SplitBody(
                         val cat = categories.find { it.id == part.categoryId }
                         com.leftovers.app.ui.components.RowDivider()
                         com.leftovers.app.ui.components.ListRow(
-                            cat?.name ?: "Category",
+                            cat?.name ?: stringResource(R.string.common_category),
                             onClick = {
                                 pick = part.categoryId
                                 amountText = AmountInput.fromMinor(part.amountMinor)
@@ -3137,14 +3228,14 @@ private fun SplitBody(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(money.format(part.amountMinor), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                                     Spacer(Modifier.width(8.dp))
-                                    RoundButton(Lucide.X, "Remove part", { parts.removeAt(i) }, size = 32.dp, tint = c.textTertiary)
+                                    RoundButton(Lucide.X, stringResource(R.string.ed_remove_part_cd), { parts.removeAt(i) }, size = 32.dp, tint = c.textTertiary)
                                 }
                             },
                         )
                     }
                 }
             }
-            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.id != mainCategory?.id }), pick, { pick = it }, label = "Add a part")
+            com.leftovers.app.ui.components.CategoryWheel(categoryChoices(categories.filter { it.id != mainCategory?.id }), pick, { pick = it }, label = stringResource(R.string.ed_add_a_part))
             val canAdd = pick != null && partMinor > 0 && partMinor < rest
             fun addPart() {
                 // Read now, not when this was made: the keyboard's ✓ can hold on to an older copy of it.
@@ -3166,15 +3257,19 @@ private fun SplitBody(
             }
             // The keyboard's ✓ adds the part too, so Add part can stay under the field even while the keyboard covers it.
             GlassTextField(
-                partNote, { partNote = it.take(80) }, placeholder = "Note for this part (optional)", modifier = Modifier.fillMaxWidth(),
+                partNote, { partNote = it.take(80) }, placeholder = stringResource(R.string.ed_part_note_placeholder), modifier = Modifier.fillMaxWidth(),
                 onDone = { runCatching { amountFocus.requestFocus() } },
             )
-            MoneyField(amountText, { amountText = it }, label = "Amount for this part", focusRequester = amountFocus, onDone = ::addPart)
-            PrimaryButton(if (changingId != 0L) "Save part" else "Add part", ::addPart, Modifier.fillMaxWidth(), enabled = canAdd)
+            MoneyField(amountText, { amountText = it }, label = stringResource(R.string.ed_part_amount_label), focusRequester = amountFocus, onDone = ::addPart)
+            PrimaryButton(stringResource(if (changingId != 0L) R.string.ed_save_part else R.string.ed_add_part), ::addPart, Modifier.fillMaxWidth(), enabled = canAdd)
             if (rest <= 0) {
-                Text("The parts add up to the whole amount. Leave something for ${mainCategory?.name ?: "the main category"}.", style = MaterialTheme.typography.bodySmall, color = c.negative)
+                Text(
+                    stringResource(R.string.ed_parts_exceed, mainCategory?.name ?: stringResource(R.string.ed_the_main_category)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.negative,
+                )
             }
-            SecondaryButton("Done", onDismiss, Modifier.fillMaxWidth())
+            SecondaryButton(stringResource(R.string.common_done), onDismiss, Modifier.fillMaxWidth())
         }
     }
 }
@@ -3203,9 +3298,13 @@ private fun PeopleBody(total: Long, known: List<String>, viewModel: EditorViewMo
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             header()
-            Text(if (total > 0) "Split ${money.format(total)} with" else "Split with", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             Text(
-                "Your share counts as your expense, and what each person owes goes to Money owed.",
+                if (total > 0) stringResource(R.string.ed_split_amount_with, money.format(total)) else stringResource(R.string.ed_split_with_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = c.textPrimary,
+            )
+            Text(
+                stringResource(R.string.ed_split_people_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
@@ -3219,15 +3318,17 @@ private fun PeopleBody(total: Long, known: List<String>, viewModel: EditorViewMo
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GlassTextField(newName, { newName = it.take(30) }, placeholder = "Add a name", modifier = Modifier.weight(1f))
+                GlassTextField(newName, { newName = it.take(30) }, placeholder = stringResource(R.string.ed_add_name_placeholder), modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                Chip("Add", ::addTyped, icon = Lucide.Plus, selected = newName.isNotBlank())
+                Chip(stringResource(R.string.common_add), ::addTyped, icon = Lucide.Plus, selected = newName.isNotBlank())
             }
             if (people.isNotEmpty() && total > 0) {
+                val equallyLabel = stringResource(R.string.ed_equally)
+                val byAmountLabel = stringResource(R.string.ed_owed_split_by_amount)
                 SegmentedToggle(
                     options = listOf(true, false),
                     selected = viewModel.equalSplit,
-                    label = { if (it) "Equally" else "By amount" },
+                    label = { if (it) equallyLabel else byAmountLabel },
                     onSelect = { equal ->
                         // Typing amounts starts from the equal shares.
                         if (!equal && viewModel.equalSplit) people.forEach { viewModel.customShares[it] = AmountInput.fromMinor(viewModel.personShare) }
@@ -3239,15 +3340,16 @@ private fun PeopleBody(total: Long, known: List<String>, viewModel: EditorViewMo
                 Glass(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(vertical = 6.dp)) {
                         com.leftovers.app.ui.components.ListRow(
-                            "You",
-                            subtitle = if (viewModel.equalSplit) "Your expense" else "Keeps the rest",
+                            stringResource(R.string.ed_you),
+                            subtitle = stringResource(if (viewModel.equalSplit) R.string.ed_your_expense else R.string.ed_keeps_the_rest),
                             trailing = { Text(money.format(yours), style = MaterialTheme.typography.titleSmall, color = if (yours > 0) c.textPrimary else c.negative) },
                         )
+                        val owesYouLabel = stringResource(R.string.ed_owes_you)
                         people.forEach { name ->
                             com.leftovers.app.ui.components.RowDivider()
                             com.leftovers.app.ui.components.ListRow(
                                 name,
-                                subtitle = "Owes you",
+                                subtitle = owesYouLabel,
                                 trailing = {
                                     if (viewModel.equalSplit) {
                                         Text(money.format(viewModel.personShare), style = MaterialTheme.typography.titleSmall, color = c.positive)
@@ -3260,19 +3362,19 @@ private fun PeopleBody(total: Long, known: List<String>, viewModel: EditorViewMo
                     }
                 }
                 if (yours <= 0) {
-                    Text("That's the whole amount or more. Leave something for your own share.", style = MaterialTheme.typography.bodySmall, color = c.negative)
+                    Text(stringResource(R.string.ed_split_people_over), style = MaterialTheme.typography.bodySmall, color = c.negative)
                 }
             } else if (total <= 0) {
-                Text("Type the full amount first, then choose who's sharing it.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                Text(stringResource(R.string.ed_split_people_type_first), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (people.isNotEmpty()) {
-                    SecondaryButton("Don't split", {
+                    SecondaryButton(stringResource(R.string.ed_dont_split), {
                         viewModel.clearPeople()
                         onDismiss()
                     }, Modifier.weight(1f))
                 }
-                PrimaryButton("Done", onDismiss, Modifier.weight(1f))
+                PrimaryButton(stringResource(R.string.common_done), onDismiss, Modifier.weight(1f))
             }
         }
     }
@@ -3301,11 +3403,11 @@ private fun ForeignSheet(
 
     GlassSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Spent in another currency?", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(stringResource(R.string.ed_foreign_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             val chosen = code
             if (picking || chosen == null) {
                 Text(
-                    "Pick the currency you paid in. You'll type the amount in it, and it's saved in $homeCode at your rate.",
+                    stringResource(R.string.ed_foreign_pick_desc, homeCode),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
@@ -3320,7 +3422,7 @@ private fun ForeignSheet(
                 }, Modifier.heightIn(max = 420.dp))
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("1 $chosen =", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(stringResource(R.string.ed_foreign_rate_prefix, chosen), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                     Spacer(Modifier.width(10.dp))
                     GlassTextField(
                         rate,
@@ -3332,14 +3434,14 @@ private fun ForeignSheet(
                     )
                 }
                 Text(
-                    "Use the rate your card or exchange gave you. It's remembered for next time.",
+                    stringResource(R.string.ed_foreign_rate_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                 )
-                PrimaryButton("Use $chosen", { onDone(chosen, rate.trim()) }, Modifier.fillMaxWidth(), enabled = valid)
+                PrimaryButton(stringResource(R.string.ed_use_currency, chosen), { onDone(chosen, rate.trim()) }, Modifier.fillMaxWidth(), enabled = valid)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("Other currency", { picking = true }, Modifier.weight(1f))
-                    SecondaryButton("Back to $homeCode", { onDone(null, "") }, Modifier.weight(1f))
+                    SecondaryButton(stringResource(R.string.ed_other_currency), { picking = true }, Modifier.weight(1f))
+                    SecondaryButton(stringResource(R.string.ed_back_to_currency, homeCode), { onDone(null, "") }, Modifier.weight(1f))
                 }
             }
         }
@@ -3358,16 +3460,16 @@ private fun AllCategoriesSheet(categories: List<Category>, selected: Long?, onDi
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Categories", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            GlassTextField(query, { query = it.take(24) }, placeholder = "Search")
+            Text(stringResource(R.string.ed_categories_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            GlassTextField(query, { query = it.take(24) }, placeholder = stringResource(R.string.common_search))
             if (found.isEmpty()) {
-                Text("No category called that", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                Text(stringResource(R.string.ed_no_category_found), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
             }
             // Turning the wheel only marks one; the button takes it, so passing a category doesn't close the sheet.
             var pick by rememberSaveable { mutableStateOf(selected) }
             com.leftovers.app.ui.components.CategoryWheel(categoryChoices(found), pick, { pick = it })
             val picked = found.firstOrNull { it.id == pick }
-            PrimaryButton(picked?.let { "Use ${it.name}" } ?: "Choose a category", { picked?.let { onPick(it.id) } }, Modifier.fillMaxWidth(), enabled = picked != null)
+            PrimaryButton(picked?.let { stringResource(R.string.ed_use_category, it.name) } ?: stringResource(R.string.ed_choose_category), { picked?.let { onPick(it.id) } }, Modifier.fillMaxWidth(), enabled = picked != null)
         }
     }
 }
@@ -3393,15 +3495,16 @@ private fun AccountSheet(
     val money = LocalMoney.current
     var query by rememberSaveable { mutableStateOf("") }
     val found = accounts.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    val selectedCd = stringResource(R.string.ed_selected_cd)
     GlassSheet(onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Accounts", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            GlassTextField(query, { query = it.take(30) }, placeholder = "Search")
+            Text(stringResource(R.string.ed_accounts_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            GlassTextField(query, { query = it.take(30) }, placeholder = stringResource(R.string.common_search))
             if (found.isEmpty()) {
-                Text("No account called that", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                Text(stringResource(R.string.ed_no_account_found), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
             }
             Glass(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 6.dp)) {
@@ -3426,7 +3529,7 @@ private fun AccountSheet(
                             )
                             if (a.id == selected) {
                                 Spacer(Modifier.width(8.dp))
-                                Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                                Icon(Lucide.Check, contentDescription = selectedCd, tint = c.accent, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -3442,9 +3545,9 @@ private fun AccountSheet(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(later, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
-                            Text("Settle it later from any account", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                            Text(stringResource(R.string.ed_settle_later_subtitle), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                         }
-                        if (laterSelected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                        if (laterSelected) Icon(Lucide.Check, contentDescription = selectedCd, tint = c.accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -3458,9 +3561,9 @@ private fun AccountSheet(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(paidBy, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
-                            Text("A friend paid: off what they owe you", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                            Text(stringResource(R.string.ed_paid_by_subtitle), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                         }
-                        if (paidBySelected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                        if (paidBySelected) Icon(Lucide.Check, contentDescription = selectedCd, tint = c.accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -3516,6 +3619,57 @@ internal fun lastsLabel(days: Int): String = when (days) {
     else -> "$days days"
 }
 
+@StringRes
+private fun bucketLabelRes(bucket: com.leftovers.app.data.Bucket): Int = when (bucket) {
+    com.leftovers.app.data.Bucket.NEED -> R.string.ed_bucket_need
+    com.leftovers.app.data.Bucket.WANT -> R.string.ed_bucket_want
+    com.leftovers.app.data.Bucket.SAVE -> R.string.ed_bucket_save
+}
+
+@StringRes
+private fun ordinalRes(day: Int): Int = when {
+    day % 100 in 11..13 -> R.string.ed_ordinal_th
+    day % 10 == 1 -> R.string.ed_ordinal_st
+    day % 10 == 2 -> R.string.ed_ordinal_nd
+    day % 10 == 3 -> R.string.ed_ordinal_rd
+    else -> R.string.ed_ordinal_th
+}
+
+private fun dayOfMonthText(context: Context, day: Int): String = context.getString(ordinalRes(day), day)
+
+@Composable
+private fun dayOfMonthText(day: Int): String = stringResource(ordinalRes(day), day)
+
+private fun joinWithAnd(context: Context, items: List<String>): String = when (items.size) {
+    0 -> ""
+    1 -> items[0]
+    else -> context.getString(R.string.ed_and_join, items.dropLast(1).joinToString(", "), items.last())
+}
+
+private fun editorEveryText(context: Context, months: Int): String = when {
+    months <= 1 -> context.getString(R.string.ed_every_month)
+    months == 12 -> context.getString(R.string.ed_every_year)
+    months % 12 == 0 -> context.resources.getQuantityString(R.plurals.ed_every_n_years, months / 12, months / 12)
+    else -> context.resources.getQuantityString(R.plurals.ed_every_n_months, months, months)
+}
+
+@Composable
+private fun editorEveryText(months: Int): String = when {
+    months <= 1 -> stringResource(R.string.ed_every_month)
+    months == 12 -> stringResource(R.string.ed_every_year)
+    months % 12 == 0 -> pluralStringResource(R.plurals.ed_every_n_years, months / 12, months / 12)
+    else -> pluralStringResource(R.plurals.ed_every_n_months, months, months)
+}
+
+@Composable
+private fun localizedLastsLabel(days: Int): String = when (days) {
+    1 -> stringResource(R.string.ed_lasts_just_today)
+    7 -> stringResource(R.string.ed_lasts_a_week)
+    14 -> stringResource(R.string.ed_lasts_two_weeks)
+    30 -> stringResource(R.string.ed_lasts_a_month)
+    else -> pluralStringResource(R.plurals.ed_lasts_n_days, days, days)
+}
+
 /**
  * How long an entry is bought to last (#106), like a week of groceries: Safe to spend takes an even share of it on
  * each of those days. The strip shows those days, filling as more are picked, with what each one takes.
@@ -3525,6 +3679,7 @@ internal fun lastsLabel(days: Int): String = when (days) {
 private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ROOT
     var days by remember { mutableStateOf(current) }
     var custom by remember { mutableStateOf(if (current in listOf(1, 3, 7, 14, 30)) "" else current.toString()) }
     GlassSheet(onDismiss) {
@@ -3538,8 +3693,8 @@ private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick:
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("How long it lasts", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-                    Text("Safe to spend takes a share of it each day. Your spending still counts all of it today.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(stringResource(R.string.ed_lasts_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    Text(stringResource(R.string.ed_lasts_desc), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
             }
             val spread = days.coerceAtMost(monthDays.coerceAtLeast(1))
@@ -3547,19 +3702,19 @@ private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick:
             val share = if (amountMinor > 0) amountMinor / spread else 0L
             Text(
                 when {
-                    spread <= 1 && days > 1 -> "The budget month ends today, so all of it comes out of today"
-                    days <= 1 -> "All of it comes out of today"
-                    share > 0 && spread < days -> "${money.format(share)} a day for the $spread days left in this budget month"
-                    share > 0 -> "${money.format(share)} a day for $days days"
-                    spread < days -> "A share a day for the $spread days left in this budget month"
-                    else -> "A share a day for $days days"
+                    spread <= 1 && days > 1 -> stringResource(R.string.ed_lasts_month_ends_today)
+                    days <= 1 -> stringResource(R.string.ed_lasts_all_today)
+                    share > 0 && spread < days -> pluralStringResource(R.plurals.ed_lasts_share_left, spread, money.format(share), spread)
+                    share > 0 -> pluralStringResource(R.plurals.ed_lasts_share_days, days, money.format(share), days)
+                    spread < days -> pluralStringResource(R.plurals.ed_lasts_part_left, spread, spread)
+                    else -> pluralStringResource(R.plurals.ed_lasts_part_days, days, days)
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = c.textPrimary,
             )
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(1, 3, 7, 14, 30).forEach { d ->
-                    Chip(lastsLabel(d), { days = d; custom = "" }, icon = if (d == days) Lucide.Check else null, selected = d == days)
+                    Chip(localizedLastsLabel(d), { days = d; custom = "" }, icon = if (d == days) Lucide.Check else null, selected = d == days)
                 }
             }
             GlassTextField(
@@ -3570,11 +3725,16 @@ private fun LastsPicker(current: Int, amountMinor: Long, monthDays: Int, onPick:
                     custom = n?.coerceAtMost(MAX_LASTS_DAYS)?.toString() ?: ""
                     if (n != null && n >= 1) days = n.coerceAtMost(MAX_LASTS_DAYS)
                 },
-                placeholder = "Or a number of days, up to $MAX_LASTS_DAYS",
+                placeholder = stringResource(R.string.ed_lasts_custom_placeholder, MAX_LASTS_DAYS),
                 keyboardType = KeyboardType.Number,
                 onDone = { onPick(days) },
             )
-            PrimaryButton(if (days > 1) "Lasts ${lastsLabel(days).lowercase()}" else "Just today", { onPick(days) }, Modifier.fillMaxWidth(), icon = Lucide.Check)
+            PrimaryButton(
+                if (days > 1) stringResource(R.string.ed_lasts_value, localizedLastsLabel(days).lowercase(locale)) else stringResource(R.string.ed_lasts_just_today),
+                { onPick(days) },
+                Modifier.fillMaxWidth(),
+                icon = Lucide.Check,
+            )
         }
     }
 }
@@ -3630,8 +3790,8 @@ private fun BagPicker(current: String?, bags: List<String>, onPick: (String?) ->
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Add to a group", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-                    Text("With the rest of a trip or a party, to see what it all came to.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(stringResource(R.string.ed_group_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    Text(stringResource(R.string.ed_group_desc), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
             }
             if (bags.isNotEmpty()) {
@@ -3641,9 +3801,9 @@ private fun BagPicker(current: String?, bags: List<String>, onPick: (String?) ->
                     }
                 }
             }
-            GlassTextField(name, { name = it }, placeholder = if (bags.isEmpty()) "Name the group, like Goa trip" else "Or a new one", onDone = { chosen?.let(onPick) })
-            PrimaryButton(chosen?.let { "Add to $it" } ?: "Add to the group", { chosen?.let(onPick) }, Modifier.fillMaxWidth(), icon = Lucide.Layers, enabled = chosen != null)
-            if (current != null) SecondaryButton("Not in a group", { onPick(null) }, Modifier.fillMaxWidth())
+            GlassTextField(name, { name = it }, placeholder = stringResource(if (bags.isEmpty()) R.string.ed_group_placeholder_empty else R.string.ed_group_placeholder_new), onDone = { chosen?.let(onPick) })
+            PrimaryButton(chosen?.let { stringResource(R.string.ed_add_to_group_named, it) } ?: stringResource(R.string.ed_add_to_group), { chosen?.let(onPick) }, Modifier.fillMaxWidth(), icon = Lucide.Layers, enabled = chosen != null)
+            if (current != null) SecondaryButton(stringResource(R.string.ed_not_in_group), { onPick(null) }, Modifier.fillMaxWidth())
         }
     }
 }

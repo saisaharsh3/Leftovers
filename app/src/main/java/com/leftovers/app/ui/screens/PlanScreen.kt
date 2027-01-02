@@ -25,19 +25,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leftovers.app.R
 import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.billsOn
-import com.leftovers.app.data.periodName
 import com.leftovers.app.data.BudgetMode
 import com.leftovers.app.data.BudgetPlan
 import com.leftovers.app.data.GoalWithSaved
 import com.leftovers.app.data.PlanningRepository
+import com.leftovers.app.data.YearSplit
 import com.leftovers.app.data.openBalances
 import com.leftovers.app.data.RecurringItem
 import com.leftovers.app.data.SettingsRepository
@@ -150,9 +153,9 @@ fun PlanScreen(
     val money = LocalMoney.current
 
     GlassScreen(
-        title = "Plan",
+        title = stringResource(R.string.plan_title),
         onBack = null,
-        actions = { com.leftovers.app.ui.components.RoundButton(Lucide.Settings, "Settings", onOpenSettings) },
+        actions = { com.leftovers.app.ui.components.RoundButton(Lucide.Settings, stringResource(R.string.plan_settings_cd), onOpenSettings) },
     ) { padding ->
         if (!state.loaded) return@GlassScreen
         LazyColumn(
@@ -167,21 +170,21 @@ fun PlanScreen(
                         Column(Modifier.padding(24.dp)) {
                             IconTile(Lucide.Target, c.accent, size = 48.dp)
                             Spacer(Modifier.height(16.dp))
-                            Text("Set a budget", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                            Text(stringResource(R.string.plan_set_budget_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "Choose a monthly amount, or a yearly one split the way you like. You'll get a daily allowance and alerts at 80% and 100%.",
+                                stringResource(R.string.plan_set_budget_body),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = c.textSecondary,
                             )
                             Spacer(Modifier.height(20.dp))
-                            PrimaryButton("Create budget", onEditPlan, Modifier.fillMaxWidth())
+                            PrimaryButton(stringResource(R.string.plan_create_budget), onEditPlan, Modifier.fillMaxWidth())
                         }
                     }
                 }
             }
 
-            item { SectionHeader("Subscriptions", Modifier.appear(1)) }
+            item { SectionHeader(stringResource(R.string.plan_section_subscriptions), Modifier.appear(1)) }
             item {
                 // Payments and recurring income both count; yearly ones as their monthly share, like the Subscriptions screen.
                 val active = state.recurring.filter { it.active }
@@ -191,14 +194,14 @@ fun PlanScreen(
                     Column(Modifier.padding(vertical = 6.dp)) {
                         ListRow(
                             title = when {
-                                active.isEmpty() -> "No subscriptions yet"
-                                out > 0 -> "${money.formatWhole(out)} a month"
-                                else -> "+${money.formatWhole(incoming)} a month"
+                                active.isEmpty() -> stringResource(R.string.plan_subs_empty_title)
+                                out > 0 -> stringResource(R.string.plan_subs_out_monthly, money.formatWhole(out))
+                                else -> stringResource(R.string.plan_subs_in_monthly, money.formatWhole(incoming))
                             },
                             subtitle = when {
-                                active.isEmpty() -> "Rent, phone, streaming, salary — logged automatically"
-                                out > 0 && incoming > 0 -> "${active.size} active · +${money.formatWhole(incoming)} coming in"
-                                else -> "${active.size} active · logged automatically"
+                                active.isEmpty() -> stringResource(R.string.plan_subs_empty_subtitle)
+                                out > 0 && incoming > 0 -> pluralStringResource(R.plurals.plan_subs_active_with_income, active.size, active.size, money.formatWhole(incoming))
+                                else -> pluralStringResource(R.plurals.plan_subs_active, active.size, active.size)
                             },
                             leading = { IconTile(Lucide.Repeat, c.textPrimary, size = 42.dp) },
                             trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp)) },
@@ -208,7 +211,7 @@ fun PlanScreen(
                             RowDivider()
                             ListRow(
                                 title = r.name,
-                                subtitle = "Next ${r.toRecurring().nextChargeDate().friendlyLabel()}",
+                                subtitle = stringResource(R.string.plan_subs_next_date, r.toRecurring().nextChargeDate().friendlyLabel()),
                                 leading = { CategoryIcon(r.categoryEmoji, r.categoryColor, size = 42.dp) },
                                 trailing = {
                                     Text(
@@ -224,16 +227,16 @@ fun PlanScreen(
             }
 
             // What's left to buy, between what's planned to pay (subscriptions) and what's saved for (goals).
-            item { SectionHeader("Shopping list", Modifier.appear(2)) }
+            item { SectionHeader(stringResource(R.string.plan_section_shopping), Modifier.appear(2)) }
             item { ShoppingCard(onOpenShopping, Modifier.appear(2)) }
 
-            item { SectionHeader("Savings goals", Modifier.appear(2), action = if (state.goals.isEmpty()) null else "All", onAction = onOpenGoals) }
+            item { SectionHeader(stringResource(R.string.plan_section_goals), Modifier.appear(2), action = if (state.goals.isEmpty()) null else stringResource(R.string.plan_goals_all), onAction = onOpenGoals) }
             if (state.goals.isEmpty()) {
                 item {
                     Glass(Modifier.fillMaxWidth().appear(2), onClick = onOpenGoals) {
                         ListRow(
-                            title = "Start saving for something",
-                            subtitle = "Set a price and a date — we'll tell you the monthly amount",
+                            title = stringResource(R.string.plan_goals_empty_title),
+                            subtitle = stringResource(R.string.plan_goals_empty_subtitle),
                             leading = { IconTile(Lucide.PiggyBank, c.textPrimary, size = 42.dp) },
                             trailing = { Icon(Lucide.Plus, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(20.dp)) },
                         )
@@ -252,17 +255,17 @@ fun PlanScreen(
                 }
             }
 
-            item { SectionHeader("More", Modifier.appear(3)) }
+            item { SectionHeader(stringResource(R.string.plan_section_more), Modifier.appear(3)) }
             item {
                 Glass(Modifier.fillMaxWidth().appear(3)) {
                     Column(Modifier.padding(vertical = 6.dp)) {
                         ListRow(
-                            "Money owed",
+                            stringResource(R.string.plan_debts_title),
                             subtitle = when {
-                                state.owedToYou > 0 && state.youOwe > 0 -> "You're owed ${money.format(state.owedToYou)} · you owe ${money.format(state.youOwe)}"
-                                state.owedToYou > 0 -> "You're owed ${money.format(state.owedToYou)}"
-                                state.youOwe > 0 -> "You owe ${money.format(state.youOwe)}"
-                                else -> "Lent and borrowed with friends"
+                                state.owedToYou > 0 && state.youOwe > 0 -> stringResource(R.string.plan_debts_both, money.format(state.owedToYou), money.format(state.youOwe))
+                                state.owedToYou > 0 -> stringResource(R.string.plan_debts_owed_to_you, money.format(state.owedToYou))
+                                state.youOwe > 0 -> stringResource(R.string.plan_debts_you_owe, money.format(state.youOwe))
+                                else -> stringResource(R.string.plan_debts_empty_subtitle)
                             },
                             leading = { IconTile(Lucide.HandCoins, c.textPrimary, size = 42.dp) },
                             trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp)) },
@@ -270,8 +273,8 @@ fun PlanScreen(
                         )
                         RowDivider()
                         ListRow(
-                            "Categories",
-                            subtitle = "Names, icons and colours",
+                            stringResource(R.string.plan_categories_title),
+                            subtitle = stringResource(R.string.plan_categories_subtitle),
                             leading = { IconTile(Lucide.Tag, c.textPrimary, size = 42.dp) },
                             trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp)) },
                             onClick = onOpenCategories,
@@ -284,14 +287,37 @@ fun PlanScreen(
 }
 
 @Composable
+private fun localizedPeriodName(days: Int): String = when {
+    days == 7 -> stringResource(R.string.plan_period_every_week)
+    days % 7 == 0 -> pluralStringResource(R.plurals.plan_period_every_n_weeks, days / 7, days / 7)
+    days == 1 -> stringResource(R.string.plan_period_every_day)
+    else -> pluralStringResource(R.plurals.plan_period_every_n_days, days, days)
+}
+
+@Composable
+private fun localizedSplitTitle(split: YearSplit): String = when (split) {
+    YearSplit.EVEN -> stringResource(R.string.plan_split_even)
+    YearSplit.SMART -> stringResource(R.string.plan_split_smart)
+    YearSplit.CUSTOM -> stringResource(R.string.plan_split_custom)
+}
+
+@Composable
 private fun planSummary(plan: BudgetPlan): String {
     val money = LocalMoney.current
     return when {
-        !plan.isSet -> "Not set"
-        plan.mode == BudgetMode.MONTHLY -> "${money.format(plan.monthlyMinor)} a month"
-        plan.mode == BudgetMode.PERIOD -> "${money.format(plan.periodMinor)} " + periodName(plan.periodDays)
-        plan.mode == BudgetMode.RANGE -> (plan.rangeTag?.let { "#$it · " } ?: "") + "${money.format(plan.rangeMinor)} until ${plan.rangeTo?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))}"
-        else -> "${money.format(plan.yearlyMinor)} a year · ${plan.split.title.lowercase()}"
+        !plan.isSet -> stringResource(R.string.plan_budget_not_set)
+        plan.mode == BudgetMode.MONTHLY -> stringResource(R.string.plan_budget_monthly_summary, money.format(plan.monthlyMinor))
+        plan.mode == BudgetMode.PERIOD -> stringResource(R.string.plan_budget_period_summary, money.format(plan.periodMinor), localizedPeriodName(plan.periodDays))
+        plan.mode == BudgetMode.RANGE -> {
+            val until = plan.rangeTo?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")) ?: ""
+            val tag = plan.rangeTag
+            if (tag != null) {
+                stringResource(R.string.plan_budget_range_tagged_summary, tag, money.format(plan.rangeMinor), until)
+            } else {
+                stringResource(R.string.plan_budget_range_summary, money.format(plan.rangeMinor), until)
+            }
+        }
+        else -> stringResource(R.string.plan_budget_yearly_summary, money.format(plan.yearlyMinor), localizedSplitTitle(plan.split))
     }
 }
 
@@ -306,25 +332,31 @@ private fun BudgetHero(state: PlanUiState, onOpen: () -> Unit, modifier: Modifie
         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Gauge(used, Modifier.size(220.dp), pace = state.pace?.takeIf { state.budget > 0 }) {
                 Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (left < 0) "Over budget" else if (state.plan.mode == BudgetMode.MONTHLY || state.plan.mode == BudgetMode.YEARLY) "Left this month" else "Left to spend", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                    Text(
+                        if (left < 0) stringResource(R.string.plan_over_budget)
+                        else if (state.plan.mode == BudgetMode.MONTHLY || state.plan.mode == BudgetMode.YEARLY) stringResource(R.string.plan_left_this_month)
+                        else stringResource(R.string.plan_left_to_spend),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.textSecondary,
+                    )
                     RollingText(money.format(abs(left)), MaterialTheme.typography.headlineLarge, if (left >= 0) c.textPrimary else c.negative)
-                    Text(if (byBalance) "Up to your balance" else "of ${money.format(state.budget)}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(if (byBalance) stringResource(R.string.plan_up_to_balance) else stringResource(R.string.plan_of_budget, money.format(state.budget)), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     if (state.plan.mode != BudgetMode.MONTHLY) Text(planSummary(state.plan), style = MaterialTheme.typography.labelSmall, color = c.textTertiary, maxLines = 1, textAlign = TextAlign.Center)
                 }
             }
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
-                    Text("Daily allowance", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                    Text(stringResource(R.string.plan_daily_allowance), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                     Text(money.formatWhole(state.dailyLimit), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, autoSize = com.leftovers.app.ui.components.fitTo(MaterialTheme.typography.titleMedium), color = c.textPrimary)
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text("Used", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                    Text(stringResource(R.string.plan_used), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                     Text("${(used * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.End)
                     // What the mark on the ring means: ahead of it is spending faster than the days are going.
                     state.pace?.takeIf { state.budget > 0 }?.let { p ->
                         val ahead = used > p + 0.03f
                         Text(
-                            if (ahead) "Spending fast" else "On track",
+                            if (ahead) stringResource(R.string.plan_pace_fast) else stringResource(R.string.plan_pace_on_track),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (ahead) c.warning else c.positive,
                             textAlign = TextAlign.End,
@@ -352,7 +384,7 @@ fun GoalRow(g: GoalWithSaved, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(g.name, style = MaterialTheme.typography.titleSmall, color = c.textPrimary, maxLines = 1)
                 Text(
-                    if (g.reached) "Reached" else "${money.format(g.monthlyNeeded())}/month to stay on track",
+                    if (g.reached) stringResource(R.string.plan_goal_reached) else stringResource(R.string.plan_goal_monthly_needed, money.format(g.monthlyNeeded())),
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textSecondary,
                     maxLines = 1,

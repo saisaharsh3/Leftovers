@@ -38,9 +38,9 @@ object AppShortcuts {
             ShortcutManagerCompat.setDynamicShortcuts(
                 context,
                 listOf(
-                    shortcut("add_spending", "Add spending", R.drawable.ic_shortcut_spend, null),
-                    shortcut("add_income", "Add income", R.drawable.ic_shortcut_income, SCREEN_INCOME),
-                    shortcut("shopping", "Shopping list", R.drawable.ic_shortcut_shopping, SCREEN_SHOPPING),
+                    shortcut("add_spending", context.getString(R.string.shortcut_add_spending), R.drawable.ic_shortcut_spend, null),
+                    shortcut("add_income", context.getString(R.string.shortcut_add_income), R.drawable.ic_shortcut_income, SCREEN_INCOME),
+                    shortcut("shopping", context.getString(R.string.shortcut_shopping_list), R.drawable.ic_shortcut_shopping, SCREEN_SHOPPING),
                 ),
             )
         }

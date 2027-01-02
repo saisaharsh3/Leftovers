@@ -1,5 +1,7 @@
 package com.leftovers.app.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.leftovers.app.R
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.togetherWith
@@ -137,7 +139,7 @@ class SettingsViewModel(
             }
             val parsed = when (file) {
                 null -> {
-                    onError("Couldn't open that file")
+                    onError(context.getString(R.string.set_err_open_file))
                     return@launch
                 }
                 is com.leftovers.app.util.StatementFile.Result.Unsupported -> {
@@ -152,7 +154,7 @@ class SettingsViewModel(
                         runCatching { com.leftovers.app.util.PdfStatement.text(context, file.bytes, password) }
                     }
                     text.exceptionOrNull()?.let {
-                        if (it is com.leftovers.app.util.PdfStatement.PasswordNeeded) onNeedPassword(it.wrong) else onError("Couldn't read this PDF.")
+                        if (it is com.leftovers.app.util.PdfStatement.PasswordNeeded) onNeedPassword(it.wrong) else onError(context.getString(R.string.set_err_read_pdf))
                         return@launch
                     }
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.leftovers.app.util.PdfStatement.parse(text.getOrThrow()) }
@@ -421,8 +423,8 @@ class SettingsViewModel(
             settingsRepository.setAutoBackupDir(tree.toString())
             // Into the folder just chosen: reading it back from settings straight away could still give the old one.
             AutoBackup.backUp(context, tree, settingsRepository.settings.first().autoBackupKeep).fold(
-                { onResult("Backed up $it entries") },
-                { onResult("Couldn't back up: ${AutoBackup.problem(it)}") },
+                { onResult(context.getString(if (it == 1) R.string.set_backed_up_one else R.string.set_backed_up_many, it)) },
+                { onResult(context.getString(R.string.set_err_backup, AutoBackup.problem(it))) },
             )
         }
     }
@@ -433,8 +435,8 @@ class SettingsViewModel(
             val s = settingsRepository.settings.first()
             val dir = s.autoBackupDir ?: return@launch
             AutoBackup.backUp(context, Uri.parse(dir), s.autoBackupKeep).fold(
-                { onResult("Backed up $it entries") },
-                { onResult("Couldn't back up: ${AutoBackup.problem(it)}") },
+                { onResult(context.getString(if (it == 1) R.string.set_backed_up_one else R.string.set_backed_up_many, it)) },
+                { onResult(context.getString(R.string.set_err_backup, AutoBackup.problem(it))) },
             )
         }
     }
@@ -451,7 +453,7 @@ class SettingsViewModel(
     fun syncNow(context: Context, onResult: (String) -> Unit) {
         viewModelScope.launch {
             val result = DeviceSync.runIfOn(context) ?: return@launch
-            result.fold({ onResult(DeviceSync.describe(it)) }, { onResult("Couldn't sync: ${WebDavPlace.problem(it)}") })
+            result.fold({ onResult(DeviceSync.describe(it)) }, { onResult(context.getString(R.string.set_err_sync, WebDavPlace.problem(it))) })
         }
     }
 
@@ -482,13 +484,13 @@ class SettingsViewModel(
             com.leftovers.app.util.UpdateCheck.latest(context).fold(
                 { release ->
                     if (com.leftovers.app.util.UpdateCheck.isNewerThanInstalled(context, release)) {
-                        onResult("Leftovers ${release.version} is out")
+                        onResult(context.getString(R.string.update_banner_release, release.version))
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } else {
-                        onResult("You have the latest version")
+                        onResult(context.getString(R.string.set_update_latest))
                     }
                 },
-                { onResult("Couldn't check: ${WebDavPlace.problem(it)}") },
+                { onResult(context.getString(R.string.set_err_check_update, WebDavPlace.problem(it))) },
             )
         }
     }
@@ -547,17 +549,18 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setAppNotifications(enabled) }
     }
 
-    fun backupTo(uri: Uri, onResult: (String) -> Unit) {
+    fun backupTo(context: Context, uri: Uri, onResult: (String) -> Unit) {
         viewModelScope.launch {
             backup.export(uri).fold(
-                { onResult("Backed up $it entries") },
-                { onResult("Backup failed: ${it.message}") },
+                { onResult(context.getString(if (it == 1) R.string.set_backed_up_one else R.string.set_backed_up_many, it)) },
+                { onResult(context.getString(R.string.set_err_backup_detail, it.message.orEmpty())) },
             )
         }
     }
 
     /** [onNeedPassword] is called when the backup is protected and no saved or typed password opens it. */
     fun restoreFrom(
+        context: Context,
         uri: Uri,
         password: String? = null,
         keep: Boolean = false,
@@ -570,9 +573,9 @@ class SettingsViewModel(
                 {
                     onResult(
                         when {
-                            !keep -> "Restored ${it.entries} entries"
-                            it.alreadyHere > 0 -> "Added ${it.entries} entries; ${it.alreadyHere} were already here"
-                            else -> "Added ${it.entries} entries"
+                            !keep -> context.getString(if (it.entries == 1) R.string.set_restored_one else R.string.set_restored_many, it.entries)
+                            it.alreadyHere > 0 -> context.getString(R.string.set_restore_added_with_dups, it.entries, it.alreadyHere)
+                            else -> context.getString(if (it.entries == 1) R.string.set_restore_added_one else R.string.set_restore_added_many, it.entries)
                         },
                     )
                 },
@@ -580,7 +583,7 @@ class SettingsViewModel(
                     when (it) {
                         is BackupPasswordException -> onNeedPassword(password != null)
                         is com.leftovers.app.util.NotABackupException -> onNotBackup()
-                        else -> onResult("Couldn't restore: ${it.message}")
+                        else -> onResult(context.getString(R.string.set_err_restore, it.message.orEmpty()))
                     }
                 },
             )
@@ -633,6 +636,7 @@ fun SettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showCurrency by rememberSaveable { mutableStateOf(false) }
+    var showLanguage by rememberSaveable { mutableStateOf(false) }
     var confirmWipe by rememberSaveable { mutableStateOf(false) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var showTime by rememberSaveable { mutableStateOf(false) }
@@ -653,8 +657,20 @@ fun SettingsScreen(
     val passwordSet by viewModel.backupPasswordSet.collectAsStateWithLifecycle()
     fun toast(text: String) = scope.launch { snackbar.showSnackbar(text) }
 
+    val folderAccessErr = stringResource(R.string.set_err_folder_access)
+    val smsPermissionErr = stringResource(R.string.set_err_sms_permission)
+    val lockPinSetMsg = stringResource(R.string.set_lock_pin_set)
+    val lockPasswordSetMsg = stringResource(R.string.set_lock_password_set)
+    val lockPhoneUnlocksMsg = stringResource(R.string.set_lock_phone_unlocks)
+    val openPhotoErr = stringResource(R.string.set_err_open_photo)
+    val exportEmptyMsg = stringResource(R.string.set_export_empty)
+    val backupPassEnabledMsg = stringResource(R.string.set_backup_pass_enabled)
+    val wipeDoneMsg = stringResource(R.string.set_wipe_done)
+    val undoLabel = stringResource(R.string.common_undo)
+    val resources = androidx.compose.ui.platform.LocalResources.current
+
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) viewModel.backupTo(uri) { toast(it) }
+        if (uri != null) viewModel.backupTo(context, uri) { toast(it) }
     }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> pendingRestore = uri }
     val openCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -664,26 +680,29 @@ fun SettingsScreen(
         if (tree != null) {
             // Android has to let the app keep the folder, or the next backup would fail (#41).
             if (com.leftovers.app.util.FolderAccess.keep(context, tree, listOf(settings?.syncDir))) viewModel.enableAutoBackup(context, tree) { toast(it) }
-            else toast("Android won't let Leftovers keep that folder. Try another one")
+            else toast(folderAccessErr)
         }
     }
     val pickSyncFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
             if (com.leftovers.app.util.FolderAccess.keep(context, tree, listOf(settings?.autoBackupDir))) viewModel.enableSync(context, tree) { toast(it) }
-            else toast("Android won't let Leftovers keep that folder. Try another one")
+            else toast(folderAccessErr)
         }
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.setSmsDetection(granted)
-        if (!granted) toast("SMS permission is needed to spot bank payments")
+        if (!granted) toast(smsPermissionErr)
     }
 
     // A category's page, or null for the main page; Back leaves the page before it leaves Settings.
     var page by rememberSaveable { mutableStateOf(startPage) }
     var query by rememberSaveable { mutableStateOf("") }
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
-    GlassScreen(title = page ?: "Settings", onBack = { if (page != null) page = null else onBack() }, snackbar = snackbar) { padding ->
+    val screenTitle = page?.let { key ->
+        SettingsIndex.pages.firstOrNull { it.title == key }?.let { stringResource(it.titleRes) } ?: key
+    } ?: stringResource(R.string.settings_title)
+    GlassScreen(title = screenTitle, onBack = { if (page != null) page = null else onBack() }, snackbar = snackbar) { padding ->
         val s = settings ?: return@GlassScreen
         val passcode = (context.applicationContext as com.leftovers.app.LeftoversApp).container.passcode
         val passcodeKind by passcode.kind.collectAsStateWithLifecycle()
@@ -705,12 +724,15 @@ fun SettingsScreen(
                         passcode.set(code, kind)
                         if (turnOn) viewModel.setAppLock(true)
                         enableLockAfterCode = false
-                        snackbar.showSnackbar(if (kind == com.leftovers.app.util.AppPasscode.Kind.PIN) "App PIN set" else "Password set")
+                        snackbar.showSnackbar(
+                            if (kind == com.leftovers.app.util.AppPasscode.Kind.PIN) lockPinSetMsg
+                            else lockPasswordSetMsg,
+                        )
                     }
                 },
                 onUsePhoneLock = {
                     passcode.clear()
-                    scope.launch { snackbar.showSnackbar("Unlocks with the phone's screen lock") }
+                    scope.launch { snackbar.showSnackbar(lockPhoneUnlocksMsg) }
                 },
                 onLockAfter = viewModel::setLockAfter,
                 onFingerprint = viewModel::setLockFingerprint,
@@ -798,7 +820,7 @@ fun SettingsScreen(
                         if (found.isEmpty()) {
                             item(key = "none") {
                                 Text(
-                                    "No setting called that. Help & features covers every feature, settings too.",
+                                    stringResource(R.string.set_search_empty),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = c.textSecondary,
                                     modifier = Modifier.padding(start = 8.dp, top = 16.dp),
@@ -810,7 +832,8 @@ fun SettingsScreen(
                                     Column(Modifier.padding(vertical = 6.dp)) {
                                         found.forEachIndexed { i, entry ->
                                             if (i > 0) RowDivider()
-                                            PageRow(entry.icon, entry.title, entry.page, Color(SettingsIndex.colorOf(entry.page))) {
+                                            val pageTitle = SettingsIndex.pages.firstOrNull { it.title == entry.page }?.let { stringResource(it.titleRes) } ?: entry.page
+                                            PageRow(entry.icon, stringResource(entry.titleRes), pageTitle, Color(SettingsIndex.colorOf(entry.page))) {
                                                 // The search stays: Back from the page comes back to these results.
                                                 focus.clearFocus()
                                                 if (entry.page == SettingsIndex.AI) showAssistant = true
@@ -826,7 +849,7 @@ fun SettingsScreen(
                         item(key = "help") {
                             Glass(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
-                                    NavRow(Lucide.BookOpen, "Help & features", "Every feature explained", onOpenHelp)
+                                    NavRow(Lucide.BookOpen, stringResource(R.string.set_help_title), stringResource(R.string.set_help_subtitle), onClick = onOpenHelp)
                                 }
                             }
                         }
@@ -839,8 +862,13 @@ fun SettingsScreen(
                                             if (i > 0) RowDivider()
                                             PageRow(
                                                 pg.icon,
-                                                pg.title,
-                                                if (pg.title == SettingsIndex.AI) assistant?.let { "${it.provider.label} · connected" } ?: "Not connected" else pg.summary,
+                                                stringResource(pg.titleRes),
+                                                if (pg.title == SettingsIndex.AI) {
+                                                    assistant?.let { stringResource(R.string.set_ai_connected, it.provider.label) }
+                                                        ?: stringResource(R.string.set_ai_not_connected)
+                                                } else {
+                                                    stringResource(pg.summaryRes)
+                                                },
                                                 Color(pg.color),
                                             ) {
                                                 if (pg.title == SettingsIndex.AI) showAssistant = true else page = pg.title
@@ -856,34 +884,45 @@ fun SettingsScreen(
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
+                            val themeDarkLabel = stringResource(R.string.set_theme_dark)
+                            val themeLightLabel = stringResource(R.string.set_theme_light)
+                            val themeAutoLabel = stringResource(R.string.set_theme_auto)
                             SegmentedToggle(
                                 listOf(ThemeMode.DARK, ThemeMode.LIGHT, ThemeMode.SYSTEM),
                                 s.themeMode,
-                                { if (it == ThemeMode.SYSTEM) "Auto" else it.label },
+                                {
+                                    when (it) {
+                                        ThemeMode.DARK -> themeDarkLabel
+                                        ThemeMode.LIGHT -> themeLightLabel
+                                        ThemeMode.SYSTEM -> themeAutoLabel
+                                    }
+                                },
                                 viewModel::setTheme,
                                 Modifier.fillMaxWidth(),
                             )
                             // How big everything is drawn, on its own page with a preview, like the phone's Display size.
                             var sizing by rememberSaveable { mutableStateOf(false) }
                             Spacer(Modifier.height(8.dp))
-                            NavRow(Lucide.SlidersHorizontal, "Display size", s.appSize.label) { sizing = true }
+                            NavRow(Lucide.SlidersHorizontal, stringResource(R.string.set_row_display_size), appSizeLabel(s.appSize), jumpKey = "Display size") { sizing = true }
                             if (sizing) DisplaySizeSheet(s.appSize, viewModel::setAppSize, onDismiss = { sizing = false })
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 Spacer(Modifier.height(8.dp))
-                                ToggleRow(Lucide.Palette, "Accent from wallpaper", s.dynamicColor, viewModel::setDynamicColor, inset = false)
+                                ToggleRow(Lucide.Palette, stringResource(R.string.set_row_accent_wallpaper), s.dynamicColor, viewModel::setDynamicColor, inset = false, jumpKey = "Accent from wallpaper")
                             }
                             // Over a photo, cards are always glass and the photo is the background, so these two are hidden.
                             val photoBackground = s.backdrop == com.leftovers.app.ui.theme.Backdrop.PHOTO.name
                             // Off: solid bars, cards, dialogs and sheets, with no blur (also a little easier on the battery).
-                            if (!photoBackground) ToggleRow(Lucide.Droplet, "Glass effects", s.glassEffects, viewModel::setGlassEffects, inset = false)
+                            if (!photoBackground) ToggleRow(Lucide.Droplet, stringResource(R.string.set_row_glass_effects), s.glassEffects, viewModel::setGlassEffects, inset = false, jumpKey = "Glass effects")
                             // Over a photo, in its place: which glass. Liquid bends the photo (Android 13 and newer); frosted
                             // is lighter, for smooth scrolling on any phone.
                             if (photoBackground && Build.VERSION.SDK_INT >= 33) {
                                 Spacer(Modifier.height(8.dp))
                                 // Switching to liquid asks first: it's the heavier of the two.
                                 var askLiquid by remember { mutableStateOf(false) }
+                                val liquidLabel = stringResource(R.string.set_glass_liquid)
+                                val frostedLabel = stringResource(R.string.set_glass_frosted)
                                 SegmentedToggle(
-                                    listOf(true, false), s.liquidGlass, { if (it) "Liquid glass" else "Frosted glass" },
+                                    listOf(true, false), s.liquidGlass, { if (it) liquidLabel else frostedLabel },
                                     { liquid -> if (liquid && !s.liquidGlass) askLiquid = true else viewModel.setLiquidGlass(liquid) },
                                     Modifier.fillMaxWidth(),
                                 )
@@ -894,32 +933,32 @@ fun SettingsScreen(
                                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                                 com.leftovers.app.ui.components.IconTile(Lucide.Droplet, c.accent, size = 56.dp)
                                                 Spacer(Modifier.height(16.dp))
-                                                Text("Liquid glass", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                                                Text(stringResource(R.string.set_glass_liquid), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
                                                 Spacer(Modifier.height(8.dp))
                                                 Text(
-                                                    "Cards bend your photo at their edges, like real glass.",
+                                                    stringResource(R.string.set_glass_liquid_desc),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = c.textSecondary,
                                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                 )
                                                 Spacer(Modifier.height(20.dp))
                                                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    LiquidCost(Lucide.BatteryMedium, "Uses more battery")
-                                                    LiquidCost(Lucide.Zap, "Works your phone harder, so scrolling can stutter on some phones")
+                                                    LiquidCost(Lucide.BatteryMedium, stringResource(R.string.set_glass_liquid_battery))
+                                                    LiquidCost(Lucide.Zap, stringResource(R.string.set_glass_liquid_perf))
                                                 }
                                             }
                                         },
                                         confirmButton = {
                                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                com.leftovers.app.ui.components.PrimaryButton("Use liquid glass", { askLiquid = false; viewModel.setLiquidGlass(true) }, Modifier.fillMaxWidth())
-                                                com.leftovers.app.ui.components.SecondaryButton("Keep frosted", { askLiquid = false }, Modifier.fillMaxWidth())
+                                                com.leftovers.app.ui.components.PrimaryButton(stringResource(R.string.set_glass_use_liquid), { askLiquid = false; viewModel.setLiquidGlass(true) }, Modifier.fillMaxWidth())
+                                                com.leftovers.app.ui.components.SecondaryButton(stringResource(R.string.set_glass_keep_frosted), { askLiquid = false }, Modifier.fillMaxWidth())
                                             }
                                         },
                                     )
                                 }
                                 if (s.liquidGlass) {
                                     Text(
-                                        "Uses more battery and graphics power. If scrolling isn't smooth on your phone, Frosted glass is lighter.",
+                                        stringResource(R.string.set_glass_liquid_note),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textSecondary,
                                         modifier = Modifier.padding(start = 6.dp, top = 6.dp),
@@ -928,33 +967,53 @@ fun SettingsScreen(
                             }
                             // Only means something with the dark theme, so it's hidden when the app is always light.
                             if (s.themeMode != ThemeMode.LIGHT && !photoBackground) {
-                                ToggleRow(Lucide.Moon, "Pure black (AMOLED)", s.pureBlack, viewModel::setPureBlack, inset = false)
+                                ToggleRow(Lucide.Moon, stringResource(R.string.set_row_pure_black), s.pureBlack, viewModel::setPureBlack, inset = false, jumpKey = "Pure black (AMOLED)")
                             }
                             Spacer(Modifier.height(12.dp))
                             LooksPicker(
                                 s,
                                 onBackdrop = viewModel::setBackdrop,
-                                onPhoto = { uri -> viewModel.setBackgroundPhoto(context, uri) { toast("Couldn't open that picture") } },
+                                onPhoto = { uri -> viewModel.setBackgroundPhoto(context, uri) { toast(openPhotoErr) } },
                                 onDim = viewModel::setPhotoDim,
                                 onBlur = viewModel::setPhotoBlur,
                                 onText = viewModel::setPhotoText,
                                 onAccent = viewModel::setAccentColor,
                             )
                             Spacer(Modifier.height(10.dp))
-                            Text("Time", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.jumpTarget("Time").padding(start = 4.dp, bottom = 8.dp))
+                            val timeTitle = stringResource(R.string.set_row_time)
+                            Text(timeTitle, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.jumpTarget("Time", timeTitle).padding(start = 4.dp, bottom = 8.dp))
+                            val timePhoneLabel = stringResource(R.string.set_time_phone)
+                            val time12Label = stringResource(R.string.set_time_12h)
+                            val time24Label = stringResource(R.string.set_time_24h)
                             SegmentedToggle(
                                 com.leftovers.app.data.TimeFormat.entries,
                                 s.timeFormat,
-                                { it.label },
+                                {
+                                    when (it) {
+                                        com.leftovers.app.data.TimeFormat.PHONE -> timePhoneLabel
+                                        com.leftovers.app.data.TimeFormat.H12 -> time12Label
+                                        com.leftovers.app.data.TimeFormat.H24 -> time24Label
+                                    }
+                                },
                                 viewModel::setTimeFormat,
                                 Modifier.fillMaxWidth(),
                             )
                             Spacer(Modifier.height(10.dp))
-                            Text("Home screen widgets", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.jumpTarget("Home screen widgets").padding(start = 4.dp, bottom = 8.dp))
+                            val widgetsTitle = stringResource(R.string.set_row_widgets)
+                            Text(widgetsTitle, style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.jumpTarget("Home screen widgets", widgetsTitle).padding(start = 4.dp, bottom = 8.dp))
+                            val widgetGlassLabel = stringResource(R.string.set_widget_style_glass)
+                            val widgetDarkLabel = stringResource(R.string.set_widget_style_dark)
+                            val widgetLightLabel = stringResource(R.string.set_widget_style_light)
                             SegmentedToggle(
                                 com.leftovers.app.data.WidgetStyle.entries,
                                 s.widgetStyle,
-                                { it.label },
+                                {
+                                    when (it) {
+                                        com.leftovers.app.data.WidgetStyle.GLASS -> widgetGlassLabel
+                                        com.leftovers.app.data.WidgetStyle.DARK -> widgetDarkLabel
+                                        com.leftovers.app.data.WidgetStyle.LIGHT -> widgetLightLabel
+                                    }
+                                },
                                 viewModel::setWidgetStyle,
                                 Modifier.fillMaxWidth(),
                             )
@@ -968,11 +1027,12 @@ fun SettingsScreen(
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             ToggleRow(
-                                Lucide.EyeOff, "Hide amounts when the app opens", s.hideAmountsOnOpen, { viewModel.setHideAmountsOnOpen(it) },
-                                detail = "Blurs your balances and the month's spent and income, for screenshots or when someone's looking. The eye on Home does it anytime.",
+                                Lucide.EyeOff, stringResource(R.string.set_row_hide_amounts), s.hideAmountsOnOpen, { viewModel.setHideAmountsOnOpen(it) },
+                                detail = stringResource(R.string.set_row_hide_amounts_detail),
+                                jumpKey = "Hide amounts when the app opens",
                             )
                             RowDivider()
-                            ToggleRow(Lucide.Lock, "App lock", s.appLock, { on ->
+                            ToggleRow(Lucide.Lock, stringResource(R.string.set_row_app_lock), s.appLock, { on ->
                                 // Without a phone screen lock, an app PIN or password is the way to lock it.
                                 if (on && !canLock(context) && passcodeKind == null) {
                                     enableLockAfterCode = true
@@ -980,30 +1040,36 @@ fun SettingsScreen(
                                 } else {
                                     viewModel.setAppLock(on)
                                 }
-                            })
+                            }, jumpKey = "App lock")
                             if (s.appLock) {
                                 RowDivider()
                                 NavRow(
                                     Lucide.Shield,
-                                    "Lock options",
+                                    stringResource(R.string.set_row_lock_options),
                                     when (passcodeKind) {
-                                        com.leftovers.app.util.AppPasscode.Kind.PIN -> "App PIN"
-                                        com.leftovers.app.util.AppPasscode.Kind.PASSWORD -> "Password"
-                                        null -> "Phone lock"
+                                        com.leftovers.app.util.AppPasscode.Kind.PIN -> stringResource(R.string.set_lock_method_pin)
+                                        com.leftovers.app.util.AppPasscode.Kind.PASSWORD -> stringResource(R.string.set_lock_method_password)
+                                        null -> stringResource(R.string.set_lock_method_phone)
                                     } + " · " + lockAfterLabel(s.lockAfterSeconds).lowercase(),
+                                    jumpKey = "Lock options",
                                 ) { showLockOptions = true }
                                 // With app lock they're blocked unless this is turned off; the Recents preview stays
                                 // blank either way where Android allows it.
                                 RowDivider()
                                 ToggleRow(
-                                    Lucide.Camera, "Block screenshots", s.blockScreenshotsLocked, viewModel::setBlockScreenshotsLocked,
-                                    detail = if (s.blockScreenshotsLocked) "Screenshots and screen recording are blocked while App lock is on"
-                                    else "Screenshots are allowed. Recent apps still hides your balances" +
-                                        if (android.os.Build.VERSION.SDK_INT < 33) " on Android 13 and later" else "",
+                                    Lucide.Camera, stringResource(R.string.set_row_block_screenshots), s.blockScreenshotsLocked, viewModel::setBlockScreenshotsLocked,
+                                    detail = if (s.blockScreenshotsLocked) {
+                                        stringResource(R.string.set_block_screenshots_on)
+                                    } else if (android.os.Build.VERSION.SDK_INT < 33) {
+                                        stringResource(R.string.set_block_screenshots_off_legacy)
+                                    } else {
+                                        stringResource(R.string.set_block_screenshots_off)
+                                    },
+                                    jumpKey = "Block screenshots",
                                 )
                             } else {
                                 RowDivider()
-                                ToggleRow(Lucide.Camera, "Block screenshots", s.blockScreenshots, viewModel::setBlockScreenshots)
+                                ToggleRow(Lucide.Camera, stringResource(R.string.set_row_block_screenshots), s.blockScreenshots, viewModel::setBlockScreenshots, jumpKey = "Block screenshots")
                             }
                         }
                     }
@@ -1018,24 +1084,24 @@ fun SettingsScreen(
                         if (editingPay) PayDetailsSheet(pay, onSave = { viewModel.setPay(it); editingPay = false }, onDismiss = { editingPay = false })
                         Column {
                             Text(
-                                "Put in the reminders you send from Money owed, so a friend pays you back in one tap: UPI opens their UPI app with the amount filled in.",
+                                stringResource(R.string.set_paid_intro),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = c.textSecondary,
                                 modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp),
                             )
-                            SectionHeader("UPI")
+                            SectionHeader(stringResource(R.string.set_paid_section_upi))
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
-                                    NavRow(Lucide.Wallet, "UPI ID", pay.upi.ifBlank { "Not added" }) { editingPay = true }
+                                    NavRow(Lucide.Wallet, stringResource(R.string.set_row_upi_id), pay.upi.ifBlank { stringResource(R.string.set_not_added) }, jumpKey = "UPI ID") { editingPay = true }
                                     if (pay.upi.isNotBlank()) {
                                         RowDivider()
-                                        NavRow(Lucide.Users, "Name on it", pay.name.ifBlank { pay.upi.substringBefore('@') }) { editingPay = true }
+                                        NavRow(Lucide.Users, stringResource(R.string.set_row_upi_name), pay.name.ifBlank { pay.upi.substringBefore('@') }, jumpKey = "Name on it") { editingPay = true }
                                     }
                                 }
                             }
-                            SectionHeader("Other ways to pay", Modifier.padding(top = 8.dp))
+                            SectionHeader(stringResource(R.string.set_paid_section_other), Modifier.padding(top = 8.dp))
                             Text(
-                                "For friends where UPI isn't used: a payment link (PayPal.me, Revolut, Wise, Venmo...) or bank details to copy.",
+                                stringResource(R.string.set_paid_other_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.textTertiary,
                                 modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
@@ -1043,11 +1109,13 @@ fun SettingsScreen(
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
                                     // One row: both are how someone without UPI pays you, and set in the same place.
+                                    val bankDetailsLabel = stringResource(R.string.set_paid_bank_details)
                                     NavRow(
                                         Lucide.ExternalLink,
-                                        "Payment link or bank details",
-                                        listOfNotNull(pay.linkHost.takeIf { it.isNotBlank() }, "bank details".takeIf { pay.bank.isNotBlank() })
-                                            .joinToString(" + ").replaceFirstChar { it.uppercase() }.ifBlank { "Not added" },
+                                        stringResource(R.string.set_row_pay_link_bank),
+                                        listOfNotNull(pay.linkHost.takeIf { it.isNotBlank() }, bankDetailsLabel.takeIf { pay.bank.isNotBlank() })
+                                            .joinToString(" + ").replaceFirstChar { it.uppercase() }.ifBlank { stringResource(R.string.set_not_added) },
+                                        jumpKey = "Payment link or bank details",
                                     ) { editingPay = true }
                                 }
                             }
@@ -1059,44 +1127,49 @@ fun SettingsScreen(
                                     com.leftovers.app.util.SharedOwed.Pay.LINK.takeIf { pay.link.isNotBlank() },
                                     com.leftovers.app.util.SharedOwed.Pay.BANK.takeIf { pay.bank.isNotBlank() },
                                 )
-                                SectionHeader("Ask to be paid by", Modifier.padding(top = 8.dp))
+                                SectionHeader(stringResource(R.string.set_paid_section_first), Modifier.padding(top = 8.dp))
+                                val optUpi = stringResource(R.string.set_paid_opt_upi)
+                                val optLink = stringResource(R.string.set_paid_opt_link)
+                                val optBank = stringResource(R.string.set_paid_opt_bank)
                                 com.leftovers.app.ui.components.SegmentedToggle(
                                     ways, pay.first.takeIf { it in ways } ?: ways.first(),
-                                    { when (it) { com.leftovers.app.util.SharedOwed.Pay.UPI -> "UPI"; com.leftovers.app.util.SharedOwed.Pay.LINK -> "Payment link"; else -> "Bank" } },
+                                    { when (it) { com.leftovers.app.util.SharedOwed.Pay.UPI -> optUpi; com.leftovers.app.util.SharedOwed.Pay.LINK -> optLink; else -> optBank } },
                                     { viewModel.setPay(pay.copy(first = it)) },
                                     Modifier.fillMaxWidth(),
                                 )
                                 Text(
-                                    "Friends see this first, as the big Pay button. The other ways are there too, for anyone who doesn't use it.",
+                                    stringResource(R.string.set_paid_first_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textTertiary,
                                     modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
                                 )
                             }
-                            SectionHeader("In reminders", Modifier.padding(top = 8.dp))
+                            SectionHeader(stringResource(R.string.set_paid_section_reminders), Modifier.padding(top = 8.dp))
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(vertical = 6.dp)) {
                                     ToggleRow(
-                                        Lucide.Wallet, "Add how to pay me", share && !pay.isEmpty,
+                                        Lucide.Wallet, stringResource(R.string.set_row_add_how_to_pay), share && !pay.isEmpty,
                                         { on -> if (pay.isEmpty) editingPay = true else viewModel.setPayShare(on) },
-                                        detail = if (pay.isEmpty) "Add your UPI ID or a payment link above first."
-                                        else "Your UPI ID, payment link or bank details, so they know how to pay you back.",
+                                        detail = if (pay.isEmpty) stringResource(R.string.set_paid_share_empty)
+                                        else stringResource(R.string.set_paid_share_detail),
+                                        jumpKey = "Add how to pay me",
                                     )
                                     RowDivider()
                                     val link by viewModel.reminderLink.collectAsStateWithLifecycle()
                                     ToggleRow(
-                                        Lucide.Link, "Add app link", link, viewModel::setReminderLink,
-                                        detail = "Shows as a preview card in chat apps. Tapping it shows what it's for, a Pay button, and adds it to their Leftovers.",
+                                        Lucide.Link, stringResource(R.string.set_row_add_app_link), link, viewModel::setReminderLink,
+                                        detail = stringResource(R.string.set_paid_app_link_detail),
+                                        jumpKey = "Add app link",
                                     )
                                 }
                             }
-                            SectionHeader("Keeping it safe", Modifier.padding(top = 8.dp))
+                            SectionHeader(stringResource(R.string.set_paid_section_safe), Modifier.padding(top = 8.dp))
                             Glass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    LiquidCost(Lucide.Shield, "Only your UPI ID is shared: never your UPI PIN, bank login or card.")
-                                    LiquidCost(Lucide.Lock, "Nobody needs your UPI PIN to pay you. If someone asks for it so they can send you money, it's a scam.")
-                                    LiquidCost(Lucide.CircleCheck, "Their UPI app shows your name before they pay, so they can check it's you.")
-                                    LiquidCost(Lucide.Link, "Payment links open only secure (https) pages, and nothing goes through a server: it's all in the message you send.")
+                                    LiquidCost(Lucide.Shield, stringResource(R.string.set_paid_safe_1))
+                                    LiquidCost(Lucide.Lock, stringResource(R.string.set_paid_safe_2))
+                                    LiquidCost(Lucide.CircleCheck, stringResource(R.string.set_paid_safe_3))
+                                    LiquidCost(Lucide.Link, stringResource(R.string.set_paid_safe_4))
                                 }
                             }
                         }
@@ -1106,21 +1179,21 @@ fun SettingsScreen(
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
-                            ToggleRow(Lucide.Repeat, "Remind me before bills", s.billReminders, { on ->
+                            ToggleRow(Lucide.Repeat, stringResource(R.string.set_row_bill_reminders), s.billReminders, { on ->
                                 if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 viewModel.setBillReminders(on)
-                            })
+                            }, jumpKey = "Remind me before bills")
                             RowDivider()
-                            ToggleRow(Lucide.Bell, "Daily reminder", s.reminderEnabled, { on ->
+                            ToggleRow(Lucide.Bell, stringResource(R.string.set_row_daily_reminder), s.reminderEnabled, { on ->
                                 if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 viewModel.setReminder(on, s.reminderMinutes)
-                            })
+                            }, jumpKey = "Daily reminder")
                             if (s.reminderEnabled) {
                                 RowDivider()
-                                NavRow(Lucide.CalendarClock, "Remind me at", Reminders.label(s.reminderMinutes, com.leftovers.app.util.LocalUse24Hour.current)) { showTime = true }
+                                NavRow(Lucide.CalendarClock, stringResource(R.string.set_row_remind_at), Reminders.label(s.reminderMinutes, com.leftovers.app.util.LocalUse24Hour.current), jumpKey = "Remind me at") { showTime = true }
                             }
                             RowDivider()
-                            ToggleRow(Lucide.Bell, "Budget alerts", s.budgetAlerts, viewModel::setBudgetAlerts)
+                            ToggleRow(Lucide.Bell, stringResource(R.string.set_row_budget_alerts), s.budgetAlerts, viewModel::setBudgetAlerts, jumpKey = "Budget alerts")
                         }
                     }
                 }
@@ -1131,77 +1204,65 @@ fun SettingsScreen(
                         Column(Modifier.padding(vertical = 6.dp)) {
                             // Before Android asks for SMS access: what is read, what is kept, and that none of it leaves the phone.
                             var smsDisclosure by rememberSaveable { mutableStateOf(false) }
-                            ToggleRow(Lucide.Smartphone, "Detect bank SMS", s.smsDetection, { on ->
+                            ToggleRow(Lucide.Smartphone, stringResource(R.string.set_row_detect_sms), s.smsDetection, { on ->
                                 when {
                                     !on -> viewModel.setSmsDetection(false)
                                     androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED -> viewModel.setSmsDetection(true)
                                     else -> smsDisclosure = true
                                 }
-                            })
+                            }, jumpKey = "Detect bank SMS")
                             if (smsDisclosure) {
                                 GlassAlertDialog(
                                     onDismissRequest = { smsDisclosure = false },
-                                    title = { Text("Read bank SMS?") },
+                                    title = { Text(stringResource(R.string.set_sms_dialog_title)) },
                                     text = {
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Text(
-                                                "Leftovers reads SMS as they arrive, to spot payments from your bank and suggest them as entries.",
-                                                color = c.textSecondary,
-                                            )
-                                            Text(
-                                                "From a bank payment it keeps only the amount, the shop, the date, the sender, the last digits of the account and the balance it shows. The message itself is never saved, and other texts are ignored.",
-                                                color = c.textSecondary,
-                                            )
-                                            Text(
-                                                "Everything is read on this phone. No SMS is sent anywhere or shared with anyone.",
-                                                color = c.textSecondary,
-                                            )
+                                            Text(stringResource(R.string.set_sms_dialog_body1), color = c.textSecondary)
+                                            Text(stringResource(R.string.set_sms_dialog_body2), color = c.textSecondary)
+                                            Text(stringResource(R.string.set_sms_dialog_body3), color = c.textSecondary)
                                         }
                                     },
                                     confirmButton = {
                                         TextButton(onClick = { smsDisclosure = false; smsPermission.launch(Manifest.permission.RECEIVE_SMS) }) {
-                                            Text("Continue", color = c.textPrimary)
+                                            Text(stringResource(R.string.common_continue), color = c.textPrimary)
                                         }
                                     },
-                                    dismissButton = { TextButton(onClick = { smsDisclosure = false }) { Text("Not now", color = c.textSecondary) } },
+                                    dismissButton = { TextButton(onClick = { smsDisclosure = false }) { Text(stringResource(R.string.common_not_now), color = c.textSecondary) } },
                                 )
                             }
                             // With bank SMS read: small spending can go straight in, up to an amount of the user's choosing.
                             if (s.smsDetection) {
                                 RowDivider()
-                                ToggleRow(Lucide.Zap, "Add small payments automatically", s.smsAutoAdd, viewModel::setSmsAutoAdd)
+                                ToggleRow(Lucide.Zap, stringResource(R.string.set_row_sms_auto_add), s.smsAutoAdd, viewModel::setSmsAutoAdd, jumpKey = "Add small payments automatically")
                                 if (s.smsAutoAdd) {
                                     var editingMax by rememberSaveable { mutableStateOf(false) }
                                     RowDivider()
-                                    NavRow(Lucide.Coins, "Up to", money.format(s.smsAutoMaxMinor)) { editingMax = true }
+                                    NavRow(Lucide.Coins, stringResource(R.string.set_row_sms_up_to), money.format(s.smsAutoMaxMinor), jumpKey = "Up to") { editingMax = true }
                                     if (editingMax) {
                                         // Empty, with the amount now in its label: typing replaces it rather than adding to its front.
                                         var typed by rememberSaveable { mutableStateOf("") }
                                         val minor = com.leftovers.app.util.AmountInput.toMinor(typed) ?: 0L
                                         GlassAlertDialog(
                                             onDismissRequest = { editingMax = false },
-                                            title = { Text("Add automatically up to") },
+                                            title = { Text(stringResource(R.string.set_sms_max_title)) },
                                             text = {
                                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    Text(
-                                                        "Payments from bank SMS up to this amount are added right away. Bigger ones, and money coming in, still wait on Home for you to check.",
-                                                        color = c.textSecondary,
-                                                    )
-                                                    MoneyField(typed, { typed = it }, label = "Amount (now ${money.format(s.smsAutoMaxMinor)})")
+                                                    Text(stringResource(R.string.set_sms_max_body), color = c.textSecondary)
+                                                    MoneyField(typed, { typed = it }, label = stringResource(R.string.set_sms_max_label, money.format(s.smsAutoMaxMinor)))
                                                 }
                                             },
                                             confirmButton = {
                                                 TextButton(enabled = minor > 0, onClick = { viewModel.setSmsAutoMax(minor); editingMax = false }) {
-                                                    Text("Save", color = if (minor > 0) c.textPrimary else c.textTertiary)
+                                                    Text(stringResource(R.string.common_save), color = if (minor > 0) c.textPrimary else c.textTertiary)
                                                 }
                                             },
-                                            dismissButton = { TextButton(onClick = { editingMax = false }) { Text("Cancel", color = c.textSecondary) } },
+                                            dismissButton = { TextButton(onClick = { editingMax = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
                                         )
                                     }
                                 }
                             }
                             RowDivider()
-                            ToggleRow(Lucide.Bell, "Detect payment apps", s.appNotifications && notificationAccess, { on ->
+                            ToggleRow(Lucide.Bell, stringResource(R.string.set_row_detect_apps), s.appNotifications && notificationAccess, { on ->
                                 viewModel.setAppNotifications(on)
                                 if (on && !notificationAccess) {
                                     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1213,28 +1274,39 @@ fun SettingsScreen(
                                     runCatching { context.startActivity(intent) }
                                         .onFailure { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } }
                                 }
-                            })
+                            }, jumpKey = "Detect payment apps")
                             if (s.appNotifications && notificationAccess) {
                                 RowDivider()
                                 val apps by (context.applicationContext as com.leftovers.app.LeftoversApp).container.paymentApps.apps.collectAsStateWithLifecycle()
                                 val reading = apps.count { it.read }
-                                NavRow(Lucide.Smartphone, "Payment apps", "$reading ${if (reading == 1) "app" else "apps"}") { showPaymentApps = true }
+                                NavRow(
+                                    Lucide.Smartphone,
+                                    stringResource(R.string.set_row_payment_apps),
+                                    stringResource(if (reading == 1) R.string.set_apps_count_one else R.string.set_apps_count_many, reading),
+                                    jumpKey = "Payment apps",
+                                ) { showPaymentApps = true }
                             }
                             RowDivider()
-                            NavRow(Lucide.Mail, "Detect payments in email", emailConnection?.address ?: "Off") { showEmail = true }
+                            NavRow(Lucide.Mail, stringResource(R.string.set_row_detect_email), emailConnection?.address ?: stringResource(R.string.set_off), jumpKey = "Detect payments in email") { showEmail = true }
                             // Whatever reads payments, bank messages, payment apps or email, uses the keywords (#103).
                             if (s.smsDetection || s.appNotifications || emailConnection != null) {
                                 RowDivider()
-                                NavRow(Lucide.Tag, "Detection keywords", if (s.detectionKeywords.isEmpty()) "Test a message" else "${s.detectionKeywords.size} added") { showKeywords = true }
+                                NavRow(
+                                    Lucide.Tag,
+                                    stringResource(R.string.set_row_detection_keywords),
+                                    if (s.detectionKeywords.isEmpty()) stringResource(R.string.set_keywords_test)
+                                    else stringResource(R.string.set_keywords_added, s.detectionKeywords.size),
+                                    jumpKey = "Detection keywords",
+                                ) { showKeywords = true }
                             }
                         }
                     }
                     if (s.appNotifications) {
                         Text(
                             if (notificationAccess) {
-                                "Reads only notifications from ${com.leftovers.app.util.PaymentApps.names.values.joinToString(", ")}, and only a fingerprint of each is kept. Offers and reminders are skipped."
+                                stringResource(R.string.set_detect_apps_note_on, com.leftovers.app.util.PaymentApps.names.values.joinToString(", "))
                             } else {
-                                "Turn on notification access for Leftovers in the screen that opened, then come back."
+                                stringResource(R.string.set_detect_apps_note_off)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textSecondary,
@@ -1243,8 +1315,8 @@ fun SettingsScreen(
                     }
                     if (s.smsDetection) {
                         Text(
-                            if (s.smsAutoAdd) "Payments up to ${money.format(s.smsAutoMaxMinor)} are added as they come; bigger ones show up on Home for you to confirm. Messages never leave the phone."
-                            else "New debit messages from your bank show up on Home for you to confirm. Nothing is added without your tap, and messages never leave the phone.",
+                            if (s.smsAutoAdd) stringResource(R.string.set_detect_sms_note_auto, money.format(s.smsAutoMaxMinor))
+                            else stringResource(R.string.set_detect_sms_note_manual),
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textTertiary,
                             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
@@ -1257,20 +1329,45 @@ fun SettingsScreen(
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
-                            NavRow(Lucide.Coins, "Currency", "${money.currency.displayName} (${money.symbol})") { showCurrency = true }
+                            val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+                            val currentLang = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                val lm = context.getSystemService(android.app.LocaleManager::class.java)
+                                val locales = lm?.applicationLocales
+                                if (locales == null || locales.isEmpty) "" else locales[0].language
+                            } else {
+                                locale.language
+                            }
+                            NavRow(
+                                Lucide.Globe,
+                                stringResource(R.string.settings_language_title),
+                                when (currentLang) {
+                                    "es" -> stringResource(R.string.settings_language_es)
+                                    "en" -> stringResource(R.string.settings_language_en)
+                                    else -> stringResource(R.string.settings_language_system)
+                                },
+                                jumpKey = "Language",
+                            ) { showLanguage = true }
+                            RowDivider()
+                            val currencyDisplayName = money.currency.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
+                            NavRow(Lucide.Coins, stringResource(R.string.set_row_currency), "$currencyDisplayName (${money.symbol})", jumpKey = "Currency") { showCurrency = true }
                             RowDivider()
                             // Balances, totals and Safe to spend are rounded to whole units unless this is on (#88).
-                            ToggleRow(Lucide.Banknote, "Show exact amounts", s.exactAmounts, viewModel::setExactAmounts)
+                            ToggleRow(Lucide.Banknote, stringResource(R.string.set_row_exact_amounts), s.exactAmounts, viewModel::setExactAmounts, jumpKey = "Show exact amounts")
                             RowDivider()
-                            ToggleRow(Lucide.Split, "Show a split bill as one entry", s.splitsAsOneBill, viewModel::setSplitsAsOneBill)
+                            ToggleRow(Lucide.Split, stringResource(R.string.set_row_split_bill), s.splitsAsOneBill, viewModel::setSplitsAsOneBill, jumpKey = "Show a split bill as one entry")
                             RowDivider()
                             // A tap for every button, clicks as dials turn, a chime when saved; never with the ringer off.
-                            ToggleRow(Lucide.Volume2, "Sounds", s.sounds, viewModel::setSounds, detail = "A soft tap for every touch, clicks as dials turn, a chime when saved. Only with the ringer on")
+                            ToggleRow(Lucide.Volume2, stringResource(R.string.set_row_sounds), s.sounds, viewModel::setSounds, detail = stringResource(R.string.set_row_sounds_detail), jumpKey = "Sounds")
                             androidx.compose.animation.AnimatedVisibility(s.sounds) {
+                                val soundLevels = listOf(
+                                    stringResource(R.string.set_sound_quiet),
+                                    stringResource(R.string.set_sound_normal),
+                                    stringResource(R.string.set_sound_loud),
+                                )
                                 com.leftovers.app.ui.components.ChoiceRail(
                                     listOf(0, 1, 2),
                                     s.soundLevel,
-                                    { listOf("Quiet", "Normal", "Loud")[it] },
+                                    { soundLevels[it] },
                                     { level ->
                                         viewModel.setSoundLevel(level)
                                         // A moment later, the save's chime at the new level, so the choice can be heard.
@@ -1283,13 +1380,18 @@ fun SettingsScreen(
                                 )
                             }
                             RowDivider()
-                            ToggleRow(Lucide.Vibrate, "Haptic feedback", s.haptics, viewModel::setHaptics, detail = "A tick you feel as dials turn, things are chosen and saved")
+                            ToggleRow(Lucide.Vibrate, stringResource(R.string.set_row_haptics), s.haptics, viewModel::setHaptics, detail = stringResource(R.string.set_row_haptics_detail), jumpKey = "Haptic feedback")
                             androidx.compose.animation.AnimatedVisibility(s.haptics) {
                                 val view = androidx.compose.ui.platform.LocalView.current
+                                val hapticLevels = listOf(
+                                    stringResource(R.string.set_haptic_low),
+                                    stringResource(R.string.set_haptic_medium),
+                                    stringResource(R.string.set_haptic_high),
+                                )
                                 com.leftovers.app.ui.components.ChoiceRail(
                                     listOf(0, 1, 2),
                                     s.hapticLevel,
-                                    { listOf("Low", "Medium", "High")[it] },
+                                    { hapticLevels[it] },
                                     { level ->
                                         viewModel.setHapticLevel(level)
                                         // A moment later, a sample at the new strength, so the choice can be judged.
@@ -1303,9 +1405,9 @@ fun SettingsScreen(
                             }
 
                             RowDivider()
-                            NavRow(Lucide.Tag, "Categories", null, onManageCategories)
+                            NavRow(Lucide.Tag, stringResource(R.string.set_row_categories), null, jumpKey = "Categories", onClick = onManageCategories)
                             RowDivider()
-                            NavRow(Lucide.Wallet, "Accounts", "Cash, bank, cards, loans, investments", onOpenAccounts)
+                            NavRow(Lucide.Wallet, stringResource(R.string.set_row_accounts), stringResource(R.string.set_row_accounts_value), jumpKey = "Accounts", onClick = onOpenAccounts)
                         }
                     }
                 }
@@ -1315,44 +1417,47 @@ fun SettingsScreen(
                 item {
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
-                            NavRow(Lucide.Download, "Back up", "To a file or Google Drive") {
+                            NavRow(Lucide.Download, stringResource(R.string.set_row_backup), stringResource(R.string.set_row_backup_value), jumpKey = "Back up") {
                                 createBackup.launch("leftovers-backup-${java.time.LocalDate.now()}.json")
                             }
                             RowDivider()
-                            NavRow(Lucide.Repeat, "Restore", "From a backup file") { openBackup.launch(arrayOf("application/json", "*/*")) }
+                            NavRow(Lucide.Repeat, stringResource(R.string.set_row_restore), stringResource(R.string.set_row_restore_value), jumpKey = "Restore") { openBackup.launch(arrayOf("application/json", "*/*")) }
                             RowDivider()
-                            NavRow(Lucide.History, "Deleted entries", if (deletedCount == 0) "None" else "$deletedCount", onOpenDeleted)
+                            NavRow(Lucide.History, stringResource(R.string.set_row_deleted), if (deletedCount == 0) stringResource(R.string.common_none) else "$deletedCount", jumpKey = "Deleted entries", onClick = onOpenDeleted)
                             RowDivider()
-                            ToggleRow(Lucide.CalendarClock, "Automatic backup", s.autoBackupDir != null, { on ->
+                            ToggleRow(Lucide.CalendarClock, stringResource(R.string.set_row_auto_backup), s.autoBackupDir != null, { on ->
                                 if (on) pickBackupFolder.launch(null) else viewModel.disableAutoBackup(context, s.autoBackupDir)
-                            })
+                            }, jumpKey = "Automatic backup")
                             if (s.autoBackupDir != null) {
+                                val freqDaily = stringResource(R.string.set_freq_daily)
+                                val freqWeekly = stringResource(R.string.set_freq_weekly)
+                                val freqMonthly = stringResource(R.string.set_freq_monthly)
                                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SegmentedToggle(listOf(1, 7, 30), s.autoBackupDays, { if (it == 1) "Daily" else if (it == 7) "Weekly" else "Monthly" }, { viewModel.setAutoBackupDays(it) }, Modifier.fillMaxWidth())
-                                    Text("Backup files to keep", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
+                                    SegmentedToggle(listOf(1, 7, 30), s.autoBackupDays, { if (it == 1) freqDaily else if (it == 7) freqWeekly else freqMonthly }, { viewModel.setAutoBackupDays(it) }, Modifier.fillMaxWidth())
+                                    Text(stringResource(R.string.set_backup_files_keep), style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 6.dp))
                                     SegmentedToggle(listOf(1, 2, 3, 4, 5), s.autoBackupKeep, { it.toString() }, { viewModel.setAutoBackupKeep(it) }, Modifier.fillMaxWidth())
                                     // The last try failed: say why, until a backup works again.
                                     s.autoBackupError?.let { problem ->
-                                        Text("Last automatic backup failed: $problem", style = MaterialTheme.typography.bodySmall, color = c.negative, modifier = Modifier.padding(start = 6.dp))
+                                        Text(stringResource(R.string.set_auto_backup_failed, problem), style = MaterialTheme.typography.bodySmall, color = c.negative, modifier = Modifier.padding(start = 6.dp))
                                     }
                                 }
                             }
                             if (s.autoBackupDir != null) {
                                 RowDivider()
-                                NavRow(Lucide.Download, "Back up now", "To the chosen folder") { viewModel.backUpNow(context) { toast(it) } }
+                                NavRow(Lucide.Download, stringResource(R.string.set_row_backup_now), stringResource(R.string.set_row_backup_now_value), jumpKey = "Back up now") { viewModel.backUpNow(context) { toast(it) } }
                             }
                             RowDivider()
-                            ToggleRow(Lucide.Camera, "Include photos in backups", s.backupPhotos, { viewModel.setBackupPhotos(it) })
+                            ToggleRow(Lucide.Camera, stringResource(R.string.set_row_backup_photos), s.backupPhotos, { viewModel.setBackupPhotos(it) }, jumpKey = "Include photos in backups")
                             RowDivider()
-                            ToggleRow(Lucide.Lock, "Password-protect backups", passwordSet, { on ->
+                            ToggleRow(Lucide.Lock, stringResource(R.string.set_row_backup_password), passwordSet, { on ->
                                 if (on) setPassword = true else viewModel.setBackupPassword(null)
-                            })
+                            }, jumpKey = "Password-protect backups")
                             RowDivider()
-                            NavRow(Lucide.ReceiptText, "Export to CSV", "Excel, Sheets") {
-                                viewModel.export(context) { scope.launch { snackbar.showSnackbar("Nothing to export yet") } }
+                            NavRow(Lucide.ReceiptText, stringResource(R.string.set_row_export_csv), stringResource(R.string.set_row_export_csv_value), jumpKey = "Export to CSV") {
+                                viewModel.export(context) { scope.launch { snackbar.showSnackbar(exportEmptyMsg) } }
                             }
                             RowDivider()
-                            NavRow(Lucide.Download, "Import entries", "Statements, other apps") {
+                            NavRow(Lucide.Download, stringResource(R.string.set_row_import), stringResource(R.string.set_row_import_value), jumpKey = "Import entries") {
                                 openCsv.launch(
                                     arrayOf(
                                         "text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream",
@@ -1370,55 +1475,72 @@ fun SettingsScreen(
                                     it.toLocalDate().friendlyLabel() + " · " + it.toLocalTime().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
                                 }
                                 ListRow(
-                                    "Imported $whenText",
-                                    subtitle = "${b.count} entries · ${money.format(b.spent)} spent" + if (b.received > 0) " · ${money.format(b.received)} received" else "",
+                                    stringResource(R.string.set_imported_when, whenText),
+                                    subtitle = if (b.received > 0) {
+                                        stringResource(R.string.set_imported_subtitle_both, b.count, money.format(b.spent), money.format(b.received))
+                                    } else {
+                                        stringResource(R.string.set_imported_subtitle_spent, b.count, money.format(b.spent))
+                                    },
                                     leading = { IconTile(Lucide.History, c.textSecondary, size = 38.dp) },
-                                    trailing = { Text("Remove", style = MaterialTheme.typography.labelLarge, color = c.negative) },
+                                    trailing = { Text(stringResource(R.string.common_remove), style = MaterialTheme.typography.labelLarge, color = c.negative) },
                                     onClick = { removing = b },
                                 )
                             }
                             removing?.let { b ->
                                 GlassAlertDialog(
                                     onDismissRequest = { removing = null },
-                                    title = { Text("Remove this import?") },
-                                    text = { Text("Its ${b.count} entries go to Deleted entries, where they can be restored.", color = c.textSecondary) },
+                                    title = { Text(stringResource(R.string.set_remove_import_title)) },
+                                    text = { Text(stringResource(R.string.set_remove_import_body, b.count), color = c.textSecondary) },
                                     confirmButton = {
                                         androidx.compose.material3.TextButton(onClick = {
                                             removing = null
-                                            viewModel.removeImport(b) { n -> scope.launch { snackbar.showSnackbar("Removed $n entries") } }
-                                        }) { Text("Remove", color = c.negative) }
+                                            viewModel.removeImport(b) { n ->
+                                                scope.launch {
+                                                    snackbar.showSnackbar(resources.getString(if (n == 1) R.string.set_removed_entries_one else R.string.set_removed_entries_many, n))
+                                                }
+                                            }
+                                        }) { Text(stringResource(R.string.common_remove), color = c.negative) }
                                     },
-                                    dismissButton = { androidx.compose.material3.TextButton(onClick = { removing = null }) { Text("Cancel", color = c.textSecondary) } },
+                                    dismissButton = { androidx.compose.material3.TextButton(onClick = { removing = null }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
                                 )
                             }
                             RowDivider()
                             ListRow(
-                                "Delete all entries",
+                                stringResource(R.string.set_row_delete_all),
                                 leading = { IconTile(Lucide.Trash2, c.negative, size = 38.dp) },
                                 onClick = { confirmWipe = true },
                             )
                             RowDivider()
                             ListRow(
-                                "Reset app",
-                                subtitle = "Erase everything and start fresh",
+                                stringResource(R.string.set_row_reset_app),
+                                subtitle = stringResource(R.string.set_row_reset_app_subtitle),
                                 leading = { IconTile(Lucide.RotateCcw, c.negative, size = 38.dp) },
                                 onClick = { confirmReset = true },
                             )
                         }
                     }
                     if (s.autoBackupDir != null || passwordSet || s.backupPhotos) {
+                        val every = when (s.autoBackupDays) {
+                            1 -> stringResource(R.string.set_every_day)
+                            30 -> stringResource(R.string.set_every_month)
+                            else -> stringResource(R.string.set_every_week)
+                        }
+                        val kept = if (s.autoBackupKeep == 1) stringResource(R.string.set_keep_latest) else stringResource(R.string.set_keep_last_n, s.autoBackupKeep)
+                        val autoNote = if (s.autoBackupDir == null) null else {
+                            val base = stringResource(R.string.set_auto_backup_note, every, kept)
+                            if (s.autoBackupLast > 0) {
+                                val at = java.time.Instant.ofEpochMilli(s.autoBackupLast).atZone(java.time.ZoneId.systemDefault())
+                                val formattedTime = at.toLocalTime().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+                                base + " " + stringResource(R.string.set_auto_backup_last, at.toLocalDate().friendlyLabel(), formattedTime)
+                            } else {
+                                base
+                            }
+                        }
                         Text(
                             listOfNotNull(
-                                if (s.autoBackupDir == null) null else {
-                                    val every = when (s.autoBackupDays) { 1 -> "every day"; 30 -> "every month"; else -> "every week" }
-                                    val kept = if (s.autoBackupKeep == 1) "only the latest" else "the last ${s.autoBackupKeep}"
-                                    "Saves a backup to your chosen folder $every and keeps $kept." + if (s.autoBackupLast > 0) {
-                                        val at = java.time.Instant.ofEpochMilli(s.autoBackupLast).atZone(java.time.ZoneId.systemDefault())
-                                        " Last automatic backup: ${at.toLocalDate().friendlyLabel()}, ${at.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}."
-                                    } else ""
-                                },
-                                if (s.backupPhotos) "Receipt and Money owed photos are included (up to 40 MB of photos; past that they're left out)." else null,
-                                if (passwordSet) "New backups are encrypted. Restoring one needs the password, and it can't be recovered if forgotten." else null,
+                                autoNote,
+                                if (s.backupPhotos) stringResource(R.string.set_backup_photos_note) else null,
+                                if (passwordSet) stringResource(R.string.set_backup_password_note) else null,
                             ).joinToString(" "),
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textTertiary,
@@ -1433,34 +1555,36 @@ fun SettingsScreen(
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             val syncOn = s.syncDir != null || s.syncServer != null
-                            ToggleRow(Lucide.Smartphone, "Sync between devices", syncOn, { on ->
+                            ToggleRow(Lucide.Smartphone, stringResource(R.string.set_row_sync), syncOn, { on ->
                                 if (on) chooseSync = true else viewModel.disableSync(context, s.syncDir)
-                            })
+                            }, jumpKey = "Sync between devices")
                             if (syncOn) {
                                 RowDivider()
                                 NavRow(
                                     if (s.syncServer != null) Lucide.Globe else Lucide.Folder,
-                                    if (s.syncServer != null) "Server" else "Folder",
-                                    s.syncServer?.removePrefix("https://")?.substringBefore('/') ?: "Chosen folder",
+                                    if (s.syncServer != null) stringResource(R.string.set_sync_server) else stringResource(R.string.set_sync_folder),
+                                    s.syncServer?.removePrefix("https://")?.substringBefore('/') ?: stringResource(R.string.set_sync_chosen_folder),
                                 ) { chooseSync = true }
                                 RowDivider()
                                 NavRow(
                                     Lucide.Repeat,
-                                    "Sync now",
+                                    stringResource(R.string.set_row_sync_now),
                                     if (s.syncLast > 0) {
                                         val at = java.time.Instant.ofEpochMilli(s.syncLast).atZone(java.time.ZoneId.systemDefault())
-                                        "${at.toLocalDate().friendlyLabel()}, ${at.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}"
-                                    } else "Not synced yet",
+                                        "${at.toLocalDate().friendlyLabel()}, ${at.toLocalTime().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))}"
+                                    } else stringResource(R.string.set_sync_not_yet),
+                                    jumpKey = "Sync now",
                                 ) { viewModel.syncNow(context) { toast(it) } }
                             }
                         }
                     }
                     Text(
                         if (s.syncDir == null && s.syncServer == null) {
-                            "Keep your phones in step with no account: use a folder that Syncthing or Nextcloud's app keeps the same on each phone, or your own WebDAV server, and choose the same one on every phone."
+                            stringResource(R.string.set_sync_note_off)
                         } else {
-                            "Each phone keeps its data there and merges in the others' when the app opens and every few hours. Entries deleted or changed on one phone are removed on the others; Money owed, goals and subscriptions are only added." +
-                                if (passwordSet) " Files are encrypted with your backup password; use the same one on every phone." else " Set a backup password to keep these files encrypted."
+                            stringResource(R.string.set_sync_note_on) + " " +
+                                if (passwordSet) stringResource(R.string.set_sync_note_encrypted)
+                                else stringResource(R.string.set_sync_note_unencrypted)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textTertiary,
@@ -1475,17 +1599,17 @@ fun SettingsScreen(
                     Glass(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             // Opens GitHub's issue forms (bug report or feature request) in the browser.
-                            NavRow(Lucide.MessageCircle, "Report a problem or suggest an idea", "GitHub") {
+                            NavRow(Lucide.MessageCircle, stringResource(R.string.set_row_report_bug), "GitHub", jumpKey = "Report a problem or suggest an idea") {
                                 uriHandler.openUri("https://github.com/saisaharsh3/Leftovers/issues/new/choose")
                             }
                             RowDivider()
                             // Off unless turned on: F-Droid and Obtainium already update the app.
-                            ToggleRow(Lucide.Bell, "Tell me about new versions", s.updateCheck, { on ->
+                            ToggleRow(Lucide.Bell, stringResource(R.string.set_row_update_notify), s.updateCheck, { on ->
                                 viewModel.setUpdateCheck(on)
                                 if (on && android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            })
+                            }, jumpKey = "Tell me about new versions")
                             RowDivider()
-                            NavRow(Lucide.Download, "Check for a new version", null) { viewModel.checkForUpdate(context) { toast(it) } }
+                            NavRow(Lucide.Download, stringResource(R.string.set_row_check_update), null, jumpKey = "Check for a new version") { viewModel.checkForUpdate(context) { toast(it) } }
                         }
                     }
                 }
@@ -1500,14 +1624,14 @@ fun SettingsScreen(
                         Icon(Lucide.Lock, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
                         val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
-                        val where = if (s.syncDir != null || s.syncServer != null) "Stored on your devices only" else "Stored only on this device"
-                        Text("$where · Leftovers $version", style = MaterialTheme.typography.bodySmall, color = c.textTertiary, textAlign = TextAlign.Center)
+                        val where = if (s.syncDir != null || s.syncServer != null) stringResource(R.string.set_about_stored_devices) else stringResource(R.string.set_about_stored_device)
+                        Text(stringResource(R.string.set_about_footer, where, version), style = MaterialTheme.typography.bodySmall, color = c.textTertiary, textAlign = TextAlign.Center)
                     }
                 }
                 item {
                     val uriHandler = LocalUriHandler.current
                     Text(
-                        "Made by C. Sai Saharsh · GitHub",
+                        stringResource(R.string.set_about_made_by),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textTertiary,
                         textAlign = TextAlign.Center,
@@ -1526,6 +1650,13 @@ fun SettingsScreen(
         if (showEmail) EmailSetupSheet(onDismiss = { showEmail = false })
         if (showKeywords) DetectionSheet(s.detectionKeywords, viewModel::setDetectionKeywords, onDismiss = { showKeywords = false })
 
+        if (showLanguage) {
+            LanguagePickerSheet(
+                context = context,
+                onDismiss = { showLanguage = false },
+            )
+        }
+
         if (showCurrency) {
             CurrencyPickerSheet(
                 selected = s.currencyCode,
@@ -1542,37 +1673,40 @@ fun SettingsScreen(
                 onDismissRequest = { pendingRestore = null },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("Restore this backup?") },
+                title = { Text(stringResource(R.string.set_restore_dialog_title)) },
                 text = {
                     fun restore(keep: Boolean) {
                         pendingRestore = null
                         restoreKeeps = keep
                         viewModel.restoreFrom(
+                            context,
                             uri,
                             keep = keep,
                             onNeedPassword = { wrong -> lockedRestore = uri to wrong },
                             // Not a backup, but maybe a statement or another app's export: offer its entries instead.
                             onNotBackup = {
-                                viewModel.readCsv(context, uri, onNeedPassword = { wrong -> lockedPdf = uri to wrong }) { message -> toast("That isn't a Leftovers backup. $message") }
+                                viewModel.readCsv(context, uri, onNeedPassword = { wrong -> lockedPdf = uri to wrong }) { message ->
+                                    toast(resources.getString(R.string.set_err_not_backup, message))
+                                }
                             },
                         ) { toast(it) }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            "Keep what's in the app and add the backup's entries (any already here aren't added twice), or replace everything with the backup.",
+                            stringResource(R.string.set_restore_dialog_body),
                             color = c.textSecondary,
                         )
-                        PrimaryButton("Keep mine and add the backup", { restore(keep = true) }, Modifier.fillMaxWidth())
-                        SecondaryButton("Replace everything", { restore(keep = false) }, Modifier.fillMaxWidth())
+                        PrimaryButton(stringResource(R.string.set_restore_keep_and_add), { restore(keep = true) }, Modifier.fillMaxWidth())
+                        SecondaryButton(stringResource(R.string.set_restore_replace_all), { restore(keep = false) }, Modifier.fillMaxWidth())
                         Text(
-                            "Replacing removes what's in the app now, including its settings.",
+                            stringResource(R.string.set_restore_replace_warning),
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textTertiary,
                         )
                     }
                 },
                 confirmButton = {},
-                dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
 
@@ -1582,25 +1716,25 @@ fun SettingsScreen(
                 onDismissRequest = { lockedPdf = null },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("This statement has a password") },
+                title = { Text(stringResource(R.string.set_pdf_password_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Banks usually set it to something like your date of birth or customer ID; the email or the bank's website says which. It's only used to open the file on this phone.",
+                            stringResource(R.string.set_pdf_password_body),
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.textSecondary,
                         )
-                        GlassTextField(typed, { typed = it }, placeholder = "Password", password = true)
-                        if (wrong) Text("That password didn't work", style = MaterialTheme.typography.bodySmall, color = c.negative)
+                        GlassTextField(typed, { typed = it }, placeholder = stringResource(R.string.set_password_placeholder), password = true)
+                        if (wrong) Text(stringResource(R.string.set_password_wrong), style = MaterialTheme.typography.bodySmall, color = c.negative)
                     }
                 },
                 confirmButton = {
                     TextButton(enabled = typed.isNotEmpty(), onClick = {
                         lockedPdf = null
                         viewModel.readCsv(context, uri, typed, onNeedPassword = { w -> lockedPdf = uri to w }) { toast(it) }
-                    }) { Text("Open", color = c.textPrimary) }
+                    }) { Text(stringResource(R.string.set_open), color = c.textPrimary) }
                 },
-                dismissButton = { TextButton(onClick = { lockedPdf = null }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { lockedPdf = null }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
 
@@ -1610,20 +1744,20 @@ fun SettingsScreen(
                 onDismissRequest = { lockedRestore = null },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("This backup has a password") },
+                title = { Text(stringResource(R.string.set_backup_locked_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassTextField(typed, { typed = it }, placeholder = "Password", password = true)
-                        if (wrong) Text("That password didn't work", style = MaterialTheme.typography.bodySmall, color = c.negative)
+                        GlassTextField(typed, { typed = it }, placeholder = stringResource(R.string.set_password_placeholder), password = true)
+                        if (wrong) Text(stringResource(R.string.set_password_wrong), style = MaterialTheme.typography.bodySmall, color = c.negative)
                     }
                 },
                 confirmButton = {
                     TextButton(enabled = typed.isNotEmpty(), onClick = {
                         lockedRestore = null
-                        viewModel.restoreFrom(uri, typed, keep = restoreKeeps, onNeedPassword = { w -> lockedRestore = uri to w }) { toast(it) }
-                    }) { Text("Restore", color = c.textPrimary) }
+                        viewModel.restoreFrom(context, uri, typed, keep = restoreKeeps, onNeedPassword = { w -> lockedRestore = uri to w }) { toast(it) }
+                    }) { Text(stringResource(R.string.set_row_restore), color = c.textPrimary) }
                 },
-                dismissButton = { TextButton(onClick = { lockedRestore = null }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { lockedRestore = null }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
 
@@ -1632,21 +1766,21 @@ fun SettingsScreen(
                 onDismissRequest = { chooseSync = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("Sync through") },
+                title = { Text(stringResource(R.string.set_sync_through_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ListRow("A folder", subtitle = "Syncthing, Nextcloud app, any synced folder", leading = { IconTile(Lucide.Folder, c.textPrimary, size = 38.dp) }) {
+                        ListRow(stringResource(R.string.set_sync_opt_folder), subtitle = stringResource(R.string.set_sync_opt_folder_sub), leading = { IconTile(Lucide.Folder, c.textPrimary, size = 38.dp) }) {
                             chooseSync = false
                             pickSyncFolder.launch(null)
                         }
-                        ListRow("My WebDAV server", subtitle = "Nextcloud, ownCloud, any WebDAV", leading = { IconTile(Lucide.Globe, c.textPrimary, size = 38.dp) }) {
+                        ListRow(stringResource(R.string.set_sync_opt_webdav), subtitle = stringResource(R.string.set_sync_opt_webdav_sub), leading = { IconTile(Lucide.Globe, c.textPrimary, size = 38.dp) }) {
                             chooseSync = false
                             syncServerForm = true
                         }
                     }
                 },
                 confirmButton = {},
-                dismissButton = { TextButton(onClick = { chooseSync = false }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { chooseSync = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
 
@@ -1662,25 +1796,25 @@ fun SettingsScreen(
                     Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("WebDAV server", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-                    GlassTextField(url, { url = it.trim(); error = null }, placeholder = "https://", label = "Folder address", keyboardType = KeyboardType.Uri)
+                    Text(stringResource(R.string.set_webdav_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+                    GlassTextField(url, { url = it.trim(); error = null }, placeholder = "https://", label = stringResource(R.string.set_webdav_folder_label), keyboardType = KeyboardType.Uri)
                     Text(
-                        "For Nextcloud: https://your-server/remote.php/dav/files/your-name/Leftovers",
+                        stringResource(R.string.set_webdav_nextcloud_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textTertiary,
                         modifier = Modifier.padding(start = 6.dp),
                     )
-                    GlassTextField(user, { user = it.trim(); error = null }, placeholder = "Your user name", label = "User name", keyboardType = KeyboardType.Email)
-                    GlassTextField(pass, { pass = it; error = null }, placeholder = "Password", label = "Password", password = true)
+                    GlassTextField(user, { user = it.trim(); error = null }, placeholder = stringResource(R.string.set_webdav_user_placeholder), label = stringResource(R.string.set_webdav_user_label), keyboardType = KeyboardType.Email)
+                    GlassTextField(pass, { pass = it; error = null }, placeholder = stringResource(R.string.set_password_placeholder), label = stringResource(R.string.set_password_placeholder), password = true)
                     Text(
-                        "With Nextcloud, make an app password in Settings › Security, so this phone can be signed out on its own. It's kept encrypted on this phone.",
+                        stringResource(R.string.set_webdav_app_pass_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textTertiary,
                         modifier = Modifier.padding(start = 6.dp),
                     )
                     error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.negative, modifier = Modifier.padding(start = 6.dp)) }
                     PrimaryButton(
-                        if (busy) "Connecting…" else "Connect",
+                        if (busy) stringResource(R.string.set_webdav_connecting) else stringResource(R.string.set_webdav_connect),
                         {
                             busy = true
                             viewModel.enableServerSync(context, url, user.trim(), pass) { problem ->
@@ -1703,27 +1837,27 @@ fun SettingsScreen(
                 onDismissRequest = { setPassword = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("Backup password") },
+                title = { Text(stringResource(R.string.set_backup_pass_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "Backups you make from now on, including weekly ones, are encrypted with it. Keep it somewhere safe: without it they can't be restored.",
+                            stringResource(R.string.set_backup_pass_body),
                             color = c.textSecondary,
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        GlassTextField(first, { first = it }, placeholder = "At least 6 characters", password = true)
-                        GlassTextField(second, { second = it }, placeholder = "Type it again", password = true)
-                        if (second.isNotEmpty() && first != second) Text("The two don't match", style = MaterialTheme.typography.bodySmall, color = c.negative)
+                        GlassTextField(first, { first = it }, placeholder = stringResource(R.string.set_backup_pass_min), password = true)
+                        GlassTextField(second, { second = it }, placeholder = stringResource(R.string.set_backup_pass_again), password = true)
+                        if (second.isNotEmpty() && first != second) Text(stringResource(R.string.set_backup_pass_mismatch), style = MaterialTheme.typography.bodySmall, color = c.negative)
                     }
                 },
                 confirmButton = {
                     TextButton(enabled = ok, onClick = {
                         viewModel.setBackupPassword(first)
                         setPassword = false
-                        toast("Backups will be password protected")
-                    }) { Text("Turn on", color = if (ok) c.textPrimary else c.textTertiary) }
+                        toast(backupPassEnabledMsg)
+                    }) { Text(stringResource(R.string.set_turn_on), color = if (ok) c.textPrimary else c.textTertiary) }
                 },
-                dismissButton = { TextButton(onClick = { setPassword = false }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { setPassword = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
 
@@ -1733,15 +1867,15 @@ fun SettingsScreen(
                 onDismissRequest = { showTime = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("Remind me at") },
+                title = { Text(stringResource(R.string.set_row_remind_at)) },
                 text = { TimePicker(state) },
                 confirmButton = {
                     TextButton(onClick = {
                         viewModel.setReminder(true, state.hour * 60 + state.minute)
                         showTime = false
-                    }) { Text("Done", color = c.textPrimary) }
+                    }) { Text(stringResource(R.string.common_done), color = c.textPrimary) }
                 },
-                dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { showTime = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
 
@@ -1751,15 +1885,14 @@ fun SettingsScreen(
                 onDismissRequest = { confirmReset = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("Reset the app?") },
+                title = { Text(stringResource(R.string.set_reset_dialog_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            "Everything is erased: entries, accounts, categories, subscriptions, goals, money owed, photos and " +
-                                "settings, and the AI and email are disconnected. Back up first if you might want it back.",
+                            stringResource(R.string.set_reset_dialog_body),
                             color = c.textSecondary,
                         )
-                        GlassTextField(typed, { typed = it.take(10) }, placeholder = "Type RESET to confirm")
+                        GlassTextField(typed, { typed = it.take(10) }, placeholder = stringResource(R.string.set_reset_type_placeholder))
                     }
                 },
                 confirmButton = {
@@ -1767,9 +1900,9 @@ fun SettingsScreen(
                     TextButton(enabled = ok, onClick = {
                         confirmReset = false
                         viewModel.resetApp()
-                    }) { Text("Reset", color = if (ok) c.negative else c.textTertiary) }
+                    }) { Text(stringResource(R.string.common_reset), color = if (ok) c.negative else c.textTertiary) }
                 },
-                dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
 
@@ -1777,57 +1910,89 @@ fun SettingsScreen(
             val adding = preview.toAdd.size
             GlassAlertDialog(
                 onDismissRequest = viewModel::cancelCsvImport,
-                title = { Text(if (adding > 0) "Import $adding ${if (adding == 1) "entry" else "entries"}?" else "Nothing new to import") },
-                text = {
+                title = {
                     Text(
-                        listOfNotNull(
-                            if (adding > 0) {
-                                val days = preview.toAdd.map { it.epochDay }
-                                val from = java.time.LocalDate.ofEpochDay(days.min()).friendlyLabel()
-                                val to = java.time.LocalDate.ofEpochDay(days.max()).friendlyLabel()
-                                if (from == to) "From $from." else "From $from to $to."
-                            } else null,
-                            // The totals, so an amount read wrongly shows before anything is added.
-                            if (adding > 0) {
-                                val spent = preview.toAdd.filter { it.type == com.leftovers.app.data.TxType.EXPENSE }.sumOf { it.amountMinor }
-                                val earned = preview.toAdd.filter { it.type == com.leftovers.app.data.TxType.INCOME }.sumOf { it.amountMinor }
-                                listOfNotNull(
-                                    if (spent > 0) "${money.format(spent)} spending" else null,
-                                    if (earned > 0) "${money.format(earned)} income" else null,
-                                ).joinToString(" and ").takeIf { it.isNotEmpty() }?.let { "$it in total." }
-                            } else null,
-                            if (preview.duplicates > 0) "${preview.duplicates} already in Leftovers ${if (preview.duplicates == 1) "is" else "are"} skipped." else null,
-                            if (preview.noCategory > 0) "${if (preview.noCategory == adding) "They have" else "${preview.noCategory} have"} no category, so ${if (preview.noCategory == 1) "it goes" else "they go"} to Other; change any later." else null,
-                            preview.newCategories.takeIf { it.isNotEmpty() }?.let { list ->
-                                val names = list.map { it.second }
-                                val shown = if (names.size > 4) names.take(3).joinToString(", ") + " and ${names.size - 3} more"
-                                    else names.dropLast(1).joinToString(", ").let { if (it.isEmpty()) names.last() else "$it and ${names.last()}" }
-                                "${if (names.size == 1) "A new category is" else "${names.size} new categories are"} added: $shown."
-                            },
-                            if (preview.unreadable > 0) "${preview.unreadable} ${if (preview.unreadable == 1) "row" else "rows"} without a readable date or amount ${if (preview.unreadable == 1) "is" else "are"} left out." else null,
-                            if (preview.transfers > 0) "${preview.transfers} ${if (preview.transfers == 1) "transfer" else "transfers"} between accounts ${if (preview.transfers == 1) "is" else "are"} left out, as ${if (preview.transfers == 1) "it isn't" else "they aren't"} spending or income." else null,
-                        ).joinToString(" "),
+                        when {
+                            adding == 1 -> stringResource(R.string.set_import_title_one, adding)
+                            adding > 1 -> stringResource(R.string.set_import_title_many, adding)
+                            else -> stringResource(R.string.set_import_title_none)
+                        },
                     )
+                },
+                text = {
+                    val datePart = if (adding > 0) {
+                        val days = preview.toAdd.map { it.epochDay }
+                        val from = java.time.LocalDate.ofEpochDay(days.min()).friendlyLabel()
+                        val to = java.time.LocalDate.ofEpochDay(days.max()).friendlyLabel()
+                        if (from == to) stringResource(R.string.set_import_from_single, from)
+                        else stringResource(R.string.set_import_from_range, from, to)
+                    } else null
+                    val totalPart = if (adding > 0) {
+                        val spent = preview.toAdd.filter { it.type == com.leftovers.app.data.TxType.EXPENSE }.sumOf { it.amountMinor }
+                        val earned = preview.toAdd.filter { it.type == com.leftovers.app.data.TxType.INCOME }.sumOf { it.amountMinor }
+                        val spentStr = if (spent > 0) stringResource(R.string.set_import_spent, money.format(spent)) else null
+                        val earnedStr = if (earned > 0) stringResource(R.string.set_import_income, money.format(earned)) else null
+                        when {
+                            spentStr != null && earnedStr != null -> stringResource(R.string.set_import_total_both, spentStr, earnedStr)
+                            spentStr != null -> stringResource(R.string.set_import_total_one, spentStr)
+                            earnedStr != null -> stringResource(R.string.set_import_total_one, earnedStr)
+                            else -> null
+                        }
+                    } else null
+                    val dupsPart = if (preview.duplicates > 0) {
+                        stringResource(if (preview.duplicates == 1) R.string.set_import_dups_one else R.string.set_import_dups_many, preview.duplicates)
+                    } else null
+                    val noCatPart = if (preview.noCategory > 0) {
+                        when {
+                            preview.noCategory == 1 -> stringResource(R.string.set_import_nocat_one)
+                            preview.noCategory == adding -> stringResource(R.string.set_import_nocat_all)
+                            else -> stringResource(R.string.set_import_nocat_some, preview.noCategory)
+                        }
+                    } else null
+                    val newCatsPart = preview.newCategories.takeIf { it.isNotEmpty() }?.let { list ->
+                        val names = list.map { it.second }
+                        val shownNames = if (names.size > 4) {
+                            stringResource(R.string.set_import_newcats_more, names.take(3).joinToString(", "), names.size - 3)
+                        } else if (names.size == 1) {
+                            names.first()
+                        } else {
+                            stringResource(R.string.set_import_and, names.dropLast(1).joinToString(", "), names.last())
+                        }
+                        if (names.size == 1) stringResource(R.string.set_import_newcats_one, shownNames)
+                        else stringResource(R.string.set_import_newcats_many, names.size, shownNames)
+                    }
+                    val unreadablePart = if (preview.unreadable > 0) {
+                        stringResource(if (preview.unreadable == 1) R.string.set_import_unreadable_one else R.string.set_import_unreadable_many, preview.unreadable)
+                    } else null
+                    val transfersPart = if (preview.transfers > 0) {
+                        stringResource(if (preview.transfers == 1) R.string.set_import_transfers_one else R.string.set_import_transfers_many, preview.transfers)
+                    } else null
+                    Text(listOfNotNull(datePart, totalPart, dupsPart, noCatPart, newCatsPart, unreadablePart, transfersPart).joinToString(" "))
                 },
                 confirmButton = {
                     if (adding > 0) {
                         TextButton(onClick = {
                             viewModel.confirmCsvImport { n, at ->
                                 scope.launch {
-                                    val r = snackbar.showSnackbar("Imported $n ${if (n == 1) "entry" else "entries"}", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long)
+                                    val importedMsg = resources.getString(if (n == 1) R.string.set_imported_one else R.string.set_imported_many, n)
+                                    val r = snackbar.showSnackbar(importedMsg, actionLabel = undoLabel, duration = androidx.compose.material3.SnackbarDuration.Long)
                                     // Undo: the import's entries go to Deleted entries, like removing it from the list.
                                     if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                                        viewModel.removeImport(com.leftovers.app.util.ImportBatches.Batch(at, at, n, 0, 0)) { m -> scope.launch { snackbar.showSnackbar("Removed $m ${if (m == 1) "entry" else "entries"}") } }
+                                        viewModel.removeImport(com.leftovers.app.util.ImportBatches.Batch(at, at, n, 0, 0)) { m ->
+                                            scope.launch {
+                                                snackbar.showSnackbar(resources.getString(if (m == 1) R.string.set_removed_entries_one else R.string.set_removed_entries_many, m))
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }) { Text("Import", color = c.textPrimary) }
+                        }) { Text(stringResource(R.string.set_import_action), color = c.textPrimary) }
                     } else {
-                        TextButton(onClick = viewModel::cancelCsvImport) { Text("OK", color = c.textPrimary) }
+                        TextButton(onClick = viewModel::cancelCsvImport) { Text(stringResource(R.string.common_ok), color = c.textPrimary) }
                     }
                 },
                 dismissButton = if (adding > 0) {
-                    { TextButton(onClick = viewModel::cancelCsvImport) { Text("Cancel", color = c.textSecondary) } }
+                    { TextButton(onClick = viewModel::cancelCsvImport) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } }
                 } else null,
             )
         }
@@ -1837,26 +2002,33 @@ fun SettingsScreen(
                 onDismissRequest = { confirmWipe = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(30.dp),
-                title = { Text("Delete everything?") },
-                text = { Text("All entries, money owed and budgets will be permanently deleted. Categories, accounts, subscriptions, goals and settings are kept.", color = c.textSecondary) },
+                title = { Text(stringResource(R.string.set_wipe_title)) },
+                text = { Text(stringResource(R.string.set_wipe_body), color = c.textSecondary) },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmWipe = false
-                        viewModel.deleteAll { scope.launch { snackbar.showSnackbar("All entries deleted") } }
-                    }) { Text("Delete", color = c.negative) }
+                        viewModel.deleteAll { scope.launch { snackbar.showSnackbar(wipeDoneMsg) } }
+                    }) { Text(stringResource(R.string.common_delete), color = c.negative) }
                 },
-                dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("Cancel", color = c.textSecondary) } },
+                dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text(stringResource(R.string.common_cancel), color = c.textSecondary) } },
             )
         }
     }
 }
 
 @Composable
-private fun NavRow(icon: ImageVector, title: String, value: String?, onClick: () -> Unit) {
+private fun appSizeLabel(size: com.leftovers.app.data.AppSize): String = when (size) {
+    com.leftovers.app.data.AppSize.SMALL -> stringResource(R.string.set_size_small)
+    com.leftovers.app.data.AppSize.MEDIUM -> stringResource(R.string.set_size_standard)
+    com.leftovers.app.data.AppSize.LARGE -> stringResource(R.string.set_size_large)
+}
+
+@Composable
+private fun NavRow(icon: ImageVector, title: String, value: String?, jumpKey: String = title, onClick: () -> Unit) {
     val c = LocalAppColors.current
     ListRow(
         title,
-        modifier = Modifier.jumpTarget(title),
+        modifier = Modifier.jumpTarget(jumpKey, title),
         leading = { IconTile(icon, c.textPrimary, size = 38.dp) },
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1881,7 +2053,7 @@ private fun SettingsSearch(query: String, onChange: (String) -> Unit, onSearch: 
             Icon(Lucide.Search, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Search settings", style = MaterialTheme.typography.bodyLarge, color = c.textTertiary)
+                if (query.isEmpty()) Text(stringResource(R.string.set_search_placeholder), style = MaterialTheme.typography.bodyLarge, color = c.textTertiary)
                 androidx.compose.foundation.text.BasicTextField(
                     value = query,
                     onValueChange = onChange,
@@ -1905,7 +2077,7 @@ private fun SettingsSearch(query: String, onChange: (String) -> Unit, onSearch: 
                         .clickable { onChange("") },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Lucide.X, contentDescription = "Clear", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                    Icon(Lucide.X, contentDescription = stringResource(R.string.common_clear), tint = c.textSecondary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -1926,14 +2098,14 @@ private fun PageRow(icon: ImageVector, title: String, summary: String, tint: Col
 }
 
 @Composable
-private fun ToggleRow(icon: ImageVector, title: String, checked: Boolean, onChange: (Boolean) -> Unit, inset: Boolean = true, detail: String? = null) {
+private fun ToggleRow(icon: ImageVector, title: String, checked: Boolean, onChange: (Boolean) -> Unit, inset: Boolean = true, detail: String? = null, jumpKey: String = title) {
     val c = LocalAppColors.current
     val flip = toggleHaptic(onChange)
     ListRow(
         title,
         subtitle = detail,
         subtitleLines = 4,
-        modifier = (if (inset) Modifier else Modifier.padding(horizontal = (0).dp)).jumpTarget(title),
+        modifier = (if (inset) Modifier else Modifier.padding(horizontal = (0).dp)).jumpTarget(jumpKey, title),
         leading = { IconTile(icon, c.textPrimary, size = 38.dp) },
         trailing = {
             Switch(
@@ -1961,10 +2133,11 @@ private fun canLock(context: Context): Boolean {
     }
 }
 
-private fun lockAfterLabel(seconds: Int) = when (seconds) {
-    0 -> "Immediately"
-    30 -> "After 30 s"
-    else -> "After ${seconds / 60} min"
+@Composable
+private fun lockAfterLabel(seconds: Int): String = when (seconds) {
+    0 -> stringResource(R.string.set_lock_after_immediately)
+    30 -> stringResource(R.string.set_lock_after_30s)
+    else -> stringResource(R.string.set_lock_after_min, seconds / 60)
 }
 
 /** How app lock unlocks (the phone's lock, an app PIN or a password) and how soon it locks after leaving. */
@@ -1990,17 +2163,23 @@ private fun LockOptionsSheet(
     val pin = method == com.leftovers.app.util.AppPasscode.Kind.PIN.name
     val hasBiometric = androidx.biometric.BiometricManager.from(context)
         .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+    val phoneLockLabel = stringResource(R.string.set_lock_method_phone)
+    val appPinLabel = stringResource(R.string.set_lock_method_pin)
+    val passwordLabel = stringResource(R.string.set_lock_method_password)
+    val after0Label = stringResource(R.string.set_lock_after_immediately)
+    val after30Label = stringResource(R.string.set_lock_after_30s)
+    val after5mLabel = stringResource(R.string.set_lock_after_min, 5)
     GlassSheet(onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Lock options", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
-            com.leftovers.app.ui.components.FormLabel("Unlock with")
+            Text(stringResource(R.string.set_row_lock_options), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            com.leftovers.app.ui.components.FormLabel(stringResource(R.string.set_lock_unlock_with))
             SegmentedToggle(
                 options = listOfNotNull("PHONE".takeIf { phoneLock }, "PIN", "PASSWORD"),
                 selected = method,
-                label = { when (it) { "PHONE" -> "Phone lock"; "PIN" -> "App PIN"; else -> "Password" } },
+                label = { when (it) { "PHONE" -> phoneLockLabel; "PIN" -> appPinLabel; else -> passwordLabel } },
                 onSelect = { next ->
                     method = next
                     first = ""
@@ -2011,10 +2190,17 @@ private fun LockOptionsSheet(
             )
             Text(
                 when (method) {
-                    "PHONE" -> "Your fingerprint, face or the phone's own screen lock."
-                    "PIN" -> "A PIN just for Leftovers, ${com.leftovers.app.util.AppPasscode.MIN_PIN} to ${com.leftovers.app.util.AppPasscode.MAX_PIN} digits, separate from the phone's lock."
-                    else -> "A password just for Leftovers, at least ${com.leftovers.app.util.AppPasscode.MIN_PASSWORD} characters."
-                } + if (method != "PHONE") " It can't be recovered; if you forget it, the phone's screen lock still opens the app${if (phoneLock) "" else " once you set one up"}." else "",
+                    "PHONE" -> stringResource(R.string.set_lock_desc_phone)
+                    "PIN" -> stringResource(
+                        if (phoneLock) R.string.set_lock_desc_pin else R.string.set_lock_desc_pin_no_phone,
+                        com.leftovers.app.util.AppPasscode.MIN_PIN,
+                        com.leftovers.app.util.AppPasscode.MAX_PIN,
+                    )
+                    else -> stringResource(
+                        if (phoneLock) R.string.set_lock_desc_password else R.string.set_lock_desc_password_no_phone,
+                        com.leftovers.app.util.AppPasscode.MIN_PASSWORD,
+                    )
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
@@ -2024,22 +2210,22 @@ private fun LockOptionsSheet(
                     GlassTextField(
                         first,
                         { first = if (pin) it.filter(Char::isDigit).take(com.leftovers.app.util.AppPasscode.MAX_PIN) else it.take(64) },
-                        placeholder = if (pin) "New PIN" else "New password",
+                        placeholder = stringResource(if (pin) R.string.set_lock_new_pin else R.string.set_lock_new_password),
                         keyboardType = if (pin) KeyboardType.NumberPassword else KeyboardType.Text,
                         password = true,
                     )
                     GlassTextField(
                         again,
                         { again = if (pin) it.filter(Char::isDigit).take(com.leftovers.app.util.AppPasscode.MAX_PIN) else it.take(64) },
-                        placeholder = if (pin) "Same PIN again" else "Same password again",
+                        placeholder = stringResource(if (pin) R.string.set_lock_repeat_pin else R.string.set_lock_repeat_password),
                         keyboardType = if (pin) KeyboardType.NumberPassword else KeyboardType.Text,
                         password = true,
                     )
                     if (again.isNotEmpty() && again != first) {
-                        Text("They don't match", style = MaterialTheme.typography.bodySmall, color = c.negative, modifier = Modifier.padding(start = 4.dp))
+                        Text(stringResource(R.string.set_lock_mismatch), style = MaterialTheme.typography.bodySmall, color = c.negative, modifier = Modifier.padding(start = 4.dp))
                     }
                     PrimaryButton(
-                        if (pin) "Save PIN" else "Save password",
+                        stringResource(if (pin) R.string.set_lock_save_pin else R.string.set_lock_save_password),
                         {
                             onSaveCode(first, if (pin) com.leftovers.app.util.AppPasscode.Kind.PIN else com.leftovers.app.util.AppPasscode.Kind.PASSWORD)
                             onDismiss()
@@ -2048,7 +2234,7 @@ private fun LockOptionsSheet(
                         enabled = valid && first == again,
                     )
                 } else {
-                    SecondaryButton(if (pin) "Change PIN" else "Change password", {
+                    SecondaryButton(stringResource(if (pin) R.string.set_lock_change_pin else R.string.set_lock_change_password), {
                         method = ""
                         method = if (pin) "PIN" else "PASSWORD"
                         first = " "
@@ -2057,20 +2243,20 @@ private fun LockOptionsSheet(
                 }
                 if (hasBiometric && kind != null && !choosing) {
                     Glass(Modifier.fillMaxWidth()) {
-                        ToggleRow(Lucide.Lock, "Also unlock with fingerprint or face", fingerprint, onFingerprint)
+                        ToggleRow(Lucide.Lock, stringResource(R.string.set_lock_also_biometric), fingerprint, onFingerprint)
                     }
                 }
             }
-            Text("Lock after leaving the app", style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            Text(stringResource(R.string.set_lock_after_label), style = MaterialTheme.typography.labelMedium, color = c.textSecondary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
             SegmentedToggle(
                 options = listOf(0, 30, 300),
                 selected = if (lockAfter in listOf(0, 30, 300)) lockAfter else 0,
-                label = { lockAfterLabel(it) },
+                label = { when (it) { 0 -> after0Label; 30 -> after30Label; else -> after5mLabel } },
                 onSelect = onLockAfter,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "Picking a photo, taking one or sharing a file doesn't lock it.",
+                stringResource(R.string.set_lock_after_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
@@ -2093,9 +2279,9 @@ private fun PaymentAppsSheet(onDismiss: () -> Unit) {
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Payment apps", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(stringResource(R.string.set_row_payment_apps), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             Text(
-                "Only the apps switched on are read. Apps that sent you a notification lately show up here too, so you can add your bank's app.",
+                stringResource(R.string.set_payment_apps_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
@@ -2115,15 +2301,15 @@ private fun PaymentAppsSheet(onDismiss: () -> Unit) {
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                account?.let { "Goes to ${it.name}" } ?: "Account from the message",
+                                                account?.let { stringResource(R.string.set_payment_apps_goes_to, it.name) } ?: stringResource(R.string.set_payment_apps_from_msg),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = c.accent,
                                             )
-                                            Icon(Lucide.ChevronDown, contentDescription = "Choose account", tint = c.accent, modifier = Modifier.size(14.dp))
+                                            Icon(Lucide.ChevronDown, contentDescription = stringResource(R.string.set_payment_apps_choose_cd), tint = c.accent, modifier = Modifier.size(14.dp))
                                         }
                                         androidx.compose.material3.DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                                             androidx.compose.material3.DropdownMenuItem(
-                                                text = { Text("Account from the message") },
+                                                text = { Text(stringResource(R.string.set_payment_apps_from_msg)) },
                                                 onClick = { container.paymentApps.setAccount(app.pkg, null); choosing = false },
                                             )
                                             accounts.forEach { a ->
@@ -2135,13 +2321,13 @@ private fun PaymentAppsSheet(onDismiss: () -> Unit) {
                                         }
                                     }
                                 } else if (!app.read && app.pkg !in com.leftovers.app.util.PaymentApps.names) {
-                                    Text("Sent you a notification lately", style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
+                                    Text(stringResource(R.string.set_payment_apps_recent), style = MaterialTheme.typography.bodySmall, color = c.textTertiary)
                                 }
                             }
                             // An app that isn't read can be taken off the list (#17).
                             if (!app.read) {
                                 androidx.compose.material3.IconButton(onClick = { container.paymentApps.hide(app.pkg) }) {
-                                    Icon(Lucide.X, contentDescription = "Hide ${app.name}", tint = c.textTertiary, modifier = Modifier.size(18.dp))
+                                    Icon(Lucide.X, contentDescription = stringResource(R.string.set_payment_apps_hide_cd, app.name), tint = c.textTertiary, modifier = Modifier.size(18.dp))
                                 }
                             }
                             Switch(
@@ -2156,14 +2342,14 @@ private fun PaymentAppsSheet(onDismiss: () -> Unit) {
             val hiddenCount by container.paymentApps.hiddenCount.collectAsStateWithLifecycle()
             if (hiddenCount > 0) {
                 Text(
-                    "Show $hiddenCount hidden ${if (hiddenCount == 1) "app" else "apps"}",
+                    stringResource(if (hiddenCount == 1) R.string.set_payment_apps_show_hidden_one else R.string.set_payment_apps_show_hidden_many, hiddenCount),
                     style = MaterialTheme.typography.labelLarge,
                     color = c.accent,
                     modifier = Modifier.pressable({ container.paymentApps.showHidden() }).padding(vertical = 4.dp, horizontal = 6.dp),
                 )
             }
             Text(
-                "With no account chosen, the message's last digits or bank name pick it, like bank SMS.",
+                stringResource(R.string.set_payment_apps_footnote),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
@@ -2201,15 +2387,17 @@ object SettingsJump {
 
 /** A row Help can point at: reports where it is when asked for, and glows briefly once there. */
 @Composable
-private fun Modifier.jumpTarget(title: String): Modifier {
+private fun Modifier.jumpTarget(key: String, displayTitle: String = key): Modifier {
     val c = LocalAppColors.current
+    val matchesFlash = SettingsJump.flash == key || SettingsJump.flash == displayTitle
+    val matchesRow = SettingsJump.row == key || SettingsJump.row == displayTitle
     val glow by androidx.compose.animation.animateColorAsState(
-        if (SettingsJump.flash == title) c.accent.copy(alpha = 0.2f) else Color.Transparent,
+        if (matchesFlash) c.accent.copy(alpha = 0.2f) else Color.Transparent,
         androidx.compose.animation.core.tween(450),
         label = "jumpGlow",
     )
     return this
-        .then(if (SettingsJump.row == title) Modifier.onGloballyPositioned { SettingsJump.rowTop = it.positionInRoot().y } else Modifier)
+        .then(if (matchesRow) Modifier.onGloballyPositioned { SettingsJump.rowTop = it.positionInRoot().y } else Modifier)
         .background(glow, RoundedCornerShape(16.dp))
 }
 
@@ -2226,19 +2414,19 @@ private fun DisplaySizeSheet(current: com.leftovers.app.data.AppSize, onPick: (c
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Display size", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(stringResource(R.string.set_row_display_size), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             // A bit of Home, as it looks at this size.
             Glass(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Safe to spend today", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+                    Text(stringResource(R.string.home_safe_to_spend), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                     Text(money.format(1_250_00), style = MaterialTheme.typography.displaySmall, color = c.textPrimary)
                     com.leftovers.app.ui.components.ProgressLine(0.35f)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         com.leftovers.app.ui.components.IconTile(Lucide.Coffee, c.textSecondary, size = 40.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Coffee", style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
-                            Text("Today", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                            Text(stringResource(R.string.set_size_preview_coffee), style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                            Text(stringResource(R.string.common_today), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                         }
                         Text(money.format(180_00), style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
                     }
@@ -2256,7 +2444,7 @@ private fun DisplaySizeSheet(current: com.leftovers.app.data.AppSize, onPick: (c
                                 .padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(size.label, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, modifier = Modifier.weight(1f))
+                            Text(appSizeLabel(size), style = MaterialTheme.typography.bodyLarge, color = c.textPrimary, modifier = Modifier.weight(1f))
                             androidx.compose.material3.RadioButton(
                                 selected = size == current,
                                 onClick = { onPick(size) },
@@ -2267,11 +2455,90 @@ private fun DisplaySizeSheet(current: com.leftovers.app.data.AppSize, onPick: (c
                 }
             }
             Text(
-                "Changes how big everything in Leftovers is: text, icons, buttons and spacing together. Small fits more on the screen; Large is easier to read and tap. Your phone's own display and font size still apply.",
+                stringResource(R.string.set_size_explanation),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
     }
+}
+
+@Composable
+private fun LanguagePickerSheet(context: Context, onDismiss: () -> Unit) {
+    val fallbackLang = androidx.compose.ui.platform.LocalLocale.current.platformLocale.language
+    val currentTag = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        val lm = context.getSystemService(android.app.LocaleManager::class.java)
+        val locales = lm?.applicationLocales
+        if (locales == null || locales.isEmpty) "" else locales[0].language
+    } else {
+        fallbackLang
+    }
+
+    val systemLabel = stringResource(R.string.settings_language_system)
+    val enLabel = stringResource(R.string.settings_language_en)
+    val esLabel = stringResource(R.string.settings_language_es)
+    val labels = listOf(systemLabel, enLabel, esLabel)
+
+    GlassAlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(30.dp),
+        title = { Text(stringResource(R.string.settings_language_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.settings_language_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalAppColors.current.textSecondary,
+                )
+                com.leftovers.app.ui.components.ChoiceRail(
+                    listOf(0, 1, 2),
+                    when (currentTag) {
+                        "en" -> 1
+                        "es" -> 2
+                        else -> 0
+                    },
+                    { index -> labels.getOrElse(index) { systemLabel } },
+                    { choice ->
+                        val targetTag = when (choice) {
+                            1 -> "en"
+                            2 -> "es"
+                            else -> ""
+                        }
+                        val appContext = context.applicationContext
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            val lm = context.getSystemService(android.app.LocaleManager::class.java)
+                            val localeList = if (targetTag.isEmpty()) {
+                                android.os.LocaleList.getEmptyLocaleList()
+                            } else {
+                                android.os.LocaleList.forLanguageTags(targetTag)
+                            }
+                            lm?.applicationLocales = localeList
+                        } else {
+                            val locale = if (targetTag.isEmpty()) java.util.Locale.getDefault() else java.util.Locale.forLanguageTag(targetTag)
+                            java.util.Locale.setDefault(locale)
+                            val config = context.resources.configuration
+                            config.setLocale(locale)
+                            @Suppress("DEPRECATION")
+                            context.resources.updateConfiguration(config, context.resources.displayMetrics)
+                        }
+                        // Refresh dynamic shortcuts and home screen widgets with the newly selected locale.
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
+                            kotlinx.coroutines.delay(250)
+                            com.leftovers.app.util.AppShortcuts.publish(appContext)
+                            com.leftovers.app.widget.refreshWidgets(appContext)
+                        }
+                        onDismiss()
+                    },
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
 }

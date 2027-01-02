@@ -1,0 +1,310 @@
+<resources>
+    <!-- Entry kinds & top bar -->
+    <string name="ed_tab_expense">Spending</string>
+    <string name="ed_tab_income">Income</string>
+    <string name="ed_tab_transfer">Transfer</string>
+    <string name="ed_tab_owed">Lent or borrowed</string>
+    <string name="ed_edit_transfer">Edit transfer</string>
+
+    <!-- Day of month ordinals -->
+    <string name="ed_ordinal_st">%1$dst</string>
+    <string name="ed_ordinal_nd">%1$dnd</string>
+    <string name="ed_ordinal_rd">%1$drd</string>
+    <string name="ed_ordinal_th">%1$dth</string>
+
+    <!-- List joining & amounts -->
+    <string name="ed_and_join">%1$s and %2$s</string>
+    <string name="ed_amount_each">%1$s each</string>
+
+    <!-- Repeat frequency -->
+    <string name="ed_every_month">every month</string>
+    <string name="ed_every_year">every year</string>
+    <plurals name="ed_every_n_years">
+        <item quantity="one">every %1$d year</item>
+        <item quantity="other">every %1$d years</item>
+    </plurals>
+    <plurals name="ed_every_n_months">
+        <item quantity="one">every %1$d month</item>
+        <item quantity="other">every %1$d months</item>
+    </plurals>
+
+    <!-- Speech, paste & AI receipt messages -->
+    <string name="ed_speech_prompt">Say it, like “250 coffee yesterday”</string>
+    <string name="ed_speech_didnt_catch">Didn\'t catch that. Try something like \"250 coffee yesterday\".</string>
+    <string name="ed_speech_no_amount">Didn\'t catch an amount: type it in.</string>
+    <string name="ed_speech_nothing">Didn\'t hear anything. Type it in, or hold + and try again.</string>
+    <string name="ed_speech_unavailable">This phone has no speech input. Type it in instead.</string>
+    <string name="ed_message_read_error">Couldn\'t read that message. %1$s</string>
+    <string name="ed_paste">Paste</string>
+    <string name="ed_nothing_to_paste">Nothing to paste</string>
+    <string name="ed_change_currency_cd">Change currency</string>
+    <string name="ed_receipt_no_total">Couldn\'t find a total on that photo</string>
+    <string name="ed_receipt_filled">Filled in from the photo · check it before adding</string>
+    <string name="ed_receipt_ai_limit">The AI\'s usage limit is reached for now</string>
+    <string name="ed_receipt_read_failed">Couldn\'t read the photo</string>
+    <string name="ed_receipt_retry">%1$s · tap to try again</string>
+    <string name="ed_reading_photo">Reading the photo…</string>
+    <string name="ed_fill_from_photo">Fill in from this photo</string>
+
+    <!-- Payback, envelope, group & lasts chips/tips -->
+    <string name="ed_payback_received">%1$s paid you back</string>
+    <string name="ed_payback_paid">Paid %1$s back</string>
+    <string name="ed_payback_suggest_income">%1$s paying you back? Record it</string>
+    <string name="ed_payback_suggest_expense">Paying %1$s back? Record it</string>
+    <string name="ed_envelope_in">In the #%1$s budget</string>
+    <string name="ed_envelope_add">Count in the #%1$s budget</string>
+    <string name="ed_in_group">In %1$s</string>
+    <string name="ed_group">Group</string>
+    <string name="ed_lasts">Lasts</string>
+    <string name="ed_lasts_value">Lasts %1$s</string>
+    <string name="ed_tip_lasts_title">Bought to last?</string>
+    <string name="ed_tip_lasts_body">Tap Lasts, and Safe to spend\ntakes a share of it each day</string>
+    <string name="ed_tip_paid_by_title">A friend paid for it?</string>
+    <string name="ed_tip_paid_by_body">Tap the account, then\nPaid by someone: it comes off what they owe</string>
+
+    <!-- Transfer controls & confirmations -->
+    <string name="ed_swap_accounts_cd">Swap from and to</string>
+    <string name="ed_transfer_arrives_as">Arrives in %1$s as</string>
+    <string name="ed_transfer_arrives_as_est">Arrives in %1$s as (about %2$s today)</string>
+    <string name="ed_dont_repeat_cd">Don\'t repeat</string>
+    <string name="ed_repeat_monthly_cd">Repeat every month</string>
+    <string name="ed_pay_off">Pay off</string>
+    <string name="ed_clear_amount_cd">Clear amount</string>
+    <string name="ed_pay_off_amount_cd">Pay off %1$s</string>
+    <string name="ed_all_of_it">All of it</string>
+    <string name="ed_move_all_cd">Move all %1$s</string>
+    <string name="ed_transfer_repeat_summary">%1$s on the %2$s, from %3$s</string>
+    <string name="ed_transfer_once_summary">Once, on %1$s</string>
+    <string name="ed_transfer_whole_suffix">%1$s · all that\'s in %2$s then</string>
+    <string name="ed_transfer_until_part">%1$s · until %2$s</string>
+    <string name="ed_until_date">Until %1$s</string>
+    <string name="ed_no_end">No end</string>
+    <string name="ed_transfer_no_future_edit">A saved transfer can\'t move to a later day. Pick today or earlier.</string>
+    <string name="ed_transfer_moved">%1$s from %2$s to %3$s</string>
+    <string name="ed_transfer_all_of">All of %1$s to %2$s</string>
+    <string name="ed_transfer_scheduled_done">%1$s on %2$s</string>
+    <string name="ed_transfer_repeat_done">%1$s %2$s on the %3$s</string>
+    <string name="ed_transfer_repeat_done_until">%1$s %2$s on the %3$s until %4$s</string>
+    <string name="ed_transfer_saved">Transfer saved</string>
+    <string name="ed_now_transfer">Now a transfer: %1$s</string>
+    <string name="ed_transfer_deleted">Transfer deleted</string>
+
+    <!-- Action row, account picker & unpaid/paid-by -->
+    <string name="ed_not_owed_cd">Not lent or borrowed</string>
+    <string name="ed_i_lent">I lent</string>
+    <string name="ed_i_borrowed">I borrowed</string>
+    <string name="ed_not_paid_yet">Not paid yet</string>
+    <string name="ed_not_received_yet">Not received yet</string>
+    <string name="ed_paid_by_person">Paid by %1$s</string>
+    <string name="ed_paid_by_someone">Paid by someone</string>
+    <string name="ed_split">Split</string>
+    <string name="ed_split_cd">Split this</string>
+    <string name="ed_lent_short">Lent</string>
+    <string name="ed_photo">Photo</string>
+    <string name="ed_attach_receipt_cd">Attach receipt</string>
+    <string name="ed_need_who_paid">Add who paid</string>
+    <string name="ed_need_who_to_pay">Add who you\'ll pay</string>
+    <string name="ed_need_who_pays_you">Add who\'ll pay you</string>
+    <string name="ed_placeholder_who_paid">Who paid, e.g. Arjun</string>
+    <string name="ed_placeholder_to_pay">To pay, e.g. Bike shop</string>
+    <string name="ed_placeholder_who_pays">Who pays, e.g. Client</string>
+    <string name="ed_change_account_cd">Change account</string>
+    <string name="ed_selected_cd">Selected</string>
+    <string name="ed_settle_later_subtitle">Settle it later from any account</string>
+    <string name="ed_paid_by_subtitle">A friend paid: off what they owe you</string>
+
+    <!-- Foreign currency -->
+    <string name="ed_foreign_preview">≈ %1$s · 1 %2$s = %3$s%4$s</string>
+    <string name="ed_set_rate_for">Set the rate for %1$s</string>
+    <string name="ed_foreign_title">Spent in another currency?</string>
+    <string name="ed_foreign_pick_desc">Pick the currency you paid in. You\'ll type the amount in it, and it\'s saved in %1$s at your rate.</string>
+    <string name="ed_foreign_rate_prefix">1 %1$s =</string>
+    <string name="ed_foreign_rate_desc">Use the rate your card or exchange gave you. It\'s remembered for next time.</string>
+    <string name="ed_use_currency">Use %1$s</string>
+    <string name="ed_other_currency">Other currency</string>
+    <string name="ed_back_to_currency">Back to %1$s</string>
+
+    <!-- Owed & split summaries -->
+    <plurals name="ed_split_people_equal">
+        <item quantity="one">Your share %1$s · %2$s owes %3$s</item>
+        <item quantity="other">Your share %1$s · %2$s owe %3$s each</item>
+    </plurals>
+    <string name="ed_split_people_custom">Your share %1$s · %2$s</string>
+    <string name="ed_owed_summary_empty">Saved to Money owed · kept out of your budget</string>
+    <plurals name="ed_owed_summary_lent">
+        <item quantity="one">%1$s owes you %2$s</item>
+        <item quantity="other">%1$s owe you %2$s each</item>
+    </plurals>
+    <plurals name="ed_owed_summary_borrowed">
+        <item quantity="one">You owe %1$s %2$s</item>
+        <item quantity="other">You owe %1$s %2$s each</item>
+    </plurals>
+    <string name="ed_tap_to_change_suffix">%1$s · tap to change</string>
+    <string name="ed_repeat_monthly_future">First logged on %1$s, then the %2$s of every month · tap the calendar to change</string>
+    <string name="ed_repeat_monthly_now">Logged now and again on the %1$s of every month · tap the calendar to pick any day</string>
+
+    <!-- Save confirmations -->
+    <string name="ed_owed_pending_saved">Saved for %1$s · amount pending, in Money owed</string>
+    <string name="ed_owed_lent_saved">%1$s lent to %2$s · in Money owed</string>
+    <string name="ed_owed_borrowed_saved">%1$s borrowed from %2$s · in Money owed</string>
+    <string name="ed_scheduled_saved">%1$s scheduled for %2$s</string>
+    <string name="ed_changes_saved">Changes saved</string>
+    <string name="ed_added_paid_by">%1$s added · paid by %2$s, in Money owed</string>
+    <string name="ed_added_to_pay_later">%1$s added · to pay %2$s later, in Accounts</string>
+    <string name="ed_added_still_to_pay_you">%1$s added · %2$s still to pay you, in Accounts</string>
+    <plurals name="ed_added_split_equal">
+        <item quantity="one">%1$s added · %2$s owes you %3$s</item>
+        <item quantity="other">%1$s added · %2$s owe you %3$s each</item>
+    </plurals>
+    <string name="ed_added_split_custom">%1$s added · owed to you: %2$s</string>
+    <plurals name="ed_added_split_categories">
+        <item quantity="one">%1$s split across %2$d category</item>
+        <item quantity="other">%1$s split across %2$d categories</item>
+    </plurals>
+    <string name="ed_added_repeats">%1$s added · repeats every %2$s</string>
+    <string name="ed_added_to_category">%1$s added to %2$s</string>
+    <string name="ed_added_to_category_date">%1$s added to %2$s · %3$s</string>
+
+    <!-- Owed & category rows -->
+    <string name="ed_need_lent_to">Add who you lent it to</string>
+    <string name="ed_need_borrowed_from">Add who you borrowed it from</string>
+    <string name="ed_placeholder_lent_to">Lent to</string>
+    <string name="ed_placeholder_borrowed_from">Borrowed from</string>
+    <string name="ed_need_category">Choose a category to save</string>
+    <string name="ed_bucket_need">Needs</string>
+    <string name="ed_bucket_want">Wants</string>
+    <string name="ed_bucket_save">Savings</string>
+
+    <!-- Sheets & dialogs -->
+    <string name="ed_split_with_people">With people</string>
+    <string name="ed_split_across_categories">Across categories</string>
+    <string name="ed_once_a_year">Once a year</string>
+    <plurals name="ed_times_a_year">
+        <item quantity="one">%1$d time a year</item>
+        <item quantity="other">%1$d times a year</item>
+    </plurals>
+    <string name="ed_ends_title">Ends</string>
+    <string name="ed_ends_body">For a recurring deposit, pick its last instalment\'s day. Nothing moves after it, and it\'s done.</string>
+    <string name="ed_on_a_day">On a day</string>
+    <string name="ed_last_day">Last day</string>
+    <string name="ed_attach_receipt_title">Attach a receipt</string>
+    <string name="ed_take_photo">Take a photo</string>
+    <string name="ed_choose_from_gallery">Choose from gallery</string>
+    <string name="ed_calendar_scheduled_hint">Scheduled: it\'s added by itself on that day, and set aside from your budget until then.</string>
+    <string name="ed_calendar_no_future_edit">An entry already logged can\'t move to a later day. Add a new one on that day to schedule it.</string>
+    <string name="ed_calendar_no_future_split_owed">A split bill or money lent can\'t be scheduled. Pick today or an earlier day.</string>
+    <string name="ed_calendar_repeat_from">Which day does it repeat from?</string>
+    <string name="ed_calendar_which_day">Which day was it?</string>
+
+    <!-- Note & tags dialog -->
+    <string name="ed_add_note">Add a note</string>
+    <string name="ed_note_placeholder">e.g. Lunch with friends</string>
+    <string name="ed_details_placeholder">More details (optional)</string>
+    <string name="ed_tags_label">Tags</string>
+    <string name="ed_tag_placeholder">Add a tag, like trip or work</string>
+
+    <!-- Delete confirmation dialogs -->
+    <string name="ed_delete_transfer_title">Delete this transfer?</string>
+    <string name="ed_delete_transfer_body">Both accounts go back to their balances without it.</string>
+    <string name="ed_delete_entry_title">Delete this entry?</string>
+    <string name="ed_delete_entry_body">You can restore it later from Settings → Backup &amp; data → Deleted entries.</string>
+    <string name="ed_stop_recurring_income">Also stop the recurring income \"%1$s\"</string>
+    <string name="ed_stop_subscription">Also stop the subscription \"%1$s\"</string>
+
+    <!-- Receipt viewer & date strip -->
+    <string name="ed_receipt_thumb_cd">Receipt photo, tap to view</string>
+    <string name="ed_receipt_photo_cd">Receipt photo</string>
+    <string name="ed_remove_photo">Remove photo</string>
+    <string name="ed_pick_date_cd">Pick a date</string>
+
+    <!-- Owed amounts sheet -->
+    <string name="ed_owed_split_each">Each</string>
+    <string name="ed_owed_split_even">Split</string>
+    <string name="ed_owed_split_by_amount">By amount</string>
+    <string name="ed_owed_how_much_each_owes">How much each one owes</string>
+    <string name="ed_owed_how_much_you_owe_each">How much you owe each</string>
+    <string name="ed_owed_each_lent_desc">Each one owes you the whole %1$s.</string>
+    <string name="ed_owed_each_borrowed_desc">Each one is owed the whole %1$s.</string>
+    <string name="ed_owed_split_desc">%1$s split evenly between them.</string>
+    <string name="ed_owed_by_amount_desc">Type each amount. Together they make the %1$s.</string>
+    <string name="ed_owed_remaining">%1$s still to give someone</string>
+    <string name="ed_owed_over">That\'s %1$s more than %2$s</string>
+
+    <!-- Split across categories sheet -->
+    <string name="ed_split_amount_categories">Split %1$s across categories</string>
+    <string name="ed_split_categories_title">Split across categories</string>
+    <string name="ed_split_type_first">Type the full amount first, then split it here.</string>
+    <string name="ed_split_categories_desc">Each part is its own entry on the same day, shown under this one. Give a part its own note, or it keeps this entry\'s.</string>
+    <string name="ed_main_category">Main category</string>
+    <string name="ed_pick_on_add_screen">Pick one on the add screen</string>
+    <string name="ed_keeps_the_rest">Keeps the rest</string>
+    <string name="ed_remove_part_cd">Remove part</string>
+    <string name="ed_add_a_part">Add a part</string>
+    <string name="ed_part_note_placeholder">Note for this part (optional)</string>
+    <string name="ed_part_amount_label">Amount for this part</string>
+    <string name="ed_save_part">Save part</string>
+    <string name="ed_add_part">Add part</string>
+    <string name="ed_parts_exceed">The parts add up to the whole amount. Leave something for %1$s.</string>
+    <string name="ed_the_main_category">the main category</string>
+
+    <!-- Split with people sheet -->
+    <string name="ed_split_amount_with">Split %1$s with</string>
+    <string name="ed_split_with_title">Split with</string>
+    <string name="ed_split_people_desc">Your share counts as your expense, and what each person owes goes to Money owed.</string>
+    <string name="ed_add_name_placeholder">Add a name</string>
+    <string name="ed_equally">Equally</string>
+    <string name="ed_you">You</string>
+    <string name="ed_your_expense">Your expense</string>
+    <string name="ed_owes_you">Owes you</string>
+    <string name="ed_split_people_over">That\'s the whole amount or more. Leave something for your own share.</string>
+    <string name="ed_split_people_type_first">Type the full amount first, then choose who\'s sharing it.</string>
+    <string name="ed_dont_split">Don\'t split</string>
+
+    <!-- Categories & accounts sheets -->
+    <string name="ed_categories_title">Categories</string>
+    <string name="ed_no_category_found">No category called that</string>
+    <string name="ed_use_category">Use %1$s</string>
+    <string name="ed_choose_category">Choose a category</string>
+    <string name="ed_accounts_title">Accounts</string>
+    <string name="ed_no_account_found">No account called that</string>
+
+    <!-- Lasts picker -->
+    <string name="ed_lasts_just_today">Just today</string>
+    <string name="ed_lasts_a_week">A week</string>
+    <string name="ed_lasts_two_weeks">2 weeks</string>
+    <string name="ed_lasts_a_month">A month</string>
+    <plurals name="ed_lasts_n_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="ed_lasts_title">How long it lasts</string>
+    <string name="ed_lasts_desc">Safe to spend takes a share of it each day. Your spending still counts all of it today.</string>
+    <string name="ed_lasts_month_ends_today">The budget month ends today, so all of it comes out of today</string>
+    <string name="ed_lasts_all_today">All of it comes out of today</string>
+    <plurals name="ed_lasts_share_left">
+        <item quantity="one">%1$s a day for the %2$d day left in this budget month</item>
+        <item quantity="other">%1$s a day for the %2$d days left in this budget month</item>
+    </plurals>
+    <plurals name="ed_lasts_share_days">
+        <item quantity="one">%1$s a day for %2$d day</item>
+        <item quantity="other">%1$s a day for %2$d days</item>
+    </plurals>
+    <plurals name="ed_lasts_part_left">
+        <item quantity="one">A share a day for the %1$d day left in this budget month</item>
+        <item quantity="other">A share a day for the %1$d days left in this budget month</item>
+    </plurals>
+    <plurals name="ed_lasts_part_days">
+        <item quantity="one">A share a day for %1$d day</item>
+        <item quantity="other">A share a day for %1$d days</item>
+    </plurals>
+    <string name="ed_lasts_custom_placeholder">Or a number of days, up to %1$d</string>
+
+    <!-- Group (bag) picker -->
+    <string name="ed_group_title">Add to a group</string>
+    <string name="ed_group_desc">With the rest of a trip or a party, to see what it all came to.</string>
+    <string name="ed_group_placeholder_empty">Name the group, like Goa trip</string>
+    <string name="ed_group_placeholder_new">Or a new one</string>
+    <string name="ed_add_to_group_named">Add to %1$s</string>
+    <string name="ed_add_to_group">Add to the group</string>
+    <string name="ed_not_in_group">Not in a group</string>
+</resources>

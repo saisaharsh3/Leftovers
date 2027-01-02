@@ -29,6 +29,8 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.leftovers.app.LeftoversApp
 import com.leftovers.app.MainActivity
+import com.leftovers.app.R
+import com.leftovers.app.data.Bucket
 import com.leftovers.app.data.TxType
 import com.leftovers.app.data.availableFor
 import com.leftovers.app.data.billsToPay
@@ -76,6 +78,10 @@ class MonthBudgetWidget : GlanceAppWidget() {
         val month = cycle.month
         val spent = all.filter { it.type == TxType.EXPENSE && !it.outOfBudget && it.date in cycle }.sumOf { it.amountMinor }
         val daysLeft = cycle.daysLeft()
+        val daysText = context.getString(
+            if (daysLeft == 1) R.string.wdg_day_left_short else R.string.wdg_days_left_short,
+            daysLeft,
+        )
         if (s.plan.buckets) {
             val items = all.filter { it.date in cycle }
             val budget = if (s.plan.isSet) s.plan.budgetFor(month, all) else 0L
@@ -84,22 +90,36 @@ class MonthBudgetWidget : GlanceAppWidget() {
                 .filter { it.epochDay in cycle.start.toEpochDay()..cycle.end.toEpochDay() }.sumOf { it.amountMinor }
             val uses = com.leftovers.app.data.bucketUse(base, items, container.repository.categories.first(), saved)
             return MonthState(
-                "50/30/20", "", "$daysLeft days left", null, false,
+                "50/30/20", "", daysText, null, false,
                 uses.map { u ->
                     val share = if (u.allowed > 0) u.used.toFloat() / u.allowed else 0f
-                    GroupState(u.bucket.label, if (u.allowed > 0) "${(share * 100).toInt()}%" else money.formatWhole(u.used), share.coerceIn(0f, 1f), u.allowed > 0 && u.used > u.allowed)
+                    val bucketLabel = when (u.bucket) {
+                        Bucket.NEED -> context.getString(R.string.wdg_bucket_needs)
+                        Bucket.WANT -> context.getString(R.string.wdg_bucket_wants)
+                        Bucket.SAVE -> context.getString(R.string.wdg_bucket_savings)
+                    }
+                    GroupState(bucketLabel, if (u.allowed > 0) "${(share * 100).toInt()}%" else money.formatWhole(u.used), share.coerceIn(0f, 1f), u.allowed > 0 && u.used > u.allowed)
                 },
             )
         }
-        if (!s.plan.isSet) return MonthState("Spent this month", money.formatWhole(spent), "Set a budget to track what's left", null, false)
+        if (!s.plan.isSet) {
+            return MonthState(
+                context.getString(R.string.wdg_spent_this_month),
+                money.formatWhole(spent),
+                context.getString(R.string.wdg_set_budget_prompt),
+                null,
+                false,
+            )
+        }
         val budget = s.plan.budgetFor(month, all)
         // As on Plan: never more than the money in the accounts.
         val available = container.accounts.accounts.first().availableFor(s.plan, container.planning.debts.first().heldBack())
         val left = com.leftovers.app.data.leftToShow(budget, spent, available)
+        val spentOf = context.getString(R.string.wdg_spent_of_budget, money.formatWhole(spent), money.formatWhole(budget))
         return MonthState(
-            if (left >= 0) "Left this month" else "Over budget",
+            context.getString(if (left >= 0) R.string.wdg_left_this_month else R.string.wdg_over_budget),
             money.formatWhole(abs(left)),
-            "${money.formatWhole(spent)} of ${money.formatWhole(budget)} · $daysLeft days left",
+            "$spentOf · $daysText",
             if (budget > 0) (spent.toFloat() / budget).coerceIn(0f, 1f) else 1f,
             left < 0,
         )

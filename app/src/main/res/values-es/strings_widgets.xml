@@ -1,0 +1,43 @@
+<resources>
+    <!-- Safe to spend widget -->
+    <string name="wdg_safe_to_spend_today">Disponible hoy</string>
+    <string name="wdg_spent_today">Gastado hoy</string>
+    <string name="wdg_over_budget">Presupuesto superado</string>
+    <string name="wdg_new_daily_limit">Nuevo límite diario</string>
+    <string name="wdg_over_today">Superado hoy</string>
+    <string name="wdg_tap_plus_to_log">Pulsa + para anotar un gasto</string>
+    <string name="wdg_last_day">Último día</string>
+    <string name="wdg_days_left_this_month">Quedan %1$d días este mes</string>
+    <string name="wdg_over_today_from_tomorrow">%1$s de más hoy · desde mañana</string>
+    <string name="wdg_spent_of_limit">%1$s de %2$s gastados</string>
+
+    <!-- Quick add widget -->
+    <string name="wdg_other_amount">Otro importe</string>
+    <string name="wdg_undo">Deshacer</string>
+    <string name="wdg_add_category_first">Añade una categoría</string>
+    <string name="wdg_today">Hoy</string>
+    <string name="wdg_tomorrow">Mañana</string>
+
+    <!-- Month budget widget -->
+    <string name="wdg_left_this_month">Restante este mes</string>
+    <string name="wdg_spent_this_month">Gastado este mes</string>
+    <string name="wdg_set_budget_prompt">Fija un presupuesto para ver qué queda</string>
+    <string name="wdg_spent_of_budget">%1$s de %2$s</string>
+    <string name="wdg_day_left_short">Queda %1$d día</string>
+    <string name="wdg_days_left_short">Quedan %1$d días</string>
+    <string name="wdg_bucket_needs">Básicos</string>
+    <string name="wdg_bucket_wants">Deseos</string>
+    <string name="wdg_bucket_savings">Ahorro</string>
+
+    <!-- Subscriptions widget -->
+    <string name="wdg_subscriptions">Suscripciones</string>
+    <string name="wdg_sub_due">Vencido</string>
+    <string name="wdg_in_days">En %1$d días</string>
+    <string name="wdg_sub_none_wide">Ninguna aún. Pulsa para añadir las que pagas</string>
+    <string name="wdg_sub_none_compact">Ninguna aún</string>
+    <string name="wdg_sub_next_when">Próximo · %1$s</string>
+    <string name="wdg_sub_per_month">%1$s al mes</string>
+    <string name="wdg_sub_more">%1$d más</string>
+    <string name="wdg_sub_left_this_month">%1$s por pagar este mes</string>
+    <string name="wdg_sub_all_paid">Todo pagado este mes</string>
+</resources>

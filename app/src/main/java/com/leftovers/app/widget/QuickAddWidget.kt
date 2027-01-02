@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
@@ -49,6 +50,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.leftovers.app.LeftoversApp
 import com.leftovers.app.MainActivity
+import com.leftovers.app.R
 import com.leftovers.app.data.Category
 import com.leftovers.app.data.Transaction
 import com.leftovers.app.data.TransactionItem
@@ -160,7 +162,7 @@ class QuickAddWidget : GlanceAppWidget() {
             if (tall) {
                 Spacer(GlanceModifier.height(8.dp))
                 Box(GlanceModifier.fillMaxWidth().height(44.dp).cornerRadius(22.dp).background(ACCENT).clickable(openAdd), contentAlignment = Alignment.Center) {
-                    Text("+  Other amount", style = TextStyle(color = ColorProvider(ON_ACCENT), fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text("+  ${LocalContext.current.getString(R.string.wdg_other_amount)}", style = TextStyle(color = ColorProvider(ON_ACCENT), fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 }
             }
         }
@@ -211,6 +213,7 @@ class QuickAddWidget : GlanceAppWidget() {
     /** The category (tap to switch) and today's spend; after a tap, what was logged and Undo. */
     @Composable
     private fun Header(context: Context, v: View) {
+        val ctx = LocalContext.current
         Row(GlanceModifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
             if (v.message != null) {
                 Text("✓", style = TextStyle(color = ColorProvider(ACCENT), fontSize = 14.sp, fontWeight = FontWeight.Bold))
@@ -220,7 +223,7 @@ class QuickAddWidget : GlanceAppWidget() {
                     GlanceModifier.height(28.dp).cornerRadius(14.dp).background(v.look.button).padding(horizontal = 12.dp).clickable(actionRunCallback<UndoQuickAdd>()),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Undo", style = TextStyle(color = ColorProvider(ACCENT), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                    Text(ctx.getString(R.string.wdg_undo), style = TextStyle(color = ColorProvider(ACCENT), fontSize = 13.sp, fontWeight = FontWeight.Bold))
                 }
                 return@Row
             }
@@ -241,7 +244,7 @@ class QuickAddWidget : GlanceAppWidget() {
                 Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(category?.let { Color(it.color) } ?: v.look.muted)) {}
                 Spacer(GlanceModifier.width(7.dp))
                 Text(
-                    category?.name ?: "Add a category first",
+                    category?.name ?: ctx.getString(R.string.wdg_add_category_first),
                     style = TextStyle(color = ColorProvider(v.look.text), fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     maxLines = 1,
                 )
@@ -251,7 +254,7 @@ class QuickAddWidget : GlanceAppWidget() {
                 }
             }
             Spacer(GlanceModifier.defaultWeight())
-            Text("Today ", style = TextStyle(color = ColorProvider(v.look.muted), fontSize = 12.sp), maxLines = 1)
+            Text("${ctx.getString(R.string.wdg_today)} ", style = TextStyle(color = ColorProvider(v.look.muted), fontSize = 12.sp), maxLines = 1)
             Text(v.spentToday, style = TextStyle(color = ColorProvider(v.look.text), fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
     }

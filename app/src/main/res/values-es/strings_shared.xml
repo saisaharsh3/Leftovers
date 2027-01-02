@@ -1,0 +1,54 @@
+<resources>
+    <!-- Shared Components & Dialogs -->
+    <string name="sh_picked_cd">Seleccionado</string>
+    <string name="sh_in_bag_cd">En %1$s</string>
+    <string name="sh_has_photo_cd">Tiene foto</string>
+    <string name="sh_of_whole">de %1$s</string>
+    <string name="sh_limit_per_month">Límite mensual</string>
+    <string name="sh_you">Tú</string>
+    <string name="sh_settled_suffix">%1$s · saldado</string>
+    <string name="sh_prev_month_cd">Mes anterior</string>
+    <string name="sh_next_month_cd">Mes siguiente</string>
+    <string name="sh_earlier_years_cd">Años anteriores</string>
+    <string name="sh_later_years_cd">Años posteriores</string>
+    <string name="sh_back_to_days_cd">Volver a los días</string>
+    <string name="sh_pick_year_cd">Elegir un año</string>
+
+    <!-- Range Calendar -->
+    <string name="sh_range_from_prompt">Desde el %1$s. Ahora pulsa el último día.</string>
+    <plurals name="sh_range_summary">
+        <item quantity="one">Del %1$s al %2$s · %3$d día</item>
+        <item quantity="many">Del %1$s al %2$s · %3$d días</item>
+        <item quantity="other">Del %1$s al %2$s · %3$d días</item>
+    </plurals>
+    <string name="sh_day_mon">Lun</string>
+    <string name="sh_day_tue">Mar</string>
+    <string name="sh_day_wed">Mié</string>
+    <string name="sh_day_thu">Jue</string>
+    <string name="sh_day_fri">Vie</string>
+    <string name="sh_day_sat">Sáb</string>
+    <string name="sh_day_sun">Dom</string>
+
+    <!-- Daily Reminder Notification -->
+    <string name="sh_reminder_channel_name">Recordatorio diario</string>
+    <string name="sh_reminder_channel_desc">Un recordatorio por la noche para anotar los gastos de hoy</string>
+    <string name="sh_reminder_title">¿Lo has anotado todo hoy?</string>
+    <string name="sh_reminder_empty">Nada anotado hoy. ¿Has gastado algo? Solo lleva unos segundos.</string>
+    <plurals name="sh_reminder_logged">
+        <item quantity="one">%1$d movimiento hoy. ¿Algo más que añadir antes de dormir?</item>
+        <item quantity="many">%1$d movimientos hoy. ¿Algo más que añadir antes de dormir?</item>
+        <item quantity="other">%1$d movimientos hoy. ¿Algo más que añadir antes de dormir?</item>
+    </plurals>
+
+    <!-- Budget Alert Notifications -->
+    <string name="sh_budget_alert_channel_name">Alertas de presupuesto</string>
+    <string name="sh_budget_alert_channel_desc">Te avisa cuando te acercas o superas un presupuesto</string>
+    <string name="sh_budget_alert_monthly_label">presupuesto mensual</string>
+    <string name="sh_budget_alert_category_label">presupuesto de %1$s %2$s</string>
+    <string name="sh_budget_alert_over_title">⚠️ Has superado tu %1$s</string>
+    <string name="sh_budget_alert_over_text">Gastado %1$s de %2$s — superado en %3$s.</string>
+    <string name="sh_budget_alert_80_title">¡Aviso! Has usado el 80%% de tu %1$s</string>
+    <string name="sh_budget_alert_80_text">Gastado %1$s de %2$s. Quedan %3$s este mes.</string>
+    <string name="sh_budget_alert_private_title">Actualización de presupuesto</string>
+    <string name="sh_budget_alert_private_text">Desbloquea para ver los detalles</string>
+</resources>

@@ -1,0 +1,159 @@
+<resources>
+    <!-- Greeting & Header -->
+    <string name="hs_greeting_morning">Good morning</string>
+    <string name="hs_greeting_afternoon">Good afternoon</string>
+    <string name="hs_greeting_evening">Good evening</string>
+    <string name="hs_greeting_night">Good night</string>
+    <string name="hs_notices_cd">Notices</string>
+    <string name="hs_ai_assistant_cd">AI assistant</string>
+
+    <!-- Recap & Carry-Over Cards -->
+    <string name="hs_recap_title">Your %1$s recap</string>
+    <string name="hs_recap_subtitle">See how the month went</string>
+    <string name="hs_carry_title">%1$s ended with %2$s left</string>
+    <string name="hs_carry_partial_body">Add %1$s of it to %2$s\'s budget? A month takes in at most its own plan.</string>
+    <string name="hs_carry_full_body">Add it to %1$s\'s budget?</string>
+    <string name="hs_no_thanks">No thanks</string>
+    <string name="hs_carry_over">Carry over</string>
+
+    <!-- Balance & Accounts -->
+    <string name="hs_total_balance">Total balance</string>
+    <string name="hs_balance">Balance</string>
+    <string name="hs_forecast_by">About %1$s by %2$s</string>
+    <string name="hs_all_accounts">All accounts</string>
+    <string name="hs_showing_cd">Showing</string>
+    <string name="hs_accounts">Accounts</string>
+    <string name="hs_transfer_between_accounts_cd">Transfer between accounts</string>
+    <string name="hs_spent_this_month">Spent this month</string>
+    <string name="hs_spent">Spent</string>
+    <string name="hs_month_income">Income</string>
+
+    <plurals name="hs_one_of_accounts">
+        <item quantity="one">One of %1$d account</item>
+        <item quantity="other">One of %1$d accounts</item>
+    </plurals>
+    <plurals name="hs_across_accounts">
+        <item quantity="one">%1$d account</item>
+        <item quantity="other">Across %1$d accounts</item>
+    </plurals>
+    <plurals name="hs_account_count">
+        <item quantity="one">%1$d account</item>
+        <item quantity="other">%1$d accounts</item>
+    </plurals>
+
+    <!-- Sections & Empty State -->
+    <string name="hs_detected_payments">Detected payments</string>
+    <string name="hs_see_all_count">See all %1$d</string>
+    <string name="hs_due">Due</string>
+    <string name="hs_manage">Manage</string>
+    <string name="hs_upcoming">Upcoming</string>
+    <string name="hs_money_owed">Money owed</string>
+    <string name="hs_shopping_list">Shopping list</string>
+    <string name="hs_saving_for">Saving for</string>
+    <string name="hs_all_goals">All goals</string>
+    <string name="hs_recent">Recent</string>
+    <string name="hs_empty_title">Nothing logged yet</string>
+    <string name="hs_empty_body">Tap the + button below to add your first expense.</string>
+    <string name="hs_pick_tip_prefix">Hold an entry</string>
+    <string name="hs_pick_tip_body">to pick a few, then group,\nmove or delete them together</string>
+    <string name="hs_pick_tip_cd">Tip: hold an entry to pick a few, then group, move or delete them together. Tap to close.</string>
+
+    <!-- Today Budget Hero Card -->
+    <string name="hs_show_amounts_cd">Show amounts</string>
+    <string name="hs_hide_amounts_cd">Hide amounts</string>
+    <string name="hs_budget_spent_with_bills">%1$s spent + %2$s bills due, of %3$s</string>
+    <string name="hs_budget_of">%1$s of %2$s</string>
+    <string name="hs_budget_over_today_tomorrow">%1$s over today · from tomorrow</string>
+    <string name="hs_up_to_balance">Up to your balance</string>
+    <string name="hs_last_day">Last day</string>
+    <string name="hs_set_budget_hint">Set a budget to see a daily allowance</string>
+
+    <plurals name="hs_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+
+    <!-- Upcoming Transfers & Goals -->
+    <string name="hs_all_of_it">All of it</string>
+    <string name="hs_percent_saved">%1$d%% saved</string>
+    <string name="hs_of_amount">of %1$s</string>
+
+    <!-- Money Owed -->
+    <string name="hs_youre_owed">You\'re owed</string>
+    <string name="hs_owes_you">Owes you</string>
+    <string name="hs_you_owe">You owe</string>
+    <string name="hs_owes_you_lower">owes you</string>
+    <string name="hs_you_owe_lower">you owe</string>
+    <string name="hs_amount_pending">Amount pending</string>
+    <string name="hs_amount_to_come">amount to come</string>
+    <string name="hs_pending">Pending</string>
+    <string name="hs_split_bill">Split bill</string>
+    <string name="hs_split_short">Split</string>
+    <string name="hs_plus_more">+%1$d more</string>
+    <string name="hs_more_see_all">%1$d more · See all</string>
+    <string name="hs_owed_since_entries">Since %1$s · %2$s</string>
+    <string name="hs_owed_part_lent">Lent %1$s</string>
+    <string name="hs_owed_part_borrowed">Borrowed %1$s</string>
+    <string name="hs_owed_part_to_receive">To receive %1$s</string>
+    <string name="hs_owed_part_to_pay">To pay %1$s</string>
+    <string name="hs_owed_part_paid_for_you">Paid for you %1$s</string>
+    <string name="hs_owed_part_paid_back">Paid back %1$s</string>
+    <string name="hs_received">Received</string>
+    <string name="hs_paid">Paid</string>
+    <string name="hs_paid_back">Paid back</string>
+    <string name="hs_to_receive">To receive</string>
+    <string name="hs_to_pay">To pay</string>
+    <string name="hs_lent">Lent</string>
+    <string name="hs_borrowed">Borrowed</string>
+    <string name="hs_received_lower">received</string>
+    <string name="hs_paid_back_lower">paid back</string>
+    <string name="hs_lent_lower">lent</string>
+    <string name="hs_borrowed_lower">borrowed</string>
+    <string name="hs_bought_you_something">Bought you something? Take it off</string>
+    <string name="hs_remind_person_cd">Remind %1$s</string>
+
+    <plurals name="hs_entry_count">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
+
+    <!-- Due Bills & Undo Messages -->
+    <string name="hs_was_due_subtitle">Was due %1$s · %2$s</string>
+    <string name="hs_due_subtitle">Due %1$s · %2$s</string>
+    <string name="hs_skip_this_time_cd">Skip this time</string>
+    <string name="hs_undo_added">%1$s added</string>
+    <string name="hs_undo_cancelled">%1$s cancelled</string>
+    <string name="hs_undo_received_early">%1$s received early</string>
+    <string name="hs_undo_paid_early">%1$s paid early</string>
+    <string name="hs_undo_taken_off_bill">%1$s taken off the bill</string>
+    <string name="hs_undo_received">%1$s received</string>
+    <string name="hs_undo_paid">%1$s paid</string>
+    <string name="hs_undo_skipped">%1$s skipped this time</string>
+
+    <!-- Detected Payments -->
+    <string name="hs_undo_moved_to">Moved to %1$s</string>
+    <string name="hs_undo_person_paid_back">%1$s paid you back</string>
+    <string name="hs_undo_paid_person_back">Paid %1$s back</string>
+    <string name="hs_undo_moved_to_date">%1$s moved to %2$s</string>
+    <string name="hs_undo_added_detected">Added %1$s</string>
+    <string name="hs_undo_payment_added">Added payment</string>
+    <string name="hs_undo_dismissed_detected">Dismissed %1$s</string>
+    <string name="hs_undo_payment_dismissed">Dismissed payment</string>
+    <string name="hs_source_email">email</string>
+    <string name="hs_source_payment_app">payment app</string>
+    <string name="hs_source_bank_sms">bank SMS</string>
+    <string name="hs_money_in">Money in</string>
+    <string name="hs_bank_payment">Bank payment</string>
+    <string name="hs_about_amount">About %1$s</string>
+    <string name="hs_foreign_add_rate">In %1$s: tap to add the rate</string>
+    <string name="hs_paying_you_back_q">%1$s paying you back?</string>
+    <string name="hs_paying_back_q">Paying %1$s back?</string>
+    <string name="hs_your_subscription_q">Your %1$s?</string>
+    <string name="hs_your_subscription_logged_q">Your %1$s, logged %2$s?</string>
+    <string name="hs_add_as_transfer_cd">Add as a transfer to %1$s</string>
+    <string name="hs_add_rate_cd">Add the rate for %1$s</string>
+    <string name="hs_you_paid_back_cd">You paid %1$s back</string>
+    <string name="hs_thats_subscription_cd">That\'s %1$s</string>
+    <string name="hs_move_subscription_day_cd">Move %1$s to this day</string>
+    <string name="hs_add_it_cd">Add it</string>
+</resources>

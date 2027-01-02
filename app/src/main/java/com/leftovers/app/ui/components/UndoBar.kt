@@ -18,8 +18,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.leftovers.app.R
 import com.leftovers.app.ui.icons.Lucide
 import com.leftovers.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.CoroutineScope
@@ -83,7 +85,7 @@ fun UndoBar(request: UndoRequest, onUndo: () -> Unit, onDismiss: () -> Unit, mod
             )
             Spacer(Modifier.width(14.dp))
             Text(
-                "Undo",
+                stringResource(R.string.common_undo),
                 style = MaterialTheme.typography.labelLarge,
                 color = c.accent,
                 modifier = Modifier
@@ -91,7 +93,7 @@ fun UndoBar(request: UndoRequest, onUndo: () -> Unit, onDismiss: () -> Unit, mod
                     .pressable(onUndo, pressedScale = 0.92f)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             )
-            RoundButton(Lucide.X, "Dismiss", onDismiss, size = 34.dp, tint = c.textSecondary)
+            RoundButton(Lucide.X, stringResource(R.string.common_dismiss), onDismiss, size = 34.dp, tint = c.textSecondary)
         }
     }
 }

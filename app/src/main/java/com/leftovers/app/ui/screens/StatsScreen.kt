@@ -57,6 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.rotate as rotateDraw
 import androidx.compose.ui.unit.sp
@@ -64,6 +66,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leftovers.app.R
 import com.leftovers.app.data.CategoryTotal
 import com.leftovers.app.data.SettingsRepository
 import com.leftovers.app.data.TransactionItem
@@ -372,8 +375,8 @@ fun StatsScreen(
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val isExpense = state.type == TxType.EXPENSE
-    val label = state.period.label()
-    val monthName = state.month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
+    val label = state.period.localizedLabel()
+    val monthName = state.month.month.getDisplayName(TextStyle.FULL, currentLocale())
     val context = androidx.compose.ui.platform.LocalContext.current
     val aiConfig by (context.applicationContext as com.leftovers.app.LeftoversApp).container.assistant.config.collectAsStateWithLifecycle()
     val aiConnected = aiConfig != null
@@ -395,14 +398,14 @@ fun StatsScreen(
     }
 
     GlassScreen(
-        title = "Insights",
+        title = stringResource(R.string.stats_title),
         onBack = null,
         actions = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // This month's recap, one tap from the top (the year's is further down).
-                RoundButton(Lucide.Sparkles, "Monthly recap", { onOpenRecap(state.month) })
-                RoundButton(Lucide.Download, "Statement as a PDF", { showStatement = true })
-                RoundButton(Lucide.Settings, "Settings", onOpenSettings)
+                RoundButton(Lucide.Sparkles, stringResource(R.string.stats_monthly_recap_cd), { onOpenRecap(state.month) })
+                RoundButton(Lucide.Download, stringResource(R.string.stats_pdf_statement_cd), { showStatement = true })
+                RoundButton(Lucide.Settings, stringResource(R.string.stats_settings_cd), onOpenSettings)
             }
         },
     ) { padding ->
@@ -421,9 +424,11 @@ fun StatsScreen(
             if (state.categoryIds.isEmpty()) item { MoneyCard(state) }
             state.health?.let { h -> item { HealthCard(h, state.healthBefore, state.healthBeforeLabel) } }
             item {
+                val spendingLabel = stringResource(R.string.stats_tab_spending)
+                val incomeLabel = stringResource(R.string.stats_tab_income)
                 SegmentedToggle(
                     TxType.entries, state.type,
-                    { if (it == TxType.EXPENSE) "Spending" else "Income" },
+                    { if (it == TxType.EXPENSE) spendingLabel else incomeLabel },
                     viewModel::setType, Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
             }
@@ -434,8 +439,8 @@ fun StatsScreen(
                 item {
                     EmptyState(
                         Lucide.ChartPie,
-                        if (isExpense) "No spending in $label" else "No income in $label",
-                        "Your charts fill in as you add entries.",
+                        if (isExpense) stringResource(R.string.stats_empty_spending, label) else stringResource(R.string.stats_empty_income, label),
+                        stringResource(R.string.stats_empty_subtitle),
                     )
                 }
             } else {
@@ -450,16 +455,16 @@ fun StatsScreen(
                 Glass(Modifier.fillMaxWidth().appear(4)) {
                     Column(Modifier.padding(vertical = 6.dp)) {
                         com.leftovers.app.ui.components.ListRow(
-                            "$monthName recap",
-                            subtitle = "The month as a story",
+                            stringResource(R.string.stats_month_recap_title, monthName),
+                            subtitle = stringResource(R.string.stats_month_recap_subtitle),
                             leading = { com.leftovers.app.ui.components.IconTile(Lucide.Sparkles, c.accent, size = 38.dp) },
                             trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary) },
                             onClick = { onOpenRecap(state.month) },
                         )
                         RowDivider()
                         com.leftovers.app.ui.components.ListRow(
-                            if (year == LocalDate.now().year) "Your $year so far" else "$year in review",
-                            subtitle = "The year as a story",
+                            if (year == LocalDate.now().year) stringResource(R.string.stats_year_so_far, year) else stringResource(R.string.stats_year_in_review, year),
+                            subtitle = stringResource(R.string.stats_year_recap_subtitle),
                             leading = { com.leftovers.app.ui.components.IconTile(Lucide.Calendar, c.accent, size = 38.dp) },
                             trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary) },
                             onClick = { onOpenYear(year) },
@@ -468,6 +473,35 @@ fun StatsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun currentLocale(): Locale = androidx.compose.ui.text.intl.Locale.current.platformLocale
+
+@Composable
+private fun InsightsPeriod.localizedLabel(): String =
+    if (kind == PeriodKind.ALL) stringResource(R.string.stats_all_time) else label()
+
+@Composable
+private fun StatsUiState.localizedAccountName(): String? {
+    val list = accounts.filter { it.id in accountIds }.map { it.name }
+    return when (list.size) {
+        0 -> null
+        1 -> list[0]
+        2 -> stringResource(R.string.stats_two_names, list[0], list[1])
+        else -> pluralStringResource(R.plurals.stats_accounts_count, list.size, list.size)
+    }
+}
+
+@Composable
+private fun StatsUiState.localizedCategoryName(): String? {
+    val list = categoryOptions.filter { it.id in categoryIds }.map { it.name }
+    return when (list.size) {
+        0 -> null
+        1 -> list[0]
+        2 -> stringResource(R.string.stats_two_names, list[0], list[1])
+        else -> pluralStringResource(R.plurals.stats_categories_count, list.size, list.size)
     }
 }
 
@@ -505,28 +539,50 @@ private fun TotalCard(state: StatsUiState) {
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val isExpense = state.type == TxType.EXPENSE
-    val monthName = state.month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
+    val monthName = state.month.month.getDisplayName(TextStyle.FULL, currentLocale())
+    val categoryLabel = state.localizedCategoryName()
     var chart by rememberSaveable { mutableStateOf(TotalChart.BARS) }
     Glass(Modifier.fillMaxWidth().appear(1), strong = true, shape = RoundedCornerShape(32.dp)) {
         Column(Modifier.padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val header = when {
+                    categoryLabel != null ->
+                        if (isExpense) stringResource(R.string.stats_spent_on, categoryLabel)
+                        else stringResource(R.string.stats_earned_on, categoryLabel)
+                    state.period.kind == PeriodKind.ALL ->
+                        if (isExpense) stringResource(R.string.stats_spent_all)
+                        else stringResource(R.string.stats_earned_all)
+                    // A month from the budget's start day isn't December itself: its dates are just above.
+                    state.isMonth && state.period.startDay > 1 -> {
+                        if (LocalDate.now() <= state.period.end()) {
+                            val sinceDate = state.start.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+                            if (isExpense) stringResource(R.string.stats_spent_since, sinceDate)
+                            else stringResource(R.string.stats_earned_since, sinceDate)
+                        } else {
+                            val periodLabel = state.period.localizedLabel()
+                            if (isExpense) stringResource(R.string.stats_spent_period, periodLabel)
+                            else stringResource(R.string.stats_earned_period, periodLabel)
+                        }
+                    }
+                    state.isMonth ->
+                        if (isExpense) stringResource(R.string.stats_spent_in_month, monthName)
+                        else stringResource(R.string.stats_earned_in_month, monthName)
+                    else ->
+                        if (isExpense) stringResource(R.string.stats_spent)
+                        else stringResource(R.string.stats_earned)
+                }
                 Text(
-                    (if (isExpense) "Spent" else "Earned") + when {
-                        state.categoryName != null -> " on ${state.categoryName}"
-                        state.period.kind == PeriodKind.ALL -> " in all"
-                        // A month from the budget's start day isn't December itself: its dates are just above.
-                        state.isMonth && state.period.startDay > 1 ->
-                            if (LocalDate.now() <= state.period.end()) " since ${state.start.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))}" else " ${state.period.label()}"
-                        state.isMonth -> " in $monthName"
-                        else -> ""
-                    },
+                    header,
                     style = MaterialTheme.typography.labelLarge,
                     color = c.textSecondary,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                 )
                 IconTabs(
-                    listOf(Lucide.ChartColumn to "Bars", Lucide.ChartLine to "Running total"),
+                    listOf(
+                        Lucide.ChartColumn to stringResource(R.string.stats_chart_bars_cd),
+                        Lucide.ChartLine to stringResource(R.string.stats_chart_running_total_cd),
+                    ),
                     chart.ordinal,
                 ) { chart = TotalChart.entries[it] }
             }
@@ -536,7 +592,7 @@ private fun TotalCard(state: StatsUiState) {
                 ComparisonChip(state)
                 if (isExpense && state.budget > 0) {
                     Spacer(Modifier.width(8.dp))
-                    Text("${(state.total * 100 / state.budget)}% of budget", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                    Text(stringResource(R.string.stats_pct_of_budget, (state.total * 100 / state.budget).toInt()), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -561,6 +617,7 @@ private fun TotalCard(state: StatsUiState) {
                 }
             }
             fun titleOf(i: Int) = if (state.barsByMonth) YearMonth.from(start).plusMonths(i.toLong()).label() else start.plusDays(i.toLong()).format(dayFmt)
+            val budgetRefLabel = stringResource(R.string.stats_chart_budget_ref)
             AnimatedContent(chart, transitionSpec = { fadeIn(androidx.compose.animation.core.tween(200)).togetherWith(fadeOut(androidx.compose.animation.core.tween(120))) }, label = "totalChart") { kind ->
                 if (kind == TotalChart.BARS) {
                     ColumnChart(
@@ -587,7 +644,7 @@ private fun TotalCard(state: StatsUiState) {
                         value = { i -> money.format(running.getOrElse(i) { 0L }) },
                         scale = money::compact,
                         reference = budget,
-                        referenceLabel = budget?.let { "Budget" },
+                        referenceLabel = budget?.let { budgetRefLabel },
                         span = running.size,
                     )
                 }
@@ -597,9 +654,13 @@ private fun TotalCard(state: StatsUiState) {
                 RowDivider(inset = 0.dp)
                 Spacer(Modifier.height(14.dp))
                 Row {
-                    Figure("Daily average", money.formatWhole(state.total / state.days), Modifier.weight(1f))
                     Figure(
-                        if (isExpense) "Biggest spend" else "Biggest income",
+                        if (isExpense) stringResource(R.string.stats_daily_average_spend) else stringResource(R.string.stats_daily_average_income),
+                        money.formatWhole(state.total / state.days),
+                        Modifier.weight(1f),
+                    )
+                    Figure(
+                        if (isExpense) stringResource(R.string.stats_biggest_spend) else stringResource(R.string.stats_biggest_income),
                         money.format(state.max?.amountMinor ?: 0),
                         Modifier.weight(1f),
                         footnote = state.max?.let { if (state.categoryIds.size == 1) it.date.shortLabel() else "${it.categoryName} · ${it.date.shortLabel()}" },
@@ -639,7 +700,7 @@ private fun EntriesCard(state: StatsUiState, peek: TransactionPeek) {
     val shown = if (all) state.items else state.items.take(8)
     Glass(Modifier.fillMaxWidth().appear(2)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
-            CardTitle("Entries", Modifier.padding(horizontal = 8.dp)) {
+            CardTitle(stringResource(R.string.stats_entries_title), Modifier.padding(horizontal = 8.dp)) {
                 Text("${state.items.size}", style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
             }
             shown.forEach { item ->
@@ -647,7 +708,7 @@ private fun EntriesCard(state: StatsUiState, peek: TransactionPeek) {
             }
             if (state.items.size > shown.size) {
                 Text(
-                    "Show all ${state.items.size}",
+                    stringResource(R.string.stats_show_all_count, state.items.size),
                     style = MaterialTheme.typography.labelLarge,
                     color = c.accent,
                     modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(10.dp)).pressable({ all = true }).padding(vertical = 10.dp),
@@ -675,12 +736,12 @@ private fun CategoryCard(state: StatsUiState, peek: TransactionPeek) {
                 }
                 Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("By category", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                    Text("${state.count} ${if (state.count == 1) "entry" else "entries"}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Text(stringResource(R.string.stats_by_category), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(pluralStringResource(R.plurals.stats_entries_count, state.count, state.count), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     if (top != null && state.total > 0) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Most on ${top.name}, ${(top.totalMinor * 100f / state.total).roundToInt()}%",
+                            stringResource(R.string.stats_most_on_category, top.name, (top.totalMinor * 100f / state.total).roundToInt()),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(top.color),
                             maxLines = 2,
@@ -711,7 +772,7 @@ private fun PeriodBar(state: StatsUiState, onChange: (InsightsPeriod) -> Unit) {
     val c = LocalAppColors.current
     val p = state.period
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        RoundButton(Lucide.ChevronLeft, "Earlier", { onChange(p.shift(-1)) }, size = 40.dp, enabled = p.steps, tint = if (p.steps) c.textPrimary else c.textTertiary)
+        RoundButton(Lucide.ChevronLeft, stringResource(R.string.stats_period_earlier_cd), { onChange(p.shift(-1)) }, size = 40.dp, enabled = p.steps, tint = if (p.steps) c.textPrimary else c.textTertiary)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             AnimatedContent(
                 p,
@@ -722,11 +783,11 @@ private fun PeriodBar(state: StatsUiState, onChange: (InsightsPeriod) -> Unit) {
                 },
                 label = "period",
             ) { shown ->
-                Text(shown.label(), style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text(shown.localizedLabel(), style = MaterialTheme.typography.titleMedium, color = c.textPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
         val next = p.hasNext()
-        RoundButton(Lucide.ChevronRight, "Later", { onChange(p.shift(1)) }, size = 40.dp, enabled = next, tint = if (next) c.textPrimary else c.textTertiary)
+        RoundButton(Lucide.ChevronRight, stringResource(R.string.stats_period_later_cd), { onChange(p.shift(1)) }, size = 40.dp, enabled = next, tint = if (next) c.textPrimary else c.textTertiary)
     }
 }
 
@@ -748,7 +809,7 @@ private fun FilterBar(
         RangeCalendarDialog(
             from = state.start,
             to = minOf(p.end(), LocalDate.now()),
-            title = "Pick dates",
+            title = stringResource(R.string.stats_pick_dates),
             onDone = { a, b -> pickDates = false; onPeriod(InsightsPeriod(PeriodKind.DATES, YearMonth.from(b), a, b)) },
             onDismiss = { pickDates = false },
         )
@@ -769,14 +830,15 @@ private fun FilterBar(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (showAccounts) {
                     val picked = state.accounts.filter { it.id in state.accountIds }
+                    val allAccountsLabel = stringResource(R.string.stats_all_accounts)
                     MenuChip(
                         icon = picked.singleOrNull()?.let { com.leftovers.app.ui.icons.CategoryIcons[it.icon] } ?: Lucide.Wallet,
-                        text = state.accountName ?: "All accounts",
+                        text = state.localizedAccountName() ?: allAccountsLabel,
                         active = picked.isNotEmpty(),
                         modifier = Modifier.weight(1f, fill = false),
                     ) { close ->
                         // Tap as many as wanted; the menu stays open until All or a tap outside.
-                        MenuItem("All accounts", state.accountIds.isEmpty(), Lucide.Wallet, c.textSecondary) { onAccount(null); close() }
+                        MenuItem(allAccountsLabel, state.accountIds.isEmpty(), Lucide.Wallet, c.textSecondary) { onAccount(null); close() }
                         state.accounts.forEach { a ->
                             MenuItem(a.name, a.id in state.accountIds, com.leftovers.app.ui.icons.CategoryIcons[a.icon], Color(a.color)) { onAccount(a.id) }
                         }
@@ -784,9 +846,10 @@ private fun FilterBar(
                 }
                 if (showCategories) {
                     val picked = state.categoryOptions.filter { it.id in state.categoryIds }
+                    val allCategoriesLabel = stringResource(R.string.stats_all_categories)
                     MenuChip(
                         icon = picked.singleOrNull()?.let { com.leftovers.app.ui.icons.CategoryIcons[it.emoji] } ?: Lucide.Tag,
-                        text = state.categoryName ?: "All categories",
+                        text = state.localizedCategoryName() ?: allCategoriesLabel,
                         active = picked.isNotEmpty(),
                         modifier = Modifier.weight(1f, fill = false),
                     ) { close ->
@@ -794,13 +857,13 @@ private fun FilterBar(
                         var query by remember { mutableStateOf("") }
                         if (categories.size > SEARCH_FROM) MenuSearch(query) { query = it }
                         val found = if (query.isBlank()) categories else categories.filter { it.name.contains(query.trim(), ignoreCase = true) }
-                        if (query.isBlank()) MenuItem("All categories", state.categoryIds.isEmpty(), Lucide.Tag, c.textSecondary) { onCategory(null); close() }
+                        if (query.isBlank()) MenuItem(allCategoriesLabel, state.categoryIds.isEmpty(), Lucide.Tag, c.textSecondary) { onCategory(null); close() }
                         found.forEach { cat ->
                             MenuItem(cat.name, cat.id in state.categoryIds, com.leftovers.app.ui.icons.CategoryIcons[cat.emoji], Color(cat.color), detail = "${cat.uses}") { onCategory(cat.id) }
                         }
                         if (found.isEmpty()) {
                             Text(
-                                "No category called “${query.trim()}”",
+                                stringResource(R.string.stats_no_category_found, query.trim()),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.textTertiary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -810,7 +873,7 @@ private fun FilterBar(
                 }
                 if (state.accountIds.isNotEmpty() || state.categoryIds.isNotEmpty()) {
                     Text(
-                        "Clear",
+                        stringResource(R.string.common_clear),
                         style = MaterialTheme.typography.labelLarge,
                         color = c.accent,
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).pressable({ onAccount(null); onCategory(null) }, pressedScale = 0.94f).padding(horizontal = 8.dp, vertical = 8.dp),
@@ -822,13 +885,14 @@ private fun FilterBar(
 }
 
 /** Short names for the strip, so all six fit across a phone. */
-private val PeriodKind.short: String get() = when (this) {
-    PeriodKind.MONTH -> "Month"
-    PeriodKind.THREE_MONTHS -> "3M"
-    PeriodKind.SIX_MONTHS -> "6M"
-    PeriodKind.YEAR -> "Year"
-    PeriodKind.ALL -> "All"
-    PeriodKind.DATES -> "Dates"
+@Composable
+private fun PeriodKind.localizedShort(): String = when (this) {
+    PeriodKind.MONTH -> stringResource(R.string.stats_range_month)
+    PeriodKind.THREE_MONTHS -> stringResource(R.string.stats_range_3m)
+    PeriodKind.SIX_MONTHS -> stringResource(R.string.stats_range_6m)
+    PeriodKind.YEAR -> stringResource(R.string.stats_range_year)
+    PeriodKind.ALL -> stringResource(R.string.stats_range_all)
+    PeriodKind.DATES -> stringResource(R.string.stats_range_dates)
 }
 
 /** How long, as one slim strip; the raised marker slides to the one picked, like a range switch on a chart. */
@@ -867,7 +931,7 @@ private fun RangeStrip(selected: PeriodKind, onSelect: (PeriodKind) -> Unit) {
                         Icon(Lucide.Calendar, contentDescription = null, tint = if (on) c.textPrimary else c.textTertiary, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(kind.short, style = MaterialTheme.typography.labelMedium, color = if (on) c.textPrimary else c.textSecondary, maxLines = 1)
+                    Text(kind.localizedShort(), style = MaterialTheme.typography.labelMedium, color = if (on) c.textPrimary else c.textSecondary, maxLines = 1)
                 }
             }
         }
@@ -940,7 +1004,7 @@ private fun MenuItem(
         trailingIcon = {
             // Always the same room, so the counts line up whether or not this one is ticked.
             Box(Modifier.size(18.dp)) {
-                if (selected) Icon(Lucide.Check, contentDescription = "Selected", tint = c.accent, modifier = Modifier.size(18.dp))
+                if (selected) Icon(Lucide.Check, contentDescription = stringResource(R.string.stats_selected_cd), tint = c.accent, modifier = Modifier.size(18.dp))
             }
         },
         onClick = onClick,
@@ -961,7 +1025,7 @@ private fun MenuSearch(query: String, onChange: (String) -> Unit) {
         Icon(Lucide.Search, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text("Search categories", style = MaterialTheme.typography.bodyMedium, color = c.textTertiary)
+            if (query.isEmpty()) Text(stringResource(R.string.stats_search_categories), style = MaterialTheme.typography.bodyMedium, color = c.textTertiary)
             androidx.compose.foundation.text.BasicTextField(
                 value = query,
                 onValueChange = onChange,
@@ -972,7 +1036,7 @@ private fun MenuSearch(query: String, onChange: (String) -> Unit) {
             )
         }
         if (query.isNotEmpty()) {
-            Icon(Lucide.X, contentDescription = "Clear the search", tint = c.textTertiary, modifier = Modifier.size(16.dp).clip(CircleShape).pressable({ onChange("") }))
+            Icon(Lucide.X, contentDescription = stringResource(R.string.stats_clear_search_cd), tint = c.textTertiary, modifier = Modifier.size(16.dp).clip(CircleShape).pressable({ onChange("") }))
         }
     }
 }
@@ -983,7 +1047,8 @@ private fun NoticedCard(state: StatsUiState, aiConnected: Boolean, onAskAi: (Str
     val c = LocalAppColors.current
     val money = LocalMoney.current
     val isExpense = state.type == TxType.EXPENSE
-    val label = state.period.label()
+    val label = state.period.localizedLabel()
+    val accountLabel = state.localizedAccountName()
     var ready by remember { mutableStateOf(false) }
     if (com.leftovers.app.ai.OnDevice.inBuild && isExpense && state.isMonth) {
         LaunchedEffect(Unit) { ready = com.leftovers.app.ai.OnDevice.status() == com.leftovers.app.ai.LocalStatus.READY }
@@ -1015,18 +1080,24 @@ private fun NoticedCard(state: StatsUiState, aiConnected: Boolean, onAskAi: (Str
                 if (ask || summarise) RowDivider(inset = 18.dp)
             }
             if (ask) {
+                val periodEnd = minOf(state.period.end(), LocalDate.now()).toString()
+                val periodStart = state.start.toString()
+                val locale = currentLocale()
                 val question = when {
                     state.period.kind == PeriodKind.MONTH && isExpense -> {
-                        val previous = state.month.minusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.getDefault())
-                        "How did my spending go in $label? Compare it with $previous and my budget, say what changed most, and suggest one or two things I could do differently."
+                        val previous = state.month.minusMonths(1).month.getDisplayName(TextStyle.FULL, locale)
+                        stringResource(R.string.stats_ai_q_month_expense, label, previous)
                     }
-                    isExpense -> "How did my spending go over $label (${state.start} to ${minOf(state.period.end(), LocalDate.now())})" +
-                        (state.accountName?.let { " in my $it " + if (state.accountIds.size == 1) "account" else "accounts" } ?: "") + "? What changed most, and what could I do differently?"
-                    else -> "How did my income go over $label (${state.start} to ${minOf(state.period.end(), LocalDate.now())})? Anything worth noticing?"
+                    isExpense && accountLabel != null ->
+                        pluralStringResource(R.plurals.stats_ai_q_period_expense_account, state.accountIds.size, label, periodStart, periodEnd, accountLabel)
+                    isExpense ->
+                        stringResource(R.string.stats_ai_q_period_expense, label, periodStart, periodEnd)
+                    else ->
+                        stringResource(R.string.stats_ai_q_income, label, periodStart, periodEnd)
                 }
                 com.leftovers.app.ui.components.ListRow(
-                    "Ask AI about $label",
-                    subtitle = if (isExpense) "What changed, and what to do about it" else "How your income compares",
+                    stringResource(R.string.stats_ask_ai_title, label),
+                    subtitle = if (isExpense) stringResource(R.string.stats_ask_ai_expense_subtitle) else stringResource(R.string.stats_ask_ai_income_subtitle),
                     leading = { com.leftovers.app.ui.components.IconTile(Lucide.BotMessageSquare, c.accent, size = 38.dp) },
                     trailing = { Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary) },
                     onClick = { onAskAi(question) },
@@ -1038,6 +1109,7 @@ private fun NoticedCard(state: StatsUiState, aiConnected: Boolean, onAskAi: (Str
                 var summary by remember(state.period) { mutableStateOf<String?>(null) }
                 var writing by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
+                val sumUpError = stringResource(R.string.stats_sum_up_error)
                 val facts = buildString {
                     append("Month: $label\n")
                     append("Spent: ${money.format(state.total)} in ${state.count} entries\n")
@@ -1047,14 +1119,14 @@ private fun NoticedCard(state: StatsUiState, aiConnected: Boolean, onAskAi: (Str
                     state.max?.let { append("Biggest single spend: ${money.format(it.amountMinor)} on ${it.categoryName}\n") }
                 }
                 com.leftovers.app.ui.components.ListRow(
-                    "Sum up ${state.month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())}",
-                    subtitle = summary ?: if (writing) "Writing it on this phone…" else "In a sentence or two, written on this phone",
+                    stringResource(R.string.stats_sum_up_month, state.month.month.getDisplayName(TextStyle.FULL, currentLocale())),
+                    subtitle = summary ?: if (writing) stringResource(R.string.stats_sum_up_writing) else stringResource(R.string.stats_sum_up_subtitle),
                     leading = { com.leftovers.app.ui.components.IconTile(Lucide.Sparkles, c.accent, size = 38.dp) },
                     onClick = {
                         if (!writing) {
                             writing = true
                             scope.launch {
-                                summary = com.leftovers.app.ai.OnDevice.summarise(facts) ?: "This phone's AI couldn't write it just now."
+                                summary = com.leftovers.app.ai.OnDevice.summarise(facts) ?: sumUpError
                                 writing = false
                             }
                         }
@@ -1083,17 +1155,28 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Calendar", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(stringResource(R.string.stats_calendar_title), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                     heaviest?.let {
+                        val dayDate = state.start.plusDays(it.index.toLong()).shortLabel()
+                        val amountText = money.formatWhole(it.value)
+                        val base = if (state.type == TxType.EXPENSE) {
+                            stringResource(R.string.stats_calendar_heaviest_day, dayDate, amountText)
+                        } else {
+                            stringResource(R.string.stats_calendar_best_day, dayDate, amountText)
+                        }
                         Text(
-                            (if (state.type == TxType.EXPENSE) "Heaviest day " else "Best day ") + "${state.start.plusDays(it.index.toLong()).shortLabel()}, ${money.formatWhole(it.value)}" +
-                                if (noSpend > 0) " · $noSpend no-spend ${if (noSpend == 1) "day" else "days"}" else "",
+                            if (noSpend > 0) pluralStringResource(R.plurals.stats_calendar_no_spend_suffix, noSpend, base, noSpend) else base,
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textSecondary,
                         )
                     }
                 }
-                Icon(Lucide.ChevronRight, contentDescription = if (open) "Hide the calendar" else "Show the calendar", tint = c.textTertiary, modifier = Modifier.size(18.dp).rotate(turn))
+                Icon(
+                    Lucide.ChevronRight,
+                    contentDescription = if (open) stringResource(R.string.stats_calendar_hide_cd) else stringResource(R.string.stats_calendar_show_cd),
+                    tint = c.textTertiary,
+                    modifier = Modifier.size(18.dp).rotate(turn),
+                )
             }
             AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(Modifier.padding(top = 14.dp)) {
@@ -1107,22 +1190,22 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Legend(c.positive, "Lighter day")
-                        Legend(c.warning, "Typical")
-                        Legend(c.negative, "Heavier")
+                        Legend(c.positive, stringResource(R.string.stats_calendar_legend_lighter))
+                        Legend(c.warning, stringResource(R.string.stats_calendar_legend_typical))
+                        Legend(c.negative, stringResource(R.string.stats_calendar_legend_heavier))
                     }
                     if (noSpend > 0) {
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(5.dp).clip(CircleShape).background(c.positive))
                             Spacer(Modifier.width(6.dp))
-                            Text("No-spend day", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                            Text(stringResource(R.string.stats_calendar_no_spend_day), style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                         }
                     }
                     AnimatedContent(selectedDay, label = "dayDetail") { day ->
                         if (day == null) {
                             Text(
-                                "Tap a day to see what you ${if (state.type == TxType.EXPENSE) "spent" else "received"}",
+                                if (state.type == TxType.EXPENSE) stringResource(R.string.stats_calendar_tap_spent) else stringResource(R.string.stats_calendar_tap_received),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.textTertiary,
                                 modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
@@ -1143,7 +1226,7 @@ private fun CalendarCard(state: StatsUiState, peek: TransactionPeek) {
                                 }
                                 if (entries.isEmpty()) {
                                     Text(
-                                        if (state.type == TxType.EXPENSE) "No spending on this day" else "No income on this day",
+                                        if (state.type == TxType.EXPENSE) stringResource(R.string.stats_calendar_no_spending_day) else stringResource(R.string.stats_calendar_no_income_day),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = c.textTertiary,
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1180,8 +1263,13 @@ private fun MoneyCard(state: StatsUiState) {
     }
     Glass(Modifier.fillMaxWidth().appear(0)) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 18.dp)) {
-            CardTitle("Your money", trailing = if (hasBalance && hasFlow) {
-                { PillTabs(listOf("Balance", "In & out"), shown) { tab = it } }
+            CardTitle(stringResource(R.string.stats_your_money), trailing = if (hasBalance && hasFlow) {
+                {
+                    PillTabs(
+                        listOf(stringResource(R.string.stats_tab_balance), stringResource(R.string.stats_tab_in_out)),
+                        shown,
+                    ) { tab = it }
+                }
             } else null)
             Spacer(Modifier.height(10.dp))
             AnimatedContent(
@@ -1215,7 +1303,7 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "healthChevron")
     Glass(Modifier.fillMaxWidth().appear(0)) {
         Column(Modifier.padding(20.dp)) {
-            CardTitle("Financial health")
+            CardTitle(stringResource(R.string.stats_health_title))
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(116.dp), contentAlignment = Alignment.Center) {
@@ -1274,26 +1362,32 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                             style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = (-1).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                             color = c.textPrimary,
                         )
-                        Text("of 100", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                        Text(stringResource(R.string.stats_health_of_100), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
                     }
                 }
                 Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val healthLabel = when {
+                        h.score >= 80 -> stringResource(R.string.stats_health_great)
+                        h.score >= 60 -> stringResource(R.string.stats_health_good)
+                        h.score >= 40 -> stringResource(R.string.stats_health_fair)
+                        else -> stringResource(R.string.stats_health_needs_attention)
+                    }
                     Row(
                         Modifier.clip(CircleShape).background(color.copy(alpha = 0.14f)).padding(start = 10.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
                         Spacer(Modifier.width(7.dp))
-                        Text(h.label, style = MaterialTheme.typography.labelLarge, color = color)
+                        Text(healthLabel, style = MaterialTheme.typography.labelLarge, color = color)
                     }
                     before?.let { b ->
                         val d = h.score - b
                         Text(
                             when {
-                                d > 0 -> "▲ $d since $beforeLabel"
-                                d < 0 -> "▼ ${-d} since $beforeLabel"
-                                else -> "Same as $beforeLabel"
+                                d > 0 -> stringResource(R.string.stats_health_up_since, d, beforeLabel)
+                                d < 0 -> stringResource(R.string.stats_health_down_since, -d, beforeLabel)
+                                else -> stringResource(R.string.stats_health_same_as, beforeLabel)
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = when {
@@ -1303,7 +1397,7 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                             },
                         )
                     }
-                    Text(h.summary, style = MaterialTheme.typography.bodyMedium.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading), color = c.textPrimary.copy(alpha = 0.85f))
+                    Text(localizedHealthSummary(h.summary), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading), color = c.textPrimary.copy(alpha = 0.85f))
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -1318,7 +1412,7 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            part.short,
+                            localizedHealthShort(part.short),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (part.score == null) c.textTertiary.copy(alpha = 0.6f) else c.textTertiary,
                             maxLines = 1,
@@ -1334,7 +1428,7 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).pressable({ open = !open }, pressedScale = 0.98f).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("How it's worked out", style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.stats_health_how_calculated), style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.weight(1f))
                 Icon(Lucide.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(16.dp).rotate(turn))
             }
             AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
@@ -1342,14 +1436,14 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                     h.parts.forEach { part ->
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(part.name, style = MaterialTheme.typography.titleSmall, color = if (part.score == null) c.textTertiary else c.textPrimary, modifier = Modifier.weight(1f))
+                                Text(localizedHealthPartName(part.name), style = MaterialTheme.typography.titleSmall, color = if (part.score == null) c.textTertiary else c.textPrimary, modifier = Modifier.weight(1f))
                                 Text(
-                                    part.score?.let { "${Math.round(it * part.weight)} of ${part.weight}" } ?: "Not counted",
+                                    part.score?.let { stringResource(R.string.stats_health_part_score, Math.round(it * part.weight), part.weight) } ?: stringResource(R.string.stats_health_not_counted),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = c.textTertiary,
                                 )
                             }
-                            Text(part.detail, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                            Text(localizedHealthDetail(part.detail), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                             if (part.score != null) {
                                 Spacer(Modifier.height(6.dp))
                                 ProgressLine(part.score, Modifier.fillMaxWidth(), color = tone(part.score), height = 5.dp)
@@ -1357,7 +1451,7 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
                         }
                     }
                     Text(
-                        "Worked out on this phone from your own entries, balances and money owed. It's a guide, not financial advice.",
+                        stringResource(R.string.stats_health_disclaimer),
                         style = MaterialTheme.typography.labelSmall,
                         color = c.textTertiary,
                     )
@@ -1365,6 +1459,51 @@ private fun HealthCard(h: com.leftovers.app.data.FinancialHealth.Health, before:
             }
         }
     }
+}
+
+@Composable
+private fun localizedHealthShort(short: String): String = when (short) {
+    "Saving" -> stringResource(R.string.stats_health_short_saving)
+    "Spending" -> stringResource(R.string.stats_health_short_spending)
+    "Owing" -> stringResource(R.string.stats_health_short_owing)
+    "Cushion" -> stringResource(R.string.stats_health_short_cushion)
+    "Income" -> stringResource(R.string.stats_health_short_income)
+    else -> short
+}
+
+@Composable
+private fun localizedHealthPartName(name: String): String = when (name) {
+    "Saving" -> stringResource(R.string.stats_health_part_saving)
+    "Spending" -> stringResource(R.string.stats_health_part_spending)
+    "Money you owe" -> stringResource(R.string.stats_health_part_owing)
+    "Cushion" -> stringResource(R.string.stats_health_part_cushion)
+    "Steady income" -> stringResource(R.string.stats_health_part_income)
+    else -> name
+}
+
+@Composable
+private fun localizedHealthSummary(summary: String): String = when (summary) {
+    "You're in good shape. Keep it up." -> stringResource(R.string.stats_health_summary_great)
+    "Steady. A little more saved each month would lift it." -> stringResource(R.string.stats_health_summary_steady)
+    "Try to keep a fifth of what comes in." -> stringResource(R.string.stats_health_tip_saving)
+    "Slowing down for the rest of the month lifts this most." -> stringResource(R.string.stats_health_tip_spending_ahead)
+    "Bringing spending back within budget lifts this most." -> stringResource(R.string.stats_health_tip_spending_over)
+    "Spending under 80% of what comes in lifts this most." -> stringResource(R.string.stats_health_tip_spending_income)
+    "Start a cushion: six months of spending put by is the aim." -> stringResource(R.string.stats_health_tip_cushion_zero)
+    "Your income moves a lot. A bigger cushion helps in lean months." -> stringResource(R.string.stats_health_tip_income_volatile)
+    else -> summary
+}
+
+@Composable
+private fun localizedHealthDetail(detail: String): String = when (detail) {
+    "No income in this period yet" -> stringResource(R.string.stats_health_detail_no_income)
+    "Set a budget or log income to see this" -> stringResource(R.string.stats_health_detail_set_budget)
+    "You don't owe anyone" -> stringResource(R.string.stats_health_detail_no_debt)
+    "Nothing put by for a rainy day yet" -> stringResource(R.string.stats_health_detail_no_cushion)
+    "No spending to measure against yet" -> stringResource(R.string.stats_health_detail_no_spending)
+    "Your income is steady month to month" -> stringResource(R.string.stats_health_detail_steady_income)
+    "Needs three months with income" -> stringResource(R.string.stats_health_detail_needs_3_months)
+    else -> detail
 }
 
 /** Two small choices side by side, the picked one raised. */
@@ -1401,13 +1540,15 @@ private fun BalanceView(state: StatsUiState) {
     val day = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM") }
     val dayYear = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy") }
     val since = first.day.format(if (spansYears) dayYear else day)
+    val accountLabel = state.localizedAccountName() ?: stringResource(R.string.stats_all_accounts)
+    val hiddenLabel = stringResource(R.string.stats_hidden)
     Column {
         RollingText(money.format(last.balanceMinor), MaterialTheme.typography.headlineMedium, if (last.balanceMinor < 0) c.negative else c.textPrimary, modifier = Modifier.privateAmount())
         Text(
-            (state.accountName ?: "All accounts") + " · " + when {
-                change == 0L -> "no change since $since"
-                change > 0 -> "up ${money.format(change)} since $since"
-                else -> "down ${money.format(-change)} since $since"
+            when {
+                change == 0L -> stringResource(R.string.stats_balance_no_change, accountLabel, since)
+                change > 0 -> stringResource(R.string.stats_balance_up, accountLabel, money.format(change), since)
+                else -> stringResource(R.string.stats_balance_down, accountLabel, money.format(-change), since)
             },
             style = MaterialTheme.typography.labelMedium,
             color = if (change == 0L) c.textSecondary else if (change > 0) c.positive else c.negative,
@@ -1423,7 +1564,7 @@ private fun BalanceView(state: StatsUiState) {
             modifier = Modifier.fillMaxWidth().height(170.dp),
             axis = { i -> if (i in marks) points[i].day.format(if (spansYears) java.time.format.DateTimeFormatter.ofPattern("MMM yy") else day) else null },
             title = { i -> points[i].day.format(if (spansYears) dayYear else day) },
-            value = { i -> if (com.leftovers.app.util.PrivacyMode.hidden) "Hidden" else money.format(points[i].balanceMinor) },
+            value = { i -> if (com.leftovers.app.util.PrivacyMode.hidden) hiddenLabel else money.format(points[i].balanceMinor) },
             scale = { v -> if (com.leftovers.app.util.PrivacyMode.hidden) "" else money.compact(v) },
         )
     }
@@ -1438,10 +1579,12 @@ private fun FlowView(state: StatsUiState) {
     val over = if (months.size == 1) months.first().month.label() else "${months.first().month.label()} – ${months.last().month.label()}"
     // Out is kept neutral, so it doesn't read as a second kind of good.
     val outColor = c.textSecondary
+    val inLabel = stringResource(R.string.stats_flow_in)
+    val outLabel = stringResource(R.string.stats_flow_out)
     Column {
         RollingText(money.formatWhole(kotlin.math.abs(saved)), MaterialTheme.typography.headlineMedium, c.textPrimary, modifier = Modifier.privateAmount())
         Text(
-            (if (saved >= 0) "Saved" else "More out than in") + " · $over",
+            if (saved >= 0) stringResource(R.string.stats_flow_saved, over) else stringResource(R.string.stats_flow_more_out, over),
             style = MaterialTheme.typography.labelMedium,
             color = if (saved >= 0) c.positive else c.negative,
             maxLines = 1,
@@ -1452,12 +1595,15 @@ private fun FlowView(state: StatsUiState) {
             val m = months.first()
             val max = maxOf(m.inMinor, m.outMinor).coerceAtLeast(1L).toFloat()
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FlowBar("In", m.inMinor, m.inMinor / max, c.positive)
-                FlowBar("Out", m.outMinor, m.outMinor / max, outColor)
+                FlowBar(inLabel, m.inMinor, m.inMinor / max, c.positive)
+                FlowBar(outLabel, m.outMinor, m.outMinor / max, outColor)
             }
             Spacer(Modifier.height(4.dp))
         } else {
             val short = remember { java.time.format.DateTimeFormatter.ofPattern("MMM") }
+            val pairValues = months.map { m ->
+                stringResource(R.string.stats_flow_pair_value, money.formatWhole(m.inMinor), money.formatWhole(m.outMinor))
+            }
             PairBars(
                 pairs = months.map { it.inMinor to it.outMinor },
                 first = c.positive,
@@ -1465,13 +1611,13 @@ private fun FlowView(state: StatsUiState) {
                 modifier = Modifier.fillMaxWidth().height(160.dp),
                 axis = { i -> months[i].month.format(short) },
                 title = { i -> months[i].month.format(short) },
-                value = { i -> "in ${money.formatWhole(months[i].inMinor)} · out ${money.formatWhole(months[i].outMinor)}" },
+                value = { i -> pairValues[i] },
                 scale = money::compact,
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Legend(c.positive, "In")
-                Legend(outColor, "Out")
+                Legend(c.positive, inLabel)
+                Legend(outColor, outLabel)
             }
         }
     }
@@ -1484,7 +1630,7 @@ private fun FlowBar(label: String, amount: Long, fraction: Float, color: Color) 
     val money = LocalMoney.current
     val grow by animateFloatAsState(fraction, androidx.compose.animation.core.tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "flowBar")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = c.textSecondary, modifier = Modifier.width(40.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = c.textSecondary, maxLines = 1, modifier = Modifier.width(48.dp))
         Box(Modifier.weight(1f).height(12.dp).clip(CircleShape).background(c.glass)) {
             Box(Modifier.fillMaxWidth(grow.coerceIn(0.02f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
         }
@@ -1525,7 +1671,12 @@ private fun CategoryShare(cat: CategoryTotal, total: Long, open: Boolean, onClic
             }
         }
         Spacer(Modifier.width(8.dp))
-        Icon(Lucide.ChevronRight, contentDescription = if (open) "Hide entries" else "Show entries", tint = c.textTertiary, modifier = Modifier.size(16.dp).rotate(turn))
+        Icon(
+            Lucide.ChevronRight,
+            contentDescription = if (open) stringResource(R.string.stats_hide_entries_cd) else stringResource(R.string.stats_show_entries_cd),
+            tint = c.textTertiary,
+            modifier = Modifier.size(16.dp).rotate(turn),
+        )
     }
 }
 
@@ -1534,13 +1685,30 @@ private fun ComparisonChip(state: StatsUiState) {
     val c = LocalAppColors.current
     val before = state.previousTotal
     if (before == null || before <= 0) {
-        if (state.period.steps) Text(if (state.isMonth) "No entries last month" else "Nothing before to compare with", style = MaterialTheme.typography.labelMedium, color = c.textTertiary)
+        if (state.period.steps) {
+            Text(
+                if (state.isMonth) stringResource(R.string.stats_no_entries_last_month) else stringResource(R.string.stats_nothing_to_compare),
+                style = MaterialTheme.typography.labelMedium,
+                color = c.textTertiary,
+            )
+        }
         return
     }
     val change = (state.total - before).toFloat() / before * 100
     val pct = abs(change).roundToInt()
     val good = if (state.type == TxType.EXPENSE) change <= 0 else change >= 0
     val tint = if (good) c.positive else c.negative
+    val text = when (state.period.kind) {
+        PeriodKind.MONTH -> stringResource(R.string.stats_vs_last_month, pct)
+        PeriodKind.THREE_MONTHS -> stringResource(R.string.stats_vs_3_months, pct)
+        PeriodKind.SIX_MONTHS -> stringResource(R.string.stats_vs_6_months, pct)
+        PeriodKind.YEAR -> stringResource(R.string.stats_vs_last_year, pct)
+        PeriodKind.ALL -> "$pct%"
+        PeriodKind.DATES -> {
+            val days = (ChronoUnit.DAYS.between(state.period.start(), state.period.end()) + 1).toInt()
+            pluralStringResource(R.plurals.stats_vs_days_before, days, pct, days)
+        }
+    }
     Row(
         Modifier
             .clip(CircleShape)
@@ -1550,7 +1718,7 @@ private fun ComparisonChip(state: StatsUiState) {
     ) {
         Icon(if (change <= 0) Lucide.TrendingDown else Lucide.TrendingUp, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text("$pct% ${state.period.versus()}", style = MaterialTheme.typography.labelMedium, color = tint)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }
 
@@ -1567,22 +1735,27 @@ private fun StatementSheet(start: YearMonth, onDismiss: () -> Unit, onMake: (mon
     var notes by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var entries by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var making by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val yearlyLabel = stringResource(R.string.stats_statement_yearly)
+    val monthlyLabel = stringResource(R.string.stats_statement_monthly)
     GlassSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Statement as a PDF", style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
+            Text(stringResource(R.string.stats_statement_title), style = MaterialTheme.typography.headlineSmall, color = c.textPrimary)
             com.leftovers.app.ui.components.SegmentedToggle(
                 options = listOf(false, true),
                 selected = yearly,
-                label = { if (it) "Yearly" else "Monthly" },
+                label = { if (it) yearlyLabel else monthlyLabel },
                 onSelect = { yearly = it },
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(Lucide.ChevronLeft, if (yearly) "Previous year" else "Previous month", {
-                    chosen = (if (yearly) month.minusYears(1) else month.minusMonths(1)).toString()
-                })
+                RoundButton(
+                    Lucide.ChevronLeft,
+                    if (yearly) stringResource(R.string.stats_prev_year_cd) else stringResource(R.string.stats_prev_month_cd),
+                    { chosen = (if (yearly) month.minusYears(1) else month.minusMonths(1)).toString() },
+                )
+                val locale = currentLocale()
                 Text(
-                    if (yearly) "${month.year}" else "${month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${month.year}",
+                    if (yearly) "${month.year}" else "${month.month.getDisplayName(TextStyle.FULL, locale).replaceFirstChar { it.titlecase(locale) }} ${month.year}",
                     style = MaterialTheme.typography.titleMedium,
                     color = c.textPrimary,
                     textAlign = TextAlign.Center,
@@ -1590,27 +1763,26 @@ private fun StatementSheet(start: YearMonth, onDismiss: () -> Unit, onMake: (mon
                 )
                 RoundButton(
                     Lucide.ChevronRight,
-                    if (yearly) "Next year" else "Next month",
+                    if (yearly) stringResource(R.string.stats_next_year_cd) else stringResource(R.string.stats_next_month_cd),
                     { chosen = (if (yearly) month.plusYears(1) else month.plusMonths(1)).toString() },
                     enabled = canGoForward,
                     tint = if (canGoForward) c.textPrimary else c.textTertiary,
                 )
             }
             Text(
-                "Income and spending, categories, biggest expenses and subscriptions" +
-                    (if (yearly) ", with each month's totals" else "") + ". Made on your phone; nothing is uploaded.",
+                if (yearly) stringResource(R.string.stats_statement_desc_yearly) else stringResource(R.string.stats_statement_desc_monthly),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
             )
             Glass(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 4.dp)) {
-                    StatementSwitch("Include notes", "Left out by default, as they can be personal", notes) { notes = it }
+                    StatementSwitch(stringResource(R.string.stats_statement_include_notes), stringResource(R.string.stats_statement_include_notes_sub), notes) { notes = it }
                     com.leftovers.app.ui.components.RowDivider()
-                    StatementSwitch("List every entry", "Adds pages after the summary", entries) { entries = it }
+                    StatementSwitch(stringResource(R.string.stats_statement_list_entries), stringResource(R.string.stats_statement_list_entries_sub), entries) { entries = it }
                 }
             }
             com.leftovers.app.ui.components.PrimaryButton(
-                if (making) "Making it…" else "Share PDF",
+                if (making) stringResource(R.string.stats_statement_making) else stringResource(R.string.stats_statement_share_pdf),
                 {
                     making = true
                     // A future year can't be picked, but its later months could be from going back and switching to yearly.
